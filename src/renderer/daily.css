@@ -216,6 +216,49 @@ button.daily-chip.is-shown {
   font-size: 15px;
   letter-spacing: -0.2px;
 }
+/* The name and its mode badge (2026-11-27); a long name gives way first. */
+.daily-persona-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.daily-persona-line strong {
+  min-width: 0;
+}
+/* The persona's mode, each press switching it (2026-11-27): the two modes differ in colour. */
+button.daily-mode-badge {
+  flex: none;
+  min-height: 0;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1;
+}
+button.daily-mode-badge.is-text {
+  border-color: #c9caf0;
+  background: #eaeafa;
+  color: #4a4cc0;
+}
+button.daily-mode-badge.is-image {
+  border-color: #f4c1d6;
+  background: #fde8f1;
+  color: #be185d;
+}
+button.daily-mode-badge.is-text:hover:not(:disabled) {
+  border-color: #aeb0ea;
+  background: #dcdcf7;
+  color: #3f41b0;
+}
+button.daily-mode-badge.is-image:hover:not(:disabled) {
+  border-color: #eca3c2;
+  background: #fbd3e4;
+  color: #a3154f;
+}
+button.daily-mode-badge:disabled {
+  opacity: 0.5;
+}
 .daily-persona-name strong,
 .daily-persona-name span,
 .daily-persona-summary {

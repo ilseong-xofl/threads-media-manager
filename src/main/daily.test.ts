@@ -806,6 +806,126 @@ describe('daily personas', () => {
   });
 });
 
+describe('persona modes (2026-11-27)', () => {
+  const file = async (userData: string) =>
+    JSON.parse(await readFile(join(userData, DAILY_FILE_NAME), 'utf8')).partitions[0];
+
+  it('keeps a persona’s mode on this PC alone, text being the mode without the field', async () => {
+    const { daily, ok, persona, personaRequest, userData } = await setup();
+    const mom = await persona();
+    expect(mom).not.toHaveProperty('mode');
+    personaRequest.mockClear();
+    const image = ok(await daily.setMode({ personaId: mom.id, mode: 'image' }));
+    expect(image.personas).toEqual([{ ...mom, mode: 'image' }]);
+    expect((await file(userData)).personas[0].mode).toBe('image');
+    expect(personaRequest).not.toHaveBeenCalled();
+    expect(ok(await daily.setMode({ personaId: mom.id, mode: 'text' })).personas).toEqual([mom]);
+    expect((await file(userData)).personas[0].mode).toBe('text');
+  });
+
+  it('keeps the mode through a sync and a saved persona, and never sends it', async () => {
+    const { daily, ok, persona, remote } = await setup();
+    const mom = await persona();
+    ok(await daily.setMode({ personaId: mom.id, mode: 'image' }));
+    // Changed on the server: its fields win and the mode stays.
+    remote[0].name = '서버에서 바뀐 이름';
+    expect(ok(await daily.state()).personas[0]).toMatchObject({
+      name: '서버에서 바뀐 이름',
+      mode: 'image',
+    });
+    const saved = ok(
+      await daily.savePersona({
+        personaId: mom.id,
+        name: '다시 바꾼 이름',
+        accountId: 'account-a',
+        language: 'ko',
+        description: '30세, 아들 둘',
+      }),
+    );
+    expect(saved.personas[0]).toMatchObject({ name: '다시 바꾼 이름', mode: 'image' });
+    expect(remote[0]).not.toHaveProperty('mode');
+  });
+
+  it('saves a mode while another change is under way, without waiting for it', async () => {
+    const { daily, ok, persona, personaRequest } = await setup();
+    const mom = await persona();
+    const dad = await persona('account-b', '아빠');
+    let release = () => {};
+    personaRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({});
+        }),
+    );
+    const deleting = daily.deletePersona({ personaId: dad.id });
+    await vi.waitFor(() =>
+      expect(personaRequest.mock.calls.some((call) => call[1] === 'delete')).toBe(true),
+    );
+    expect(daily.busy).toBe(true);
+    const image = ok(await daily.setMode({ personaId: mom.id, mode: 'image' }));
+    expect(image.personas.find((p) => p.id === mom.id)?.mode).toBe('image');
+    release();
+    expect(ok(await deleting).personas).toEqual([{ ...mom, mode: 'image' }]);
+  });
+
+  it('refuses a change of mode while the persona’s posts are generated, and bad input', async () => {
+    const { daily, ok, persona, generate } = await setup();
+    const mom = await persona();
+    const dad = await persona('account-b', '아빠');
+    let finish!: (drafts: DailyDraft[]) => void;
+    generate.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const generating = daily.generate({ personaId: mom.id });
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledOnce());
+    const refused = await daily.setMode({ personaId: mom.id, mode: 'image' });
+    expect(refused.problem?.code).toBe('daily_busy');
+    expect(refused.view.personas.find((p) => p.id === mom.id)).not.toHaveProperty('mode');
+    // The badge of another persona still works.
+    const other = ok(await daily.setMode({ personaId: dad.id, mode: 'image' }));
+    expect(other.personas.find((p) => p.id === dad.id)?.mode).toBe('image');
+    finish([{ text: '생성된 글', translation: null }]);
+    ok(await generating);
+    for (const input of [
+      { personaId: mom.id },
+      { personaId: mom.id, mode: 'video' },
+      { personaId: 'persona', mode: 'image' },
+      { personaId: mom.id, mode: 'image', accountId: 'account-a' },
+    ])
+      expect((await daily.setMode(input)).problem?.code).toBe('daily_input');
+    expect((await daily.setMode({ personaId: randomUUID(), mode: 'image' })).problem?.code).toBe(
+      'daily_persona',
+    );
+  });
+
+  it('counts a mode being written as work the app waits for before it closes', async () => {
+    const { daily, ok, persona, client } = await setup();
+    const mom = await persona();
+    let release = () => {};
+    vi.mocked(client.getBusinessContext).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(context);
+        }),
+    );
+    const writing = daily.setMode({ personaId: mom.id, mode: 'image' });
+    expect(daily.busy).toBe(true);
+    release();
+    ok(await writing);
+    expect(daily.busy).toBe(false);
+  });
+
+  it('reads a mode a later version wrote as text and keeps it in the file', async () => {
+    const { daily, ok, persona, userData } = await setup();
+    const mom = await persona();
+    const path = join(userData, DAILY_FILE_NAME);
+    const stored = JSON.parse(await readFile(path, 'utf8'));
+    stored.partitions[0].personas[0].mode = 'video';
+    await writeFile(path, JSON.stringify(stored));
+    expect(ok(await daily.state()).personas).toEqual([mom]);
+    ok(await daily.generate({ personaId: mom.id }));
+    expect((await file(userData)).personas[0].mode).toBe('video');
+  });
+});
+
 describe('daily drafts', () => {
   it('adds three drafts and hands the newest earlier posts to the writer', async () => {
     const { daily, generate, persona, ok } = await setup();

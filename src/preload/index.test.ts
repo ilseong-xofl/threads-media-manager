@@ -68,6 +68,11 @@ it('reaches daily posts only through fixed channels that carry no account token 
   expect(electron.invoke).toHaveBeenLastCalledWith(IPC.addDailyPost, added);
   await api.translateDailyPost({ postId: 'post' });
   expect(electron.invoke).toHaveBeenLastCalledWith(IPC.translateDailyPost, { postId: 'post' });
+  await api.setDailyPersonaMode({ personaId: 'persona', mode: 'image' });
+  expect(electron.invoke).toHaveBeenLastCalledWith(IPC.setDailyPersonaMode, {
+    personaId: 'persona',
+    mode: 'image',
+  });
   await api.sendDailyPost({ postId: 'post' });
   expect(electron.invoke).toHaveBeenLastCalledWith(IPC.sendDailyPost, { postId: 'post' });
   await api.cancelDailySend({ postId: 'post', abandon: true });

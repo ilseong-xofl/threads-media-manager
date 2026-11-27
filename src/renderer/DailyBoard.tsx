@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Attachment } from '../shared/contracts';
-import type {
-  DailyMedia,
-  DailyPersona,
-  DailyPost,
-  DailyUpload,
-  SaveDailyPersonaInput,
+import {
+  dailyMode,
+  type DailyMedia,
+  type DailyPersona,
+  type DailyPost,
+  type DailyUpload,
+  type SaveDailyPersonaInput,
 } from '../shared/daily';
 import type { ManagedThreadsAccountRow } from '../shared/managed-threads';
 import { Icon } from './Icon';
@@ -15,6 +16,7 @@ import { DailyPostDialog } from './DailyPostDialog';
 import { DailyRepliesDialog } from './DailyRepliesDialog';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { MentManagerModal } from './MentManagerModal';
+import { useToast } from './toast';
 import { useManagedThreads } from './use-managed-threads';
 import type { DailyState } from './use-daily';
 import {
@@ -24,6 +26,7 @@ import {
   dailyColumnCount,
   dailyDay,
   dailyInitial,
+  dailyModeControl,
   dailyNoteLabel,
   dailySendBlock,
   dailyTime,
@@ -67,6 +70,7 @@ export function DailyBoard({
   onDialogOpenChange(open: boolean): void;
 }) {
   const accounts = useManagedThreads(serviceAvailable);
+  const notify = useToast();
   const { personas, posts } = daily.view;
   // A persona the shown page holds; the page is its fixed group of `columns` (dailyWindow).
   const [start, setStart] = useState(0);
@@ -479,6 +483,8 @@ export function DailyBoard({
                 upload={upload}
                 onSettings={() => setDialog({ kind: 'persona', personaId: persona.id })}
                 onWrite={() => setDialog({ kind: 'write', personaId: persona.id })}
+                // The image window comes in phase 2 (docs/daily-image-mode.md).
+                onImage={() => notify({ message: '이미지 생성은 아직 준비 중입니다.' })}
                 onEdit={(post) => setDialog({ kind: 'post', postId: post.id })}
                 onSend={(post) => setDialog({ kind: 'send', postId: post.id })}
                 onCancel={cancelSend}
@@ -616,6 +622,7 @@ function PersonaColumn({
   upload,
   onSettings,
   onWrite,
+  onImage,
   onEdit,
   onSend,
   onCancel,
@@ -630,6 +637,8 @@ function PersonaColumn({
   upload: DailyUpload | null;
   onSettings(): void;
   onWrite(): void;
+  /** [이미지 생성] of a persona in image mode. */
+  onImage(): void;
   onEdit(post: DailyPost): void;
   onSend(post: DailyPost): void;
   onCancel(post: DailyPost): void;
@@ -654,6 +663,9 @@ function PersonaColumn({
     !generating && groups.drafts.length + groups.waiting.length + groups.published.length === 0;
   const row = dailyAccountRow(persona.accountId, rows);
   const sendBlock = dailySendBlock(persona, rows, accountsLoaded);
+  // A press shows at once, before its save answers (2026-11-27).
+  const mode = daily.modes[persona.id] ?? dailyMode(persona);
+  const control = dailyModeControl(mode, empty, generating);
   const summary = persona.description
     .split('\n')
     .map((line) => line.trim())
@@ -667,7 +679,20 @@ function PersonaColumn({
             {dailyInitial(persona.name)}
           </span>
           <div className="daily-persona-name">
-            <strong>{persona.name}</strong>
+            <div className="daily-persona-line">
+              <strong>{persona.name}</strong>
+              {/* The mode shows by the name and each press switches it (2026-11-27). */}
+              <button
+                type="button"
+                className={`daily-mode-badge is-${mode}`}
+                aria-label={`${persona.name} ${control.badge}. ${control.hint}`}
+                title={control.hint}
+                disabled={generating}
+                onClick={() => void daily.setMode(persona.id, control.next)}
+              >
+                {control.badge}
+              </button>
+            </div>
             <span>{row ? dailyAccountName(row) : accountsLoaded ? '연동 계정 없음' : ''}</span>
           </div>
           <button
@@ -698,14 +723,17 @@ function PersonaColumn({
             type="button"
             className={`daily-generate ${empty ? 'is-first' : ''}`}
             disabled={!daily.loaded || writing}
-            onClick={() => void daily.generate(persona.id)}
+            onClick={() => {
+              if (mode === 'image') onImage();
+              else void daily.generate(persona.id);
+            }}
           >
             {generating ? (
-              '글 만드는 중…'
+              control.generate
             ) : (
               <>
                 <Icon name="sparkles" />
-                {empty ? '첫 글 생성' : '글 생성'}
+                {control.generate}
               </>
             )}
           </button>

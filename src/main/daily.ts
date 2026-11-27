@@ -21,6 +21,7 @@ import {
   type DailyUpload,
   type DailyView,
   type DailyWaitingNote,
+  dailyMode,
   dailyTextLength,
   dailyTopicProblem,
   dailyTopicValue,
@@ -467,6 +468,8 @@ export class DailyController {
   private readonly seenBefore = new Map<string, string | null>();
   /** A sync with the server that is under way; changes wait for it. */
   private syncing: Promise<void> | null = null;
+  /** Mode writes under way (2026-11-27); they wait for no other work, but the app waits for them. */
+  private modeWrites = 0;
   /** Server personas the last sync left out because another persona here uses their account. */
   private conflicts = 0;
   /** The attachments whose file was there when the view was last built (2026-11-24). */
@@ -474,9 +477,9 @@ export class DailyController {
   /** Scopes whose unsaved attachment folders were cleaned in this run of the app. */
   private readonly swept = new Set<string>();
   constructor(private readonly options: Options) {}
-  /** A send, cancel, save or sync is talking to the server or the file. */
+  /** A send, cancel, save or sync is talking to the server or the file, or a mode is written. */
   get busy(): boolean {
-    return this.mutating || this.syncing !== null;
+    return this.mutating || this.syncing !== null || this.modeWrites > 0;
   }
   /** ChatGPT is writing: posts, a Korean rendering, or a post from a Korean draft. */
   get generating(): boolean {
@@ -659,6 +662,8 @@ export class DailyController {
         language: persona.language,
         description: persona.description,
         createdAt: persona.createdAt,
+        // Text is the mode without the field, as in the file (2026-11-27).
+        ...(dailyMode(persona) === 'image' ? { mode: 'image' as const } : {}),
       })),
       posts: partition.posts.map((post): DailyPost => {
         const base = {
@@ -1480,6 +1485,37 @@ export class DailyController {
       // The attachments of its posts go once the file no longer has them (2026-11-24).
       await this.removeMedia(scope, removed);
       return after;
+    });
+  }
+
+  /**
+   * Keeps the persona's mode (2026-11-27). It is this PC's alone: the mode is never sent to the
+   * server, and as one write of the file it waits for no send or save. Refused while the persona's
+   * posts are generated, whose button the mode would replace.
+   */
+  setMode(input: unknown): Promise<DailyResult> {
+    this.modeWrites += 1;
+    return this.respond(async (context) => {
+      if (
+        !isObject(input) ||
+        !exactKeys(input, ['personaId', 'mode']) ||
+        !uuid(input.personaId) ||
+        (input.mode !== 'text' && input.mode !== 'image')
+      )
+        return invalid();
+      const personaId = input.personaId;
+      const mode = input.mode;
+      if (this.generatingPersonaId === personaId)
+        fail('daily_busy', '글 생성이 끝난 뒤 모드를 바꾸세요.');
+      this.assert(context);
+      return this.options.store.update(this.scope(context), (partition) => {
+        const persona = partition.personas.find((p) => p.id === personaId);
+        if (!persona) return fail('daily_persona', '페르소나를 찾을 수 없습니다.');
+        persona.mode = mode;
+        return partition;
+      });
+    }).finally(() => {
+      this.modeWrites -= 1;
     });
   }
 

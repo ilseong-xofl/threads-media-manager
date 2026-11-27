@@ -16,6 +16,7 @@ import {
   dailyDescriptionValues,
   dailyColumnCount,
   dailyDay,
+  dailyModeControl,
   dailyNoteLabel,
   dailySendBlock,
   dailyTime,
@@ -327,5 +328,30 @@ describe('daily answers', () => {
     expect(dailyAnswerBadges(summary(0, 0, 0))).toEqual([]);
     expect(dailyAnswerBadges(summary(2, 1, 0))).toEqual(['답글 대기 3']);
     expect(dailyAnswerBadges(summary(0, 0, 1))).toEqual(['휴대폰에서 확인 필요']);
+  });
+});
+
+describe('mode badge and AI button (2026-11-27)', () => {
+  it('names the mode, what a press switches to and the AI button of each mode', () => {
+    expect(dailyModeControl('text', false, false)).toEqual({
+      badge: '텍스트 모드',
+      next: 'image',
+      hint: '누르면 이미지 모드로 바뀝니다.',
+      generate: '글 생성',
+    });
+    expect(dailyModeControl('text', true, false).generate).toBe('첫 글 생성');
+    expect(dailyModeControl('image', true, false)).toEqual({
+      badge: '이미지 모드',
+      next: 'text',
+      hint: '누르면 텍스트 모드로 바뀝니다.',
+      generate: '이미지 생성',
+    });
+    expect(dailyModeControl('image', false, false).generate).toBe('이미지 생성');
+  });
+  it('says the badge is locked while the persona’s posts are being written', () => {
+    expect(dailyModeControl('text', false, true)).toMatchObject({
+      hint: '글을 만드는 동안에는 모드를 바꿀 수 없습니다.',
+      generate: '글 만드는 중…',
+    });
   });
 });

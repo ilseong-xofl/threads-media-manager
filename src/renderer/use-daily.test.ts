@@ -28,6 +28,7 @@ function setup() {
     getDaily: vi.fn().mockResolvedValue(ok('read')),
     saveDailyPersona: vi.fn().mockResolvedValue(ok('saved')),
     deleteDailyPersona: vi.fn().mockResolvedValue(ok('deleted')),
+    setDailyPersonaMode: vi.fn().mockResolvedValue(ok('mode')),
     generateDailyPosts: vi.fn().mockResolvedValue(ok('generated')),
     addDailyPost: vi.fn().mockResolvedValue(ok('added')),
     saveDailyPost: vi.fn().mockResolvedValue(ok('post')),
@@ -284,6 +285,98 @@ describe('daily board requests', () => {
     );
     expect(api.getDaily).toHaveBeenCalledTimes(2);
     expect(shownName(controller)).toBe('after-loss');
+  });
+});
+
+describe('persona mode badge (2026-11-27)', () => {
+  it('shows a pressed mode at once and keeps it, whatever view another call returns', async () => {
+    const { api, controller } = setup();
+    expect(await controller.setMode('read', 'image')).toBe(false);
+    expect(api.setDailyPersonaMode).not.toHaveBeenCalled();
+    controller.setEnabled(true);
+    await settle();
+    const sent = deferred<DailyResult>();
+    api.sendDailyPost.mockReturnValueOnce(sent.promise);
+    const sending = controller.send('post-1');
+    const saved = deferred<DailyResult>();
+    api.setDailyPersonaMode.mockReturnValueOnce(saved.promise);
+    const pressing = controller.setMode('read', 'image');
+    expect(controller.getSnapshot().modes).toEqual({ read: 'image' });
+    expect(api.setDailyPersonaMode).toHaveBeenCalledWith({ personaId: 'read', mode: 'image' });
+    saved.resolve(ok('mode-view'));
+    expect(await pressing).toBe(true);
+    // The save changes no view and holds nothing: the send is still the one change running.
+    expect(shownName(controller)).toBe('read');
+    expect(controller.getSnapshot().busy).toBe(true);
+    // The send's view was built without the mode; the press still shows.
+    sent.resolve(ok('sent'));
+    expect(await sending).toBe(true);
+    expect(shownName(controller)).toBe('sent');
+    expect(controller.getSnapshot().modes).toEqual({ read: 'image' });
+    controller.setEnabled(false);
+    expect(controller.getSnapshot().modes).toEqual({});
+  });
+
+  it('saves one persona one press at a time and ends with the last press', async () => {
+    const { api, controller } = setup();
+    controller.setEnabled(true);
+    await settle();
+    const first = deferred<DailyResult>();
+    api.setDailyPersonaMode.mockReturnValueOnce(first.promise);
+    const pressing = controller.setMode('read', 'image');
+    for (const mode of ['text', 'image', 'text'] as const)
+      expect(await controller.setMode('read', mode)).toBe(true);
+    expect(controller.getSnapshot().modes).toEqual({ read: 'text' });
+    // Another persona does not wait for this one.
+    expect(await controller.setMode('other', 'image')).toBe(true);
+    expect(api.setDailyPersonaMode.mock.calls).toEqual([
+      [{ personaId: 'read', mode: 'image' }],
+      [{ personaId: 'other', mode: 'image' }],
+    ]);
+    first.resolve(ok('read'));
+    expect(await pressing).toBe(true);
+    expect(api.setDailyPersonaMode.mock.calls.slice(2)).toEqual([
+      [{ personaId: 'read', mode: 'text' }],
+    ]);
+    expect(controller.getSnapshot().modes).toEqual({ read: 'text', other: 'image' });
+  });
+
+  it('shows the stored mode again, says why and reads the board when a save fails', async () => {
+    const { api, controller, effects } = setup();
+    controller.setEnabled(true);
+    await settle();
+    api.setDailyPersonaMode.mockResolvedValueOnce({
+      status: 'error',
+      view: view('refused'),
+      problem: { code: 'daily_busy', message: '글 생성이 끝난 뒤 모드를 바꾸세요.' },
+    });
+    api.getDaily.mockResolvedValue(ok('stored'));
+    expect(await controller.setMode('read', 'image')).toBe(false);
+    expect(controller.getSnapshot().modes).toEqual({});
+    expect(effects.notify).toHaveBeenCalledWith('글 생성이 끝난 뒤 모드를 바꾸세요.', true);
+    await settle();
+    expect(shownName(controller)).toBe('stored');
+    // A save that gets no answer says so too.
+    api.setDailyPersonaMode.mockRejectedValueOnce(new Error('IPC failed'));
+    expect(await controller.setMode('read', 'image')).toBe(false);
+    expect(controller.getSnapshot().modes).toEqual({});
+    expect(effects.notify).toHaveBeenLastCalledWith(
+      '모드를 저장하지 못했습니다. 다시 눌러 주세요.',
+      true,
+    );
+  });
+
+  it('keeps a board read that a mode save finished during', async () => {
+    const { api, controller } = setup();
+    controller.setEnabled(true);
+    await settle();
+    const read = deferred<DailyResult>();
+    api.getDaily.mockReturnValueOnce(read.promise);
+    const reading = controller.refresh();
+    expect(await controller.setMode('read', 'image')).toBe(true);
+    read.resolve(ok('synced'));
+    expect(await reading).toBe(true);
+    expect(shownName(controller)).toBe('synced');
   });
 });
 

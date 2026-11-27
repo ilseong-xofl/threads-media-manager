@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type {
   CancelDailySendInput,
   DailyMethods,
+  DailyMode,
   DailyReplyThread,
   DailyResult,
   DailyView,
@@ -25,6 +26,12 @@ export interface DailyViewState {
   replies: DailyReplyThread | null;
   /** The post whose replies this window is writing in Korean, until the call returns. */
   translatingReplies: string | null;
+  /**
+   * Modes pressed on a badge in this window, by persona (2026-11-27). They show at once and stay,
+   * so an older view another call returns cannot undo the last press; a failed save drops its
+   * entry and the stored mode shows again.
+   */
+  modes: Record<string, DailyMode>;
 }
 
 /**
@@ -64,7 +71,11 @@ export function createDailyController(
     composing: false,
     replies: null,
     translatingReplies: null,
+    modes: {},
   };
+  /** The mode last pressed on each persona's badge, and the personas whose save is under way. */
+  const pressed = new Map<string, DailyMode>();
+  const saving = new Map<string, number>();
   /** The post of the open replies window; answers for another post are dropped. */
   let repliesPostId: string | null = null;
   let enabled = false;
@@ -175,6 +186,10 @@ export function createDailyController(
       enabled = value;
       generation += 1;
       readAgain = false;
+      // A sign-in may have changed meanwhile: the stored modes show until a badge is pressed.
+      pressed.clear();
+      saving.clear();
+      update({ modes: {} });
       if (value) void refresh();
     },
     refresh,
@@ -183,6 +198,44 @@ export function createDailyController(
     },
     deletePersona(personaId: string) {
       return call('write', () => api.deleteDailyPersona({ personaId }));
+    },
+    /**
+     * Shows the pressed mode at once and keeps it on this PC, also while other work runs. One
+     * persona's saves go one at a time and the last press goes last, so the file ends with it.
+     * A save changes no view: the board's reads and changes go on as they are.
+     */
+    async setMode(personaId: string, mode: DailyMode) {
+      if (!enabled) return false;
+      pressed.set(personaId, mode);
+      update({ modes: { ...state.modes, [personaId]: mode } });
+      // The save under way sends this press when it is done.
+      if (saving.has(personaId)) return true;
+      const request = generation;
+      saving.set(personaId, request);
+      try {
+        let saved: DailyMode | null = null;
+        while (pressed.get(personaId) !== saved) {
+          const next = pressed.get(personaId)!;
+          const result = await api.setDailyPersonaMode({ personaId, mode: next }).catch(() => null);
+          if (!enabled || request !== generation) return false;
+          if (result?.status !== 'ok') {
+            pressed.delete(personaId);
+            const modes = { ...state.modes };
+            delete modes[personaId];
+            update({ modes });
+            effects.notify(
+              result?.problem?.message ?? '모드를 저장하지 못했습니다. 다시 눌러 주세요.',
+              true,
+            );
+            void refresh();
+            return false;
+          }
+          saved = next;
+        }
+        return true;
+      } finally {
+        if (saving.get(personaId) === request) saving.delete(personaId);
+      }
     },
     generate(personaId: string) {
       return call('generate', () => api.generateDailyPosts({ personaId }), personaId);
@@ -303,6 +356,7 @@ export function useDaily(enabled: boolean) {
         getDaily: () => window.threadsMedia.getDaily(),
         saveDailyPersona: (input) => window.threadsMedia.saveDailyPersona(input),
         deleteDailyPersona: (input) => window.threadsMedia.deleteDailyPersona(input),
+        setDailyPersonaMode: (input) => window.threadsMedia.setDailyPersonaMode(input),
         generateDailyPosts: (input) => window.threadsMedia.generateDailyPosts(input),
         addDailyPost: (input) => window.threadsMedia.addDailyPost(input),
         saveDailyPost: (input) => window.threadsMedia.saveDailyPost(input),

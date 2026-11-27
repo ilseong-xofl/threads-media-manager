@@ -10,6 +10,7 @@ interface DailyActions {
   state(): Promise<DailyResult>;
   savePersona(input: unknown): Promise<DailyResult>;
   deletePersona(input: unknown): Promise<DailyResult>;
+  setMode(input: unknown): Promise<DailyResult>;
   generate(input: unknown): Promise<DailyResult>;
   addPost(input: unknown): Promise<DailyResult>;
   savePost(input: unknown): Promise<DailyResult>;
@@ -46,6 +47,8 @@ export function handleDailyRequest(
       return daily.savePersona(args[0]);
     case IPC.deleteDailyPersona:
       return daily.deletePersona(args[0]);
+    case IPC.setDailyPersonaMode:
+      return daily.setMode(args[0]);
     case IPC.generateDailyPosts:
       return daily.generate(args[0]);
     case IPC.addDailyPost:

@@ -1,6 +1,7 @@
 import type { CaptionLanguage } from '../shared/contracts';
 import type {
   DailyAnswer,
+  DailyMode,
   DailyPersona,
   DailyPost,
   DailyReply,
@@ -80,6 +81,31 @@ export function dailySendBlock(
   if (!row) return '연동 계정이 계정 관리에 없습니다. 페르소나 설정에서 다른 계정을 연동하세요.';
   if (row.pendingAction) return '계정 관리에서 이 계정의 갱신 재시도를 마쳐야 보낼 수 있습니다.';
   return null;
+}
+
+const MODE_NAMES: Record<DailyMode, string> = { text: '텍스트 모드', image: '이미지 모드' };
+
+/**
+ * What a persona column shows for its mode (2026-11-27): the badge, the mode a press switches to
+ * with its hint, and the name of the AI button. While the persona's posts are being written the
+ * badge is locked and the button says so.
+ */
+export function dailyModeControl(mode: DailyMode, empty: boolean, generating: boolean) {
+  const next: DailyMode = mode === 'image' ? 'text' : 'image';
+  return {
+    badge: MODE_NAMES[mode],
+    next,
+    hint: generating
+      ? '글을 만드는 동안에는 모드를 바꿀 수 없습니다.'
+      : `누르면 ${MODE_NAMES[next]}로 바뀝니다.`,
+    generate: generating
+      ? '글 만드는 중…'
+      : mode === 'image'
+        ? '이미지 생성'
+        : empty
+          ? '첫 글 생성'
+          : '글 생성',
+  };
 }
 
 export function dailyNoteLabel(note: DailyWaitingNote | null) {

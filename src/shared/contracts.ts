@@ -36,6 +36,7 @@ export const IPC = {
   daily: 'tmm:daily:state',
   saveDailyPersona: 'tmm:daily:persona-save',
   deleteDailyPersona: 'tmm:daily:persona-delete',
+  setDailyPersonaMode: 'tmm:daily:persona-mode',
   generateDailyPosts: 'tmm:daily:generate',
   translateDailyPost: 'tmm:daily:translate',
   addDailyPost: 'tmm:daily:post-add',

@@ -45,6 +45,9 @@ describe('publication and local mutation barrier', () => {
     for (const channel of [IPC.ments, IPC.saveMent, IPC.deleteMent])
       expect(mobilePublicationBlocks(channel, true)).toBe(false);
   });
+  it('lets a daily persona’s mode be kept during a send: no send touches it', () => {
+    expect(mobilePublicationBlocks(IPC.setDailyPersonaMode, true)).toBe(false);
+  });
   it.each([IPC.saveMediaEdit, IPC.deleteMedia, IPC.restoreDatabase])(
     'rechecks %s after a shared initialization barrier',
     async (channel) => {

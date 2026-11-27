@@ -42,6 +42,12 @@ export interface DailyUpload {
   total: number;
 }
 
+/**
+ * How a persona's posts are made by AI (2026-11-27): written text, or images (phase 2). Both modes
+ * share one list of posts and the same 수동 등록.
+ */
+export type DailyMode = 'text' | 'image';
+
 /** One fictional author. It is bound to exactly one managed Threads account. */
 export interface DailyPersona {
   id: string;
@@ -51,7 +57,16 @@ export interface DailyPersona {
   language: CaptionLanguage;
   description: string;
   createdAt: string;
+  /**
+   * The persona's mode on this PC (2026-11-27); absent means text. Never sent to the server, so a
+   * new PC starts in text. A file may hold a value a later version wrote: read it with `dailyMode`.
+   */
+  mode?: DailyMode;
 }
+
+/** A persona's mode; anything but `image` is text. */
+export const dailyMode = (persona: { mode?: unknown }): DailyMode =>
+  persona.mode === 'image' ? 'image' : 'text';
 
 export type DailyPostState = 'draft' | 'waiting' | 'published';
 /**
@@ -210,6 +225,11 @@ export interface SaveDailyPersonaInput {
 export interface DailyPersonaInput {
   personaId: string;
 }
+/** The mode badge was pressed (2026-11-27). */
+export interface SetDailyModeInput {
+  personaId: string;
+  mode: DailyMode;
+}
 export interface DailyPostInput {
   postId: string;
 }
@@ -294,6 +314,8 @@ export interface DailyMethods {
   getDaily(): Promise<DailyResult>;
   saveDailyPersona(input: SaveDailyPersonaInput): Promise<DailyResult>;
   deleteDailyPersona(input: DailyPersonaInput): Promise<DailyResult>;
+  /** Keeps the persona's mode in this PC's file only; refused while its posts are generated. */
+  setDailyPersonaMode(input: SetDailyModeInput): Promise<DailyResult>;
   /** Adds three drafts written for the persona. */
   generateDailyPosts(input: DailyPersonaInput): Promise<DailyResult>;
   /** Adds one draft the user wrote: as written, or from Korean into the persona's language. */
