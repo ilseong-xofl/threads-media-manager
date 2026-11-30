@@ -27,6 +27,7 @@ export const IPC = {
   recheckManagedThreadsAccount: 'tmm:managed-threads:recheck',
   refreshManagedThreadsToken: 'tmm:managed-threads:refresh-token',
   retryManagedThreadsAccount: 'tmm:managed-threads:retry',
+  unfixManagedThreadsAccount: 'tmm:managed-threads:unfix',
   mobilePublications: 'tmm:mobile-publications:list',
   mobilePublicationStatuses: 'tmm:mobile-publications:statuses',
   sendMobilePublication: 'tmm:mobile-publications:send',

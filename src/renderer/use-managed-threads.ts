@@ -8,6 +8,7 @@ import type {
   PendingManagedThreadsAccountInput,
   RegisterManagedThreadsAccountInput,
   ReplaceManagedThreadsTokenInput,
+  UnfixManagedThreadsAccountInput,
   UpdateManagedThreadsAccountInput,
 } from '../shared/managed-threads';
 import { useToast } from './toast';
@@ -163,6 +164,12 @@ export function createManagedThreadsController(
     retry(input: PendingManagedThreadsAccountInput) {
       return run(() => api.retryManagedThreadsAccount(input), '갱신한 토큰을 서버에 저장했습니다.');
     },
+    unfix(input: UnfixManagedThreadsAccountInput) {
+      return run(
+        () => api.unfixManagedThreadsAccount(input),
+        '휴대폰 고정을 해제했습니다. 다른 휴대폰에서 이 계정을 고정할 수 있습니다.',
+      );
+    },
   };
 }
 
@@ -188,6 +195,8 @@ export function useManagedThreads(enabled: boolean, onSyncing?: (working: boolea
           window.threadsMedia.deleteManagedThreadsAccount(input),
         retryManagedThreadsAccount: (input) =>
           window.threadsMedia.retryManagedThreadsAccount(input),
+        unfixManagedThreadsAccount: (input) =>
+          window.threadsMedia.unfixManagedThreadsAccount(input),
       },
       {
         notify: (message, error) => effects.current.notify({ message, error }),

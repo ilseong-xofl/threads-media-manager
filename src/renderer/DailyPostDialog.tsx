@@ -8,6 +8,7 @@ import {
   type DailyMedia,
   type DailyPersona,
   type DailyPost,
+  type DailyPostKind,
   type DailyReply,
 } from '../shared/daily';
 import { MENT_BODY_LIMIT, mentLength, type Ment } from '../shared/ments';
@@ -23,6 +24,15 @@ const languageNames: Record<CaptionLanguage, string> = {
   ja: '일본어',
   en: '영어',
 };
+/** The 글 종류 tabs at the top of a post's window (2026-11-30), with the line under them. */
+const postKinds: { value: DailyPostKind; label: string; note: string }[] = [
+  { value: 'daily', label: '일상', note: '일상 글은 댓글에 AI 답글이 자동으로 달립니다.' },
+  {
+    value: 'ad',
+    label: '광고',
+    note: '광고 글은 댓글만 가져옵니다. 답글은 PC 댓글 창에서 직접 다세요.',
+  },
+];
 
 /**
  * Edits a draft, or with no `post` writes a new one for the persona by hand. With `replyTo` it
@@ -39,7 +49,9 @@ export function DailyPostDialog({
   onClose,
 }: {
   post:
-    (Pick<DailyPost, 'text' | 'translation'> & Partial<Pick<DailyPost, 'topic' | 'media'>>) | null;
+    | (Pick<DailyPost, 'text' | 'translation'> &
+        Partial<Pick<DailyPost, 'topic' | 'media' | 'postKind'>>)
+    | null;
   persona: DailyPersona;
   replyTo?: DailyReply;
   /** A work folder is set, so a post can take images and videos (2026-11-24). */
@@ -50,7 +62,7 @@ export function DailyPostDialog({
   /**
    * `fromKorean`: the text is Korean and the persona posts in another language. `topic` is the
    * topic field as typed (a post only). `media` are the attachment ids in posting order, the
-   * ones added coming from `selectionId` (a post only).
+   * ones added coming from `selectionId` (a post only). `postKind` is the 글 종류 tab (a post only).
    */
   onSave(
     text: string,
@@ -58,12 +70,14 @@ export function DailyPostDialog({
     topic: string,
     media: string[],
     selectionId: string | null,
+    postKind: DailyPostKind,
   ): Promise<boolean>;
   onClose(): void;
 }) {
   const id = useId();
   const [text, setText] = useState(post?.text ?? '');
   const [topic, setTopic] = useState(post?.topic ?? '');
+  const [postKind, setPostKind] = useState<DailyPostKind>(post?.postKind ?? 'daily');
   const [language, setLanguage] = useState<CaptionLanguage>(persona.language);
   const [media, setMedia] = useState<DailyMedia[]>(post?.media ?? []);
   const [selectionId, setSelectionId] = useState<string | null>(null);
@@ -131,7 +145,7 @@ export function DailyPostDialog({
           const ids = media.map((file) => file.id);
           // A selection whose files were all left out is dropped on close, not sent.
           const used = ids.some((mediaId) => added.current.has(mediaId)) ? selectionId : null;
-          void onSave(text, fromKorean, topic, ids, used).then((saved) => {
+          void onSave(text, fromKorean, topic, ids, used, postKind).then((saved) => {
             if (!saved) return;
             kept.current = used !== null;
             onClose();
@@ -140,6 +154,35 @@ export function DailyPostDialog({
       >
         {/* The fields; in 수동 등록·초안 수정 only they scroll, above the fixed actions. */}
         <div className="daily-form">
+          {!replyTo && (
+            <div className="daily-post-kind">
+              <span className="daily-post-kind-label" aria-hidden="true">
+                글 종류
+              </span>
+              {/* One of two values, so pressed buttons rather than tabs (2026-11-30). */}
+              <div
+                className="daily-post-tabs daily-post-kind-tabs"
+                role="group"
+                aria-label="글 종류"
+              >
+                {postKinds.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={postKind === option.value}
+                    className={postKind === option.value ? 'is-active' : ''}
+                    disabled={working}
+                    onClick={() => setPostKind(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="daily-form-note">
+                {postKinds.find((option) => option.value === postKind)!.note}
+              </p>
+            </div>
+          )}
           {!replyTo && (
             <DailyMediaField
               media={media}

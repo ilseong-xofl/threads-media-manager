@@ -91,6 +91,12 @@ it('re-checks and refreshes a token only through fixed channels that carry no to
   expect(IPC.recheckManagedThreadsAccount).toBe('tmm:managed-threads:recheck');
   expect(IPC.refreshManagedThreadsToken).toBe('tmm:managed-threads:refresh-token');
 });
+it('releases a phone fixing only through its fixed channel, with the fixing it saw', async () => {
+  const input = { accountId: 'account', fixedAt: '2026-11-30T03:00:00.000Z' };
+  await api.unfixManagedThreadsAccount(input);
+  expect(electron.invoke).toHaveBeenLastCalledWith(IPC.unfixManagedThreadsAccount, input);
+  expect(IPC.unfixManagedThreadsAccount).toBe('tmm:managed-threads:unfix');
+});
 beforeEach(() => {
   electron.invoke
     .mockReset()

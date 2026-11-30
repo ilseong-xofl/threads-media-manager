@@ -35,6 +35,7 @@ function post(id: string, change: Partial<DailyPost> = {}): DailyPost {
     text: id,
     translation: null,
     topic: null,
+    postKind: 'daily',
     media: [],
     createdAt: at(1),
     state: 'draft',

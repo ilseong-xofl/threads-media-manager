@@ -7,6 +7,7 @@ import {
   ManagedThreadsAccountFields,
   ManagedThreadsAccountTable,
   ManagedThreadsDeleteConfirmation,
+  ManagedThreadsUnfixConfirmation,
   managedThreadsActionAvailability,
   managedThreadsCheckLines,
   managedThreadsCooldownTime,
@@ -75,6 +76,7 @@ function mock(
     refreshToken: vi.fn(),
     remove: vi.fn(),
     retry: vi.fn(),
+    unfix: vi.fn(),
   });
 }
 function render(enabled = true) {
@@ -272,7 +274,7 @@ it('locks actions while disconnected or busy without showing secret values', () 
   mock([row], true);
   const busy = render();
   expect(busy).toMatch(/<button[^>]*disabled=""[^>]*>재확인<\/button>/);
-  expect((busy.match(/<button[^>]*disabled=""/g) ?? []).length).toBe(7);
+  expect((busy.match(/<button[^>]*disabled=""/g) ?? []).length).toBe(8);
   expect(busy).toContain('type="radio"');
   expect(busy).toContain('disabled=""');
 });
@@ -311,6 +313,53 @@ it('shows account-specific deletion consequences in a separate confirmation with
   expect(onClose).not.toHaveBeenCalled();
 });
 
+it('offers [고정 해제] only for an account a phone holds', () => {
+  const fixed = { ...row, account: { ...server, fixedAt: '2026-11-30T03:00:00.000Z' } };
+  expect(managedThreadsActionAvailability(fixed).unfix).toBe(true);
+  expect(managedThreadsActionAvailability(row).unfix).toBe(false);
+  expect(
+    managedThreadsActionAvailability({ ...row, account: { ...server, fixedAt: null } }).unfix,
+  ).toBe(false);
+  expect(managedThreadsActionAvailability({ ...fixed, pendingDeletion: true }).unfix).toBe(false);
+  expect(managedThreadsActionAvailability({ ...fixed, localState: 'missing' }).unfix).toBe(false);
+  expect(managedThreadsActionAvailability(null).unfix).toBe(false);
+  mock([fixed]);
+  // Nothing is selected yet, so the button is there but off.
+  const html = render();
+  expect(html).toMatch(/<button type="button" disabled="">고정 해제<\/button>/);
+  // The 고정 column says which accounts are held, without naming the phone.
+  expect(html).toContain('<th scope="col">고정</th>');
+  expect(html).toContain('>고정됨</span>');
+  mock([row]);
+  const free = render();
+  expect(free).toContain('<span class="managed-threads-muted">—</span>');
+  expect(free).not.toContain('고정됨');
+});
+
+it('explains a phone fixing release in its own confirmation without acting', () => {
+  const onConfirm = vi.fn();
+  const onClose = vi.fn();
+  const fixed = { ...row, account: { ...server, fixedAt: '2026-11-30T03:00:00.000Z' } };
+  const html = renderToStaticMarkup(
+    createElement(ManagedThreadsUnfixConfirmation, { row: fixed, busy: false, onConfirm, onClose }),
+  );
+  expect(html).toContain('role="alertdialog"');
+  expect(html).toContain('휴대폰 고정 해제');
+  expect(html).toContain('뷰티 마케팅 앱');
+  expect(html).toContain('뷰티 계정');
+  expect(html).toContain('고정한 날');
+  expect(html).toContain('휴대폰을 잃었거나 앱을 다시 설치해');
+  expect(html).toContain('비밀번호를 바꿔 주세요');
+  expect(html).toContain('>고정 해제</button>');
+  expect(onConfirm).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  const busy = renderToStaticMarkup(
+    createElement(ManagedThreadsUnfixConfirmation, { row: fixed, busy: true, onConfirm, onClose }),
+  );
+  expect(busy).toContain('해제 중…');
+  expect((busy.match(/<button[^>]*disabled=""/g) ?? []).length).toBe(3);
+});
+
 it('explains unknown deletion results and blocks closing or confirmation while processing', () => {
   const html = renderToStaticMarkup(
     createElement(ManagedThreadsDeleteConfirmation, {
@@ -330,7 +379,7 @@ it('renders an empty list without token or publishing controls', () => {
   expect(html).toContain('등록된 Threads 계정이 없습니다.');
   expect(html).toContain('계정 추가');
   expect(html).toContain('선택된 계정이 없습니다.');
-  expect(html).toContain('colSpan="5"');
+  expect(html).toContain('colSpan="6"');
   expect(html).not.toContain('API 업로드');
 });
 
@@ -371,7 +420,8 @@ it('provides the dialog title, table column headers, and a stable selected radio
       onSelect: vi.fn(),
     }),
   );
-  expect((html.match(/scope="col"/g) ?? []).length).toBe(5);
+  expect((html.match(/scope="col"/g) ?? []).length).toBe(6);
+  expect(html).toContain('>고정</th>');
   expect(html).toContain('앱 이름');
   expect(html).toContain('Threads ID');
   expect(html).toContain('>토큰 확인</th>');

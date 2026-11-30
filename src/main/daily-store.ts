@@ -10,7 +10,9 @@ import {
   dailyTextLength,
   dailyTopicProblem,
   dailyTopicValue,
+  DAILY_POST_KINDS,
   type DailyPersona,
+  type DailyPostKind,
 } from '../shared/daily';
 import { ViewError } from './collection';
 import type { StoredDailyMedia } from './daily-media';
@@ -35,6 +37,11 @@ export interface StoredDailyPost {
   translation?: string | null;
   /** Threads topic (2026-11-23). Absent in files written before it. */
   topic?: string | null;
+  /**
+   * Ad or daily post (2026-11-30). Absent in files written before it, read as `daily`; `version`
+   * stays, as older versions keep a field they do not know.
+   */
+  postKind?: DailyPostKind;
   /**
    * Images and videos in posting order (2026-11-24), copies in the work folder. Absent in files
    * written before them. With at least one, `text` may be empty.
@@ -173,6 +180,9 @@ export const validDailyTopic = (value: unknown): value is string =>
   dailyTopicValue(value) === value &&
   dailyTopicProblem(value) === null;
 
+const validPostKind = (value: unknown): value is DailyPostKind =>
+  DAILY_POST_KINDS.includes(value as DailyPostKind);
+
 /** `media` is how many attachments the post had when it was sent; they cannot change meanwhile. */
 function validRequest(v: unknown, postId: string, media: number): v is PublicationRequest {
   return (
@@ -189,6 +199,7 @@ function validRequest(v: unknown, postId: string, media: number): v is Publicati
     v.source.commentUpdatedAt === null &&
     validDailyBody(v.caption, media > 0) &&
     (v.topic === undefined || validDailyTopic(v.topic)) &&
+    (v.postKind === undefined || validPostKind(v.postKind)) &&
     v.comment === null &&
     validManifest(v.media, media)
   );
@@ -225,6 +236,7 @@ function validPost(v: unknown): v is StoredDailyPost {
       v.translation === null ||
       validDailyTranslation(v.translation)) &&
     (v.topic === undefined || v.topic === null || validDailyTopic(v.topic)) &&
+    (v.postKind === undefined || validPostKind(v.postKind)) &&
     timestamp(v.createdAt) &&
     typeof v.sentBefore === 'boolean' &&
     (v.send === null ||

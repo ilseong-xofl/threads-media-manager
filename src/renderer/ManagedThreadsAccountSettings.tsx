@@ -83,6 +83,8 @@ export function managedThreadsActionAvailability(
     // The only way out of an unsent change: it is sent, or main follows a server that moved on.
     retry: !!row?.pendingAction && !row.pendingDeletion,
     remove: !!row?.account && !row.pendingAction && row.localState !== 'missing',
+    // A phone holds the account (2026-11-30); a lost or reinstalled phone is released here.
+    unfix: !!row?.account?.fixedAt && !row.pendingDeletion && row.localState !== 'missing',
   };
 }
 
@@ -193,6 +195,7 @@ export function ManagedThreadsAccountTable({
           <col className="managed-threads-app-column" />
           <col className="managed-threads-id-column" />
           <col className="managed-threads-mobile-column" />
+          <col className="managed-threads-fixing-column" />
           <col className="managed-threads-expiry-column" />
         </colgroup>
         <thead>
@@ -203,13 +206,14 @@ export function ManagedThreadsAccountTable({
             <th scope="col">앱 이름</th>
             <th scope="col">Threads ID</th>
             <th scope="col">토큰 확인</th>
+            <th scope="col">고정</th>
             <th scope="col">만료 일시</th>
           </tr>
         </thead>
         <tbody>
           {!rows.length && (
             <tr>
-              <td colSpan={5} className="managed-threads-empty">
+              <td colSpan={6} className="managed-threads-empty">
                 {!enabled ? (
                   <p role="status">서비스 로그인 후 계정을 확인할 수 있습니다.</p>
                 ) : !loaded ? (
@@ -282,6 +286,14 @@ export function ManagedThreadsAccountTable({
                     <span aria-hidden="true" className="managed-threads-state-dot" />
                     {tokenStatus(row)}
                   </span>
+                )}
+              </td>
+              {/* Whether a phone holds the account (2026-11-30); [고정 해제] releases it. */}
+              <td>
+                {row.account?.fixedAt ? (
+                  <span title={`${displayDate(row.account.fixedAt)} 고정`}>고정됨</span>
+                ) : (
+                  <span className="managed-threads-muted">—</span>
                 )}
               </td>
               <td className="managed-threads-expiry">
@@ -467,6 +479,62 @@ export function ManagedThreadsDeleteConfirmation({
   );
 }
 
+/** Asks before [고정 해제] releases the phone an account is fixed to (2026-11-30). */
+export function ManagedThreadsUnfixConfirmation({
+  row,
+  busy,
+  onConfirm,
+  onClose,
+  returnFocusTo,
+}: {
+  row: ManagedThreadsAccountRow;
+  busy: boolean;
+  onConfirm(): void;
+  onClose(): void;
+  returnFocusTo?: HTMLElement | null;
+}) {
+  return (
+    <ManagedThreadsActionDialog
+      title="휴대폰 고정 해제"
+      busy={busy}
+      onClose={onClose}
+      confirmation
+      returnFocusTo={returnFocusTo}
+    >
+      <dl className="managed-threads-confirm-account">
+        <dt>Meta 앱 이름</dt>
+        <dd>{row.appName}</dd>
+        <dt>Threads 계정</dt>
+        <dd>{row.label}</dd>
+        {row.account?.fixedAt && (
+          <>
+            <dt>고정한 날</dt>
+            <dd>{displayDate(row.account.fixedAt)}</dd>
+          </>
+        )}
+      </dl>
+      <div className="managed-threads-confirm-copy">
+        <p>휴대폰을 잃었거나 앱을 다시 설치해 이 계정을 다른 휴대폰에서 고를 수 없을 때 씁니다.</p>
+        <p>
+          해제하면 지금 고정된 휴대폰은 이 계정의 글을 올리지 않고, 다른 휴대폰에서 이 계정을 고정할
+          수 있습니다.
+        </p>
+        <p>
+          휴대폰의 로그인은 그대로입니다. 잃어버린 휴대폰이 로그인된 채라면 비밀번호를 바꿔 주세요.
+        </p>
+      </div>
+      <div className="threads-actions managed-threads-dialog-actions">
+        <button type="button" disabled={busy} onClick={onClose}>
+          돌아가기
+        </button>
+        <button type="button" className="primary" disabled={busy} onClick={onConfirm}>
+          {busy ? '해제 중…' : '고정 해제'}
+        </button>
+      </div>
+    </ManagedThreadsActionDialog>
+  );
+}
+
 export function ManagedThreadsAccountSettings({
   enabled,
   onSyncing,
@@ -487,6 +555,7 @@ export function ManagedThreadsAccountSettings({
   const [renaming, setRenaming] = useState<ManagedThreadsAccountRow | null>(null);
   const [explaining, setExplaining] = useState<ManagedThreadsAccountRow | null>(null);
   const [deleting, setDeleting] = useState<ManagedThreadsAccountRow | null>(null);
+  const [unfixing, setUnfixing] = useState<ManagedThreadsAccountRow | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const actionOpener = useRef<HTMLElement | null>(null);
@@ -495,7 +564,7 @@ export function ManagedThreadsAccountSettings({
   const visibleAccounts = enabled ? accounts.accounts : [];
   const selected = visibleAccounts.find((row) => row.localId === selectedId) ?? null;
   const available = managedThreadsActionAvailability(selected, clock, accounts.refreshWindowDays);
-  const actionDialogOpen = editing || !!renaming || !!explaining || !!deleting;
+  const actionDialogOpen = editing || !!renaming || !!explaining || !!deleting || !!unfixing;
   const actionDisabled = disabled || actionDialogOpen;
   // The server allows one Meta request per employee per interval. Every Meta request button
   // stays disabled meanwhile, so the countdown is shown once beside the selected-account actions.
@@ -521,6 +590,7 @@ export function ManagedThreadsAccountSettings({
     setRenaming(null);
     setExplaining(null);
     setDeleting(null);
+    setUnfixing(null);
     setSelectedId(null);
   }, [enabled]);
   function closeForm() {
@@ -647,6 +717,18 @@ export function ManagedThreadsAccountSettings({
           }}
         >
           {selected?.pendingDeletion ? '삭제 재시도' : '삭제'}
+        </button>
+        <button
+          type="button"
+          disabled={actionDisabled || !available.unfix}
+          onClick={(event) => {
+            if (selected) {
+              actionOpener.current = event.currentTarget;
+              setUnfixing(selected);
+            }
+          }}
+        >
+          고정 해제
         </button>
         {/* A rare recovery step, kept apart from the everyday actions. */}
         <span className="managed-threads-toolbar-divider" aria-hidden="true" />
@@ -801,6 +883,20 @@ export function ManagedThreadsAccountSettings({
                 expectedRevision: deleting.account.tokenRevision,
               })
               .then(() => setDeleting(null));
+          }}
+        />
+      )}
+      {enabled && unfixing && (
+        <ManagedThreadsUnfixConfirmation
+          row={unfixing}
+          busy={accounts.busy}
+          onClose={() => setUnfixing(null)}
+          returnFocusTo={actionOpener.current}
+          onConfirm={() => {
+            if (disabled || !unfixing.account?.fixedAt) return;
+            void accounts
+              .unfix({ accountId: unfixing.account.id, fixedAt: unfixing.account.fixedAt })
+              .then(() => setUnfixing(null));
           }}
         />
       )}

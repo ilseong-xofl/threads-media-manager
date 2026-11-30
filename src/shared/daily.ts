@@ -55,6 +55,12 @@ export interface DailyPersona {
 
 export type DailyPostState = 'draft' | 'waiting' | 'published';
 /**
+ * What a post is for (2026-11-30). `daily`: AI answers its replies on the phone. `ad`: its replies
+ * are only fetched; staff answer them on this PC. The server keeps the same name.
+ */
+export type DailyPostKind = 'daily' | 'ad';
+export const DAILY_POST_KINDS: readonly DailyPostKind[] = ['daily', 'ad'];
+/**
  * Why a sent post is still waiting. `unconfirmed`: the server has no record of the send yet.
  * `check_phone`: the phone sent it and got no answer. `failed`: Meta refused it.
  * `expired`: the seven-day deadline passed.
@@ -69,6 +75,8 @@ export interface DailyPost {
   translation: string | null;
   /** The Threads topic sent with the post (2026-11-23), without its `#`; null for none. */
   topic: string | null;
+  /** A post written before kinds existed shows as `daily`. */
+  postKind: DailyPostKind;
   /**
    * Images and videos in posting order (2026-11-24); empty for a text post. With at least one the
    * text may be empty.
@@ -223,6 +231,8 @@ export interface SaveDailyPostInput {
   text: string;
   /** As typed; a leading `#` is dropped and an empty one removes the topic. Omitted keeps it. */
   topic?: string;
+  /** Omitted keeps it. */
+  postKind?: DailyPostKind;
   /**
    * The attachments in posting order: ids the post already has and ids added in this dialog
    * (2026-11-24). Omitted keeps them as they are.
@@ -238,6 +248,8 @@ export interface AddDailyPostInput {
   fromKorean: boolean;
   /** As typed, like `SaveDailyPostInput.topic`; omitted or empty for a post without a topic. */
   topic?: string;
+  /** Omitted makes a `daily` post. */
+  postKind?: DailyPostKind;
   /** The attachments in posting order, all added in this dialog (2026-11-24). */
   media?: string[];
   /** The dialog's selection, when files were added in it. */

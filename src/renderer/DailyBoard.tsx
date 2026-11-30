@@ -207,8 +207,8 @@ export function DailyBoard({
         persona={postPersona}
         busy={daily.busy}
         mediaReady={daily.view.mediaReady}
-        onSave={(text, _fromKorean, topic, media, selectionId) =>
-          daily.savePost(dialogPost.id, text, topic, media, selectionId)
+        onSave={(text, _fromKorean, topic, media, selectionId, postKind) =>
+          daily.savePost(dialogPost.id, text, topic, media, selectionId, postKind)
         }
         onClose={closeDialog}
       />
@@ -221,8 +221,8 @@ export function DailyBoard({
         busy={daily.busy}
         composing={daily.composing}
         mediaReady={daily.view.mediaReady}
-        onSave={(text, fromKorean, topic, media, selectionId) =>
-          daily.addPost(postPersona.id, text, fromKorean, topic, media, selectionId)
+        onSave={(text, fromKorean, topic, media, selectionId, postKind) =>
+          daily.addPost(postPersona.id, text, fromKorean, topic, media, selectionId, postKind)
         }
         onClose={closeDialog}
       />
@@ -560,6 +560,10 @@ function DailyUploading({ upload }: { upload: DailyUpload }) {
   );
 }
 
+/** The mark at the top of an ad post's card (2026-11-30); daily posts have none. */
+function DailyKind({ post }: { post: DailyPost }) {
+  return post.postKind === 'ad' ? <span className="daily-card-kind">광고</span> : null;
+}
 /** A post's topic as Threads shows a community tag: its three-dot mark and blue text. */
 function DailyTopic({ topic }: { topic: string }) {
   return (
@@ -760,6 +764,7 @@ function PersonaColumn({
                   ))}
                 {groups.drafts.map((post) => (
                   <article key={post.id} className="daily-card">
+                    <DailyKind post={post} />
                     <DailyCardMedia
                       media={post.media}
                       onOpen={() => onEdit(post)}
@@ -830,6 +835,7 @@ function PersonaColumn({
                   const note = dailyNoteLabel(post.note);
                   return (
                     <article key={post.id} className="daily-card is-waiting">
+                      <DailyKind post={post} />
                       <DailyCardMedia media={post.media} />
                       {post.text && <p className="daily-card-body">{post.text}</p>}
                       {post.translation && (
@@ -869,6 +875,7 @@ function PersonaColumn({
               <>
                 {groups.published.map((post) => (
                   <article key={post.id} className="daily-card is-published">
+                    <DailyKind post={post} />
                     <DailyCardMedia media={post.media} />
                     {post.text && <p className="daily-card-body">{post.text}</p>}
                     {post.translation && (

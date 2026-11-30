@@ -162,16 +162,20 @@
   width: 44px;
 }
 .managed-threads-app-column {
-  width: 27%;
-}
-.managed-threads-id-column {
-  width: 22%;
-}
-.managed-threads-mobile-column {
   width: 24%;
 }
+.managed-threads-id-column {
+  width: 20%;
+}
+.managed-threads-mobile-column {
+  width: 21%;
+}
+/* 고정 (2026-11-30): 고정됨 or —. */
+.managed-threads-fixing-column {
+  width: 10%;
+}
 .managed-threads-expiry-column {
-  width: 22%;
+  width: 20%;
 }
 .managed-threads-table th {
   position: sticky;

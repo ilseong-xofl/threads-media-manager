@@ -6,6 +6,7 @@ import {
   DAILY_KOREAN_DRAFT_LIMIT,
   DAILY_MEDIA_LIMIT,
   DAILY_NAME_LIMIT,
+  DAILY_POST_KINDS,
   DAILY_TEXT_LIMIT,
   type DailyAnswer,
   type DailyAnswerState,
@@ -14,6 +15,7 @@ import {
   type DailyMediaResult,
   type DailyPersona,
   type DailyPost,
+  type DailyPostKind,
   type DailyRepliesResult,
   type DailyReply,
   type DailyReplyThread,
@@ -148,6 +150,8 @@ const EMPTY: DailyView = {
 };
 /** An attachment id of a post dialog: 32 lowercase hex characters. */
 const mediaId = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
+const postKindInput = (v: unknown): v is DailyPostKind =>
+  DAILY_POST_KINDS.includes(v as DailyPostKind);
 /** The attachment ids a post dialog sends, in posting order; undefined keeps the post's own. */
 const mediaInput = (v: unknown): v is string[] | undefined =>
   v === undefined ||
@@ -402,7 +406,16 @@ interface Leftover {
   row: { id: string; version: number } | null;
 }
 type Verdict =
-  | { kind: 'published'; sentAt: string | null; leftover: Leftover | null }
+  | {
+      kind: 'published';
+      sentAt: string | null;
+      leftover: Leftover | null;
+      /**
+       * The kind of the send that was posted (2026-11-30): null for a send without one, undefined
+       * when neither the server nor this PC's request tells.
+       */
+      sentKind?: DailyPostKind | null;
+    }
   | { kind: 'draft' }
   | { kind: 'waiting'; sentAt: string | null; note: DailyWaitingNote | null; started: boolean }
   | { kind: 'unchanged' };
@@ -423,7 +436,14 @@ export function dailyVerdict(post: StoredDailyPost, rows: MobilePublication[]): 
             row: row ? { id: row.id, version: row.version } : null,
           }
         : null;
-    return { kind: 'published', sentAt: published.sentAt, leftover };
+    // A server that keeps kinds tells; an older one only through this PC's own request.
+    const sentKind =
+      published.postKind !== undefined
+        ? published.postKind
+        : post.send && row?.id === published.id
+          ? (post.send.request.postKind ?? null)
+          : undefined;
+    return { kind: 'published', sentAt: published.sentAt, leftover, sentKind };
   }
   if (!post.send) return { kind: 'unchanged' };
   if (!row || row.status === 'uploading')
@@ -667,6 +687,7 @@ export class DailyController {
           text: post.text,
           translation: post.translation ?? null,
           topic: post.topic ?? null,
+          postKind: post.postKind ?? 'daily',
           media: (post.media ?? []).map((file) => ({
             id: file.id,
             kind: file.kind,
@@ -702,6 +723,8 @@ export class DailyController {
         const known = remote?.requestId === post.send.request.requestId ? remote : null;
         return {
           ...base,
+          // What was sent; a request saved before kinds has none and shows as daily.
+          postKind: post.send.request.postKind ?? 'daily',
           state: 'waiting',
           note: known ? known.note : post.send.confirmed ? null : 'unconfirmed',
           started: known?.started ?? false,
@@ -966,6 +989,9 @@ export class DailyController {
   private static apply(post: StoredDailyPost, requestId: string | null, verdict: Verdict) {
     if (verdict.kind === 'published') {
       post.published = { sentAt: verdict.sentAt };
+      // A published post shows the kind it went out with, not one its draft got after a cancel.
+      if (verdict.sentKind === null) delete post.postKind;
+      else if (verdict.sentKind) post.postKind = verdict.sentKind;
       post.send = null;
       post.sentBefore = false;
       return;
@@ -1541,6 +1567,7 @@ export class DailyController {
               personaId,
               text: draft.text,
               translation: draft.translation,
+              postKind: 'daily',
               createdAt,
               send: null,
               sentBefore: false,
@@ -1566,6 +1593,7 @@ export class DailyController {
         'text',
         'fromKorean',
         ...(input.topic === undefined ? [] : ['topic']),
+        ...(input.postKind === undefined ? [] : ['postKind']),
         ...(input.media === undefined ? [] : ['media']),
         ...(input.selectionId === undefined ? [] : ['selectionId']),
       ]) ||
@@ -1573,6 +1601,7 @@ export class DailyController {
       typeof input.text !== 'string' ||
       typeof input.fromKorean !== 'boolean' ||
       (input.topic !== undefined && typeof input.topic !== 'string') ||
+      (input.postKind !== undefined && !postKindInput(input.postKind)) ||
       !mediaInput(input.media) ||
       (input.selectionId !== undefined && !mediaId(input.selectionId))
     )
@@ -1584,6 +1613,7 @@ export class DailyController {
     const topicProblem = topic ? dailyTopicProblem(topic) : null;
     if (topicProblem) return this.respond(() => fail('daily_topic', topicProblem));
     const personaId = input.personaId;
+    const postKind: DailyPostKind = input.postKind ?? 'daily';
     const written = input.text.trim();
     const ids = input.media ?? [];
     const selectionId = input.selectionId;
@@ -1599,6 +1629,7 @@ export class DailyController {
           text,
           translation,
           ...(topic ? { topic } : {}),
+          postKind,
           ...(media.length ? { media } : {}),
           createdAt,
           send: null,
@@ -1654,12 +1685,14 @@ export class DailyController {
           'postId',
           'text',
           ...(input.topic === undefined ? [] : ['topic']),
+          ...(input.postKind === undefined ? [] : ['postKind']),
           ...(input.media === undefined ? [] : ['media']),
           ...(input.selectionId === undefined ? [] : ['selectionId']),
         ]) ||
         !uuid(input.postId) ||
         typeof input.text !== 'string' ||
         (input.topic !== undefined && typeof input.topic !== 'string') ||
+        (input.postKind !== undefined && !postKindInput(input.postKind)) ||
         !mediaInput(input.media) ||
         (input.selectionId !== undefined && !mediaId(input.selectionId))
       )
@@ -1671,6 +1704,7 @@ export class DailyController {
       const topicProblem = topic ? dailyTopicProblem(topic) : null;
       if (topicProblem) fail('daily_topic', topicProblem);
       const postId = input.postId;
+      const postKind = input.postKind;
       const ids = input.media;
       const selectionId = input.selectionId;
       const scope = this.scope(context);
@@ -1688,6 +1722,7 @@ export class DailyController {
         if (post.text !== text) post.translation = null;
         post.text = text;
         if (topic !== undefined) post.topic = topic || null;
+        if (postKind !== undefined) post.postKind = postKind;
         if (media.length) post.media = media;
         else delete post.media;
         return partition;
@@ -1945,6 +1980,8 @@ export class DailyController {
             caption: current.text,
             // Left out without a topic, so a server that does not know the field still takes it.
             ...(current.topic ? { topic: current.topic } : {}),
+            // Always sent by this version (2026-11-30); a post written before kinds is daily.
+            postKind: current.postKind ?? 'daily',
             comment: null,
             media,
           };
@@ -1959,6 +1996,7 @@ export class DailyController {
               post.published ||
               post.text !== created.caption ||
               (post.topic ?? undefined) !== created.topic ||
+              (post.postKind ?? 'daily') !== created.postKind ||
               JSON.stringify((post.media ?? []).map((file) => file.id)) !==
                 JSON.stringify(files.map((file) => file.id))
             )

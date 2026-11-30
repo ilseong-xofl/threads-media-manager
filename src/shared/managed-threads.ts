@@ -13,6 +13,11 @@ export interface ManagedThreadsAccount {
   createdAt: string;
   lifecycleVersion?: number;
   ownershipVersion?: number;
+  /**
+   * When a phone fixed this account (2026-11-30); null when none has. Absent from servers before
+   * phone fixing. [고정 해제] sends it back so it only releases the fixing it saw.
+   */
+  fixedAt?: string | null;
 }
 
 export interface DeletedManagedThreadsAccount {
@@ -93,6 +98,11 @@ export interface DeleteManagedThreadsAccountInput {
 export interface PendingManagedThreadsAccountInput {
   localId: string;
 }
+/** Releases the phone fixing of one account, if it is still the one with `fixedAt`. */
+export interface UnfixManagedThreadsAccountInput {
+  accountId: string;
+  fixedAt: string;
+}
 /** Re-check or refresh the stored token of one synchronized account. */
 export interface ManagedThreadsTokenActionInput {
   accountId: string;
@@ -117,4 +127,5 @@ export interface ManagedThreadsMethods {
   retryManagedThreadsAccount(
     input: PendingManagedThreadsAccountInput,
   ): Promise<ManagedThreadsResult>;
+  unfixManagedThreadsAccount(input: UnfixManagedThreadsAccountInput): Promise<ManagedThreadsResult>;
 }

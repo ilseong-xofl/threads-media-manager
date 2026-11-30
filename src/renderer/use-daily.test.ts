@@ -109,6 +109,7 @@ describe('daily board requests', () => {
             text: 'Edited',
             translation,
             topic: null,
+            postKind: 'daily',
             media: [],
             createdAt: '2026-11-17',
             state: 'draft',
@@ -180,6 +181,20 @@ describe('daily board requests', () => {
       text: '본문',
       topic: '',
       media: [],
+    });
+    // The dialog's 글 종류 goes with both (2026-11-30).
+    await controller.addPost('p1', '광고', false, '', [], null, 'ad');
+    expect(api.addDailyPost).toHaveBeenLastCalledWith({
+      personaId: 'p1',
+      text: '광고',
+      fromKorean: false,
+      postKind: 'ad',
+    });
+    await controller.savePost('post-1', '본문', undefined, undefined, null, 'daily');
+    expect(api.saveDailyPost).toHaveBeenLastCalledWith({
+      postId: 'post-1',
+      text: '본문',
+      postKind: 'daily',
     });
   });
   it('has a Korean draft written in the persona language as one long call', async () => {

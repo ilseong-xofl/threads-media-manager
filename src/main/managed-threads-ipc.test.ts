@@ -12,6 +12,7 @@ it('rejects arbitrary account operations and extra arguments before any manager 
     recheck: vi.fn(),
     refreshToken: vi.fn(),
     retry: vi.fn(),
+    unfix: vi.fn(),
   };
   for (const [channel, args] of [
     ['tmm:managed-threads:read-token', ['account']],
@@ -28,6 +29,8 @@ it('rejects arbitrary account operations and extra arguments before any manager 
     [IPC.refreshManagedThreadsToken, []],
     [IPC.refreshManagedThreadsToken, [{}, { ownerId: 'other-user' }]],
     [IPC.retryManagedThreadsAccount, []],
+    [IPC.unfixManagedThreadsAccount, []],
+    [IPC.unfixManagedThreadsAccount, [{}, { ownerId: 'other-user' }]],
     ['tmm:managed-threads:status', [{ status: 'suspended' }]],
     ['tmm:managed-threads:transfer-request', [{}]],
     ['tmm:managed-threads:transfer-respond', [{ action: 'accept' }]],
@@ -55,6 +58,7 @@ it('dispatches an explicit account deletion through only the fixed delete channe
     refreshToken: vi.fn(),
     retry: vi.fn(),
     deleteAccount: vi.fn().mockResolvedValue(result),
+    unfix: vi.fn(),
   };
   const input = { accountId: 'account-1', expectedRevision: 2 };
   expect(
@@ -80,6 +84,7 @@ it('dispatches token re-check and refresh only through their fixed channels', as
     recheck: vi.fn().mockResolvedValue(result),
     refreshToken: vi.fn().mockResolvedValue(result),
     retry: vi.fn(),
+    unfix: vi.fn(),
   };
   const input = { accountId: 'account-1' };
   expect(
@@ -91,4 +96,31 @@ it('dispatches token re-check and refresh only through their fixed channels', as
   expect(manager.recheck).toHaveBeenCalledExactlyOnceWith(input);
   expect(manager.refreshToken).toHaveBeenCalledExactlyOnceWith(input);
   expect(manager.replace).not.toHaveBeenCalled();
+});
+
+it('dispatches a phone fixing release only through the fixed unfix channel', async () => {
+  const result = {
+    status: 'ok' as const,
+    accounts: [],
+    problem: null,
+    metaRequestRetryAfterSeconds: 0,
+    refreshWindowDays: 14,
+  };
+  const manager = {
+    getAccounts: vi.fn(),
+    deleteAccount: vi.fn(),
+    register: vi.fn(),
+    replace: vi.fn(),
+    update: vi.fn(),
+    recheck: vi.fn(),
+    refreshToken: vi.fn(),
+    retry: vi.fn(),
+    unfix: vi.fn().mockResolvedValue(result),
+  };
+  const input = { accountId: 'account-1', fixedAt: '2026-11-30T03:00:00.000Z' };
+  expect(
+    await handleManagedThreadsRequest(IPC.unfixManagedThreadsAccount, [input], manager),
+  ).toEqual(result);
+  expect(manager.unfix).toHaveBeenCalledExactlyOnceWith(input);
+  expect(manager.deleteAccount).not.toHaveBeenCalled();
 });

@@ -445,6 +445,17 @@ button.daily-card-translate:hover:not(:disabled) {
   color: #b45309;
   font-weight: 600;
 }
+/* An ad post's mark at the top of its card (2026-11-30): outline only, like a small pill. */
+.daily-card-kind {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border: 1px solid #c2410c;
+  border-radius: 999px;
+  color: #c2410c;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+}
 .daily-card-topic {
   display: flex;
   align-items: center;
@@ -507,6 +518,23 @@ button.daily-card-translate:hover:not(:disabled) {
   place-items: center;
 }
 
+/* 글 종류 at the top of a post's window (2026-11-30): small tabs like 초안 / 등록 완료, and the line
+   that explains the chosen kind. 8px more below it keeps the 16px space between the parts. */
+.daily-post-kind {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.daily-post-kind-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.daily-post-kind-tabs {
+  width: 200px;
+}
+.daily-post-kind-tabs button {
+  min-height: 30px;
+}
 /* One 16px space between the parts of a post's window (2026-11-24, the user's call): the
    attachments, the language, the topic, brand and product, the ment and the body. The form's
    grid gives 8px; each part's label adds the other 8. */

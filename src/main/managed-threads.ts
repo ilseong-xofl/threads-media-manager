@@ -17,6 +17,7 @@ import {
   validId,
   validLabel,
   validRevision,
+  validFixedAt,
   validToken,
   type ManagedThreadsRecord,
 } from './managed-threads-store';
@@ -119,6 +120,10 @@ const messages: Record<string, string> = {
     '예전 버전에서 남은 등록 입력이라 서버에 보낼 수 없어 정리했습니다. 필요하면 계정을 다시 추가해 주세요.',
   PENDING_CHANGE: '서버에 반영하지 못한 갱신이 있습니다. [갱신 재시도]를 먼저 눌러 주세요.',
   REFRESH_NOT_AVAILABLE: '확인됨 상태이고 만료가 가까운(만료 전) 계정만 갱신할 수 있습니다.',
+  DEVICE_FIXING_CHANGED:
+    '다른 휴대폰에서 이 계정의 고정이 바뀌었습니다. 새로 읽은 목록을 확인한 뒤 다시 시도해 주세요.',
+  DEVICE_FIXING_CHANGED_UNREAD:
+    '다른 휴대폰에서 이 계정의 고정이 바뀌었지만 새 목록을 읽지 못했습니다. 계정 관리 창을 다시 열어 확인해 주세요.',
 };
 const sameName = (a: string, b: string) =>
   a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase();
@@ -1103,6 +1108,65 @@ export class ManagedThreadsManager {
         return fail('LOCAL_DELETE_SYNC_PENDING');
       }
       records.splice(0, records.length, ...retained);
+    });
+  }
+  /**
+   * Releases the phone fixing of one account (2026-11-30), for a lost phone or a reinstalled app.
+   * The server releases only the fixing this PC saw (`fixedAt`), so a request resent after a lost
+   * response never releases another phone's newer fixing. Its answer (`{ account }`, no fixing)
+   * updates the account here at once; the list read afterwards is only a refresh, so its failure
+   * does not undo the release. When the fixing had changed, the list is read to show the new one.
+   */
+  unfix(input: unknown): Promise<ManagedThreadsResult> {
+    return this.run(async (context, records) => {
+      const data = objectInput(input, ['accountId', 'fixedAt']);
+      if (!validId(data.accountId) || !validFixedAt(data.fixedAt)) fail('VALIDATION_FAILED');
+      const record = records.find((r) => r.account?.id === data.accountId);
+      if (!record || record.missing) fail('NOT_FOUND');
+      const target = record!;
+      let value: unknown;
+      try {
+        value = await this.client.managedThreadsRequest(context, 'unfix', target.account!.id, {
+          fixedAt: data.fixedAt,
+        });
+      } catch (error) {
+        if (!(error instanceof ServiceApiError) || error.code !== 'DEVICE_FIXING_CHANGED')
+          throw error;
+        try {
+          await this.refresh(context, records);
+        } catch (readError) {
+          // A sign-in problem goes up as itself so the app locks; otherwise the notice must not
+          // call the old fixing new.
+          if (
+            readError instanceof ServiceApiError &&
+            ['AUTH_REQUIRED', 'AUTH_CHANGED'].includes(readError.code)
+          )
+            throw readError;
+          fail('DEVICE_FIXING_CHANGED_UNREAD');
+        }
+        throw error;
+      }
+      if (!isObject(value)) fail('INVALID_RESPONSE');
+      const account = accountFrom((value as Record<string, unknown>).account, context.ownerId);
+      if (
+        account.id !== target.account!.id ||
+        account.registrationId !== target.registrationId ||
+        account.fixedAt !== null
+      )
+        fail('INVALID_RESPONSE');
+      // A token changed meanwhile reaches this PC with its credential through the list sync, so
+      // only an answer of the same token revision replaces the account copy.
+      target.account =
+        account.tokenRevision === target.account!.tokenRevision
+          ? account
+          : { ...target.account!, fixedAt: null };
+      try {
+        await this.save(context, records);
+      } catch (error) {
+        if (error instanceof ServiceApiError) throw error;
+        fail('LOCAL_SYNC_PENDING');
+      }
+      await this.refresh(context, records).catch(() => undefined);
     });
   }
   /** An unsent create disappears; an unsent replacement leaves the server's token in place. */

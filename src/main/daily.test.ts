@@ -1073,6 +1073,56 @@ describe('daily sends', () => {
     expect(creates()[1]).toMatchObject({ topic: 'Mom Threads', caption: tagged.text });
     expect(creates()[2]).toEqual(creates()[1]);
   });
+  it('keeps the kind of a post and sends it with every new request (2026-11-30)', async () => {
+    const { daily, persona, ok, creates } = await setup();
+    const personaId = (await persona()).id;
+    const generated = ok(await daily.generate({ personaId })).posts;
+    expect(generated.map((post) => post.postKind)).toEqual(['daily', 'daily', 'daily']);
+    const add = (postKind?: unknown) =>
+      daily.addPost({
+        personaId,
+        text: 'written by hand',
+        fromKorean: false,
+        ...(postKind === undefined ? {} : { postKind }),
+      });
+    const ad = ok(await add('ad')).posts.at(-1)!;
+    expect(ad.postKind).toBe('ad');
+    expect(ok(await add()).posts.at(-1)!.postKind).toBe('daily');
+    expect((await add('other')).problem?.code).toBe('daily_input');
+    // A draft's kind changes only when the dialog sends one.
+    const [first] = generated;
+    ok(await daily.savePost({ postId: first.id, text: first.text, postKind: 'ad' }));
+    const saved = ok(await daily.savePost({ postId: first.id, text: 'edited' }));
+    expect(saved.posts.find((post) => post.id === first.id)?.postKind).toBe('ad');
+    expect(
+      (await daily.savePost({ postId: first.id, text: 'x', postKind: '' })).problem?.code,
+    ).toBe('daily_input');
+    ok(await daily.send({ postId: ad.id }));
+    ok(await daily.send({ postId: generated[1].id }));
+    expect(creates().map((request) => (request as { postKind?: string }).postKind)).toEqual([
+      'ad',
+      'daily',
+    ]);
+  });
+  it('sends a post written before kinds as daily, and repeats a request saved before kinds unchanged', async () => {
+    const { daily, server, userData, persona, ok, creates } = await setup();
+    const [old, unsent] = ok(await daily.generate({ personaId: (await persona()).id })).posts;
+    server.offline = true;
+    expect((await daily.send({ postId: old.id })).problem?.code).toBe('SERVICE_UNAVAILABLE');
+    server.offline = false;
+    // An earlier version wrote the posts and the unconfirmed request without a kind.
+    const path = join(userData, DAILY_FILE_NAME);
+    const file = JSON.parse(await readFile(path, 'utf8'));
+    for (const post of file.partitions[0].posts) delete post.postKind;
+    const stored = file.partitions[0].posts.find((p: { id: string }) => p.id === old.id).send;
+    delete stored.request.postKind;
+    await writeFile(path, JSON.stringify(file));
+    ok(await daily.send({ postId: old.id }));
+    expect(creates().at(-1)).toEqual(stored.request);
+    expect(creates().at(-1)).not.toHaveProperty('postKind');
+    ok(await daily.send({ postId: unsent.id }));
+    expect(creates().at(-1)).toMatchObject({ postKind: 'daily', caption: unsent.text });
+  });
   it('stores the whole request before the network call and repeats it unchanged', async () => {
     const { daily, server, userData, persona, draft, ok, creates } = await setup();
     const post = await draft((await persona()).id);
@@ -1122,6 +1172,42 @@ describe('daily sends', () => {
     expect(again.view.posts.find((p) => p.id === post.id)?.state).toBe('published');
     expect(creates()).toHaveLength(1);
     expect(rows).toHaveLength(1);
+  });
+  it('shows a late-posted cancelled send with the kind it went out with (2026-11-30)', async () => {
+    const { daily, rows, userData, persona, draft, ok } = await setup();
+    const post = await draft((await persona()).id);
+    ok(await daily.send({ postId: post.id }));
+    ok(await daily.cancelSend({ postId: post.id }));
+    ok(await daily.savePost({ postId: post.id, text: post.text, postKind: 'ad' }));
+    // The phone reports the first, daily send posted only now; the server row keeps its kind.
+    Object.assign(rows[0], { rootStatus: 'published', postKind: 'daily' });
+    const shown = ok(await daily.state()).posts.find((p) => p.id === post.id);
+    expect(shown).toMatchObject({ state: 'published', postKind: 'daily' });
+    const file = JSON.parse(await readFile(join(userData, DAILY_FILE_NAME), 'utf8'));
+    expect(file.partitions[0].posts.find((p: { id: string }) => p.id === post.id).postKind).toBe(
+      'daily',
+    );
+  });
+  it('takes the kind of a posted send from its request, or none for a send without one', async () => {
+    const { daily, rows, persona, ok } = await setup();
+    const [ad, legacy] = ok(await daily.generate({ personaId: (await persona()).id })).posts;
+    ok(await daily.savePost({ postId: ad.id, text: ad.text, postKind: 'ad' }));
+    const waiting = ok(await daily.send({ postId: ad.id })).posts.find((p) => p.id === ad.id);
+    expect(waiting).toMatchObject({ state: 'waiting', postKind: 'ad' });
+    // A server before kinds says nothing; this PC's own request was the one posted.
+    rows[0].rootStatus = 'published';
+    expect(ok(await daily.state()).posts.find((p) => p.id === ad.id)).toMatchObject({
+      state: 'published',
+      postKind: 'ad',
+    });
+    // A send the server keeps without a kind went out before kinds: no mark.
+    ok(await daily.savePost({ postId: legacy.id, text: legacy.text, postKind: 'ad' }));
+    ok(await daily.send({ postId: legacy.id }));
+    Object.assign(rows[1], { rootStatus: 'published', postKind: null });
+    expect(ok(await daily.state()).posts.find((p) => p.id === legacy.id)).toMatchObject({
+      state: 'published',
+      postKind: 'daily',
+    });
   });
   it('withdraws the second send when the cancelled first one turns out posted', async () => {
     const { daily, rows, publicationRequest, persona, draft, ok } = await setup();
@@ -1997,6 +2083,39 @@ describe('daily storage boundaries', () => {
     ]);
     file.partitions[0].posts[0].topic = 'Mom.Threads';
     await writeFile(path, JSON.stringify(file));
+    expect((await daily.state()).problem?.code).toBe('daily_storage');
+  });
+  it('reads posts of files written before kinds as daily, and refuses a kind it does not know', async () => {
+    const { daily, server, userData, persona, ok } = await setup();
+    const p = await persona();
+    const [post] = ok(await daily.generate({ personaId: p.id })).posts;
+    const path = join(userData, DAILY_FILE_NAME);
+    const file = JSON.parse(await readFile(path, 'utf8'));
+    expect(file.version).toBe(1);
+    for (const item of file.partitions[0].posts) delete item.postKind;
+    await writeFile(path, JSON.stringify(file));
+    expect(ok(await daily.state()).posts.map((item) => item.postKind)).toEqual([
+      'daily',
+      'daily',
+      'daily',
+    ]);
+    file.partitions[0].posts[0].postKind = 'ad';
+    await writeFile(path, JSON.stringify(file));
+    expect(ok(await daily.state()).posts.find((item) => item.id === post.id)?.postKind).toBe('ad');
+    file.partitions[0].posts[0].postKind = 'promo';
+    await writeFile(path, JSON.stringify(file));
+    expect((await daily.state()).problem?.code).toBe('daily_storage');
+    // So is a saved request with a kind the server would not take.
+    file.partitions[0].posts[0].postKind = 'daily';
+    await writeFile(path, JSON.stringify(file));
+    server.offline = true;
+    expect((await daily.send({ postId: post.id })).problem?.code).toBe('SERVICE_UNAVAILABLE');
+    const sent = JSON.parse(await readFile(path, 'utf8'));
+    const request = sent.partitions[0].posts.find((item: { id: string }) => item.id === post.id)
+      .send.request;
+    expect(request.postKind).toBe('daily');
+    request.postKind = 'promo';
+    await writeFile(path, JSON.stringify(sent));
     expect((await daily.state()).problem?.code).toBe('daily_storage');
   });
   it('preserves fields a later version added', async () => {

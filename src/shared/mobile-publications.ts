@@ -28,6 +28,11 @@ export interface MobilePublication {
   deadlineAt: string | null;
   rootStatus: string;
   commentStatus: string;
+  /**
+   * Daily posts (2026-11-30): the kind the send carried, null for a send without one. Absent from
+   * servers before kinds.
+   */
+  postKind?: 'daily' | 'ad' | null;
 }
 export interface PendingMobilePublication {
   requestId: string;

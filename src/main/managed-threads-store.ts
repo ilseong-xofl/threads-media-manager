@@ -26,6 +26,13 @@ export const validDate = (value: unknown): value is string =>
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) &&
   Number.isFinite(Date.parse(value));
 
+/**
+ * A fixing time (2026-11-30) is sent back to the server as it came, so it must be a real instant
+ * written exactly as `toISOString` writes it: no 2026-02-30 or 24:00.
+ */
+export const validFixedAt = (value: unknown): value is string =>
+  validDate(value) && new Date(value).toISOString() === value;
+
 export function parseManagedAccount(value: unknown, ownerId: string): ManagedThreadsAccount {
   if (
     !isObject(value) ||
@@ -42,6 +49,7 @@ export function parseManagedAccount(value: unknown, ownerId: string): ManagedThr
     !(value.expiresAt === null || validDate(value.expiresAt)) ||
     (value.lifecycleVersion !== undefined && !validRevision(value.lifecycleVersion)) ||
     (value.ownershipVersion !== undefined && !validRevision(value.ownershipVersion)) ||
+    !(value.fixedAt === undefined || value.fixedAt === null || validFixedAt(value.fixedAt)) ||
     !validDate(value.createdAt)
   )
     throw new Error('INVALID_RESPONSE');
@@ -63,6 +71,7 @@ export function parseManagedAccount(value: unknown, ownerId: string): ManagedThr
     ...(value.ownershipVersion === undefined
       ? {}
       : { ownershipVersion: value.ownershipVersion as number }),
+    ...(value.fixedAt === undefined ? {} : { fixedAt: value.fixedAt as string | null }),
   };
 }
 export function parseDeletedManagedAccount(value: unknown): DeletedManagedThreadsAccount {
