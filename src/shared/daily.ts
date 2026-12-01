@@ -95,6 +95,31 @@ export interface DailyPost {
   sentAt: string | null;
   /** Published posts whose replies the phone has fetched (2026-11-21); null otherwise. */
   replies: DailyReplySummary | null;
+  /** Published posts only: the phone's latest auto-reply run of the post (2026-12-01), if any. */
+  autoRun: DailyAutoRun | null;
+}
+
+/**
+ * One run of the phone's daily auto replies for a post (2026-12-01), as the server keeps it.
+ * `answer`: AI answers were asked for. `fetch`: the replies were only fetched (an ad post, or auto
+ * replies off). `reserved`: not finished yet.
+ */
+export interface DailyAutoRun {
+  /** The Korean date of the run, `YYYY-MM-DD`. */
+  runDate: string;
+  kind: 'answer' | 'fetch';
+  status: 'reserved' | 'answered' | 'failed' | 'done';
+  /** Other people's direct replies when the run began; null for a fetch. */
+  replyCount: number | null;
+  /** How many answers the post was to have; null for a fetch. */
+  target: number | null;
+  /** The answers this run wrote, and how many of them are on Threads. */
+  answers: number;
+  posted: number;
+  /** Why it failed, or why it wrote none, as the server's code; null otherwise. */
+  reason: string | null;
+  /** Meta's error code of a failed fetch, when the phone reported one. */
+  errorCode: number | null;
 }
 
 /** The server's summary of the replies of one published post. */
@@ -130,6 +155,8 @@ export interface DailyReply {
    * (2026-11-21). Its username is not known here; `threadsId` is the answer id while it has none.
    */
   fromAnswer?: true;
+  /** One of the phone's AI answers (2026-12-01), also once a fetch stored it as a reply. */
+  auto?: true;
   /** Written after the fetch last looked at on this PC; kept while the window stays open. */
   fresh?: true;
 }
@@ -153,6 +180,8 @@ export interface DailyAnswer {
   errorCode: number | null;
   /** Drafts only: an earlier send of this draft was cancelled but reached Threads anyway. */
   postedBefore: boolean;
+  /** Written by AI for the phone to post (2026-12-01), not by staff. */
+  auto?: true;
 }
 
 /** The replies of one published post, newest first as the server sends them. */
@@ -161,7 +190,7 @@ export interface DailyReplyThread {
   fetchedAt: string | null;
   rootThreadsId: string | null;
   replies: DailyReply[];
-  /** The answers not yet on Threads, at most one for each reply, in the order they were written. */
+  /** The answers not yet on Threads in the order they were written; an AI one may sit beside a draft. */
   answers: DailyAnswer[];
 }
 

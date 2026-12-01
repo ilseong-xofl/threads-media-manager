@@ -99,7 +99,10 @@ describe('service login boundary reused from local-video-manager', () => {
     const last = () => [fetcher.mock.lastCall![1]?.method, String(fetcher.mock.lastCall![0])];
     fetcher.mockResolvedValueOnce(json({ posts: [] }));
     await expect(client.replyRequest(context, 'summary')).resolves.toEqual({ posts: [] });
-    expect(last()).toEqual(['GET', 'https://admin.example.test/api/v1/replies?libraryId=daily']);
+    expect(last()).toEqual([
+      'GET',
+      'https://admin.example.test/api/v1/replies?libraryId=daily&autoRuns=1',
+    ]);
     fetcher.mockResolvedValueOnce(json({ replies: [] }));
     await client.replyRequest(context, 'get', id);
     expect(last()).toEqual(['GET', `https://admin.example.test/api/v1/publications/${id}/replies`]);
@@ -228,6 +231,7 @@ describe('service login boundary reused from local-video-manager', () => {
     expect(fetcher).toHaveBeenCalledTimes(sent);
     for (const [operation, status, code] of [
       ['answer', 409, 'ANSWER_PENDING'],
+      ['answer', 409, 'ANSWER_EXISTS'],
       ['answer', 404, 'REPLY_NOT_FOUND'],
       ['answer', 410, 'ACCOUNT_DELETED'],
       ['answer', 409, 'PUBLICATION_UNAVAILABLE'],
@@ -240,6 +244,9 @@ describe('service login boundary reused from local-video-manager', () => {
         .catch((error: unknown) => error)) as Error & { status: number };
       expect(failure).toMatchObject({ code, status });
       expect(failure.message).not.toContain('private detail');
+      // A staff answer to a reply the phone's AI already answered (2026-12-01).
+      if (code === 'ANSWER_EXISTS')
+        expect(failure.message).toBe('이 댓글에는 이미 자동 답글이 올라갔습니다.');
     }
   });
   it('limits publication calls to fixed JSON endpoints and preserves storage failures separately from service access', async () => {

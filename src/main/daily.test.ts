@@ -31,6 +31,7 @@ interface ServerAnswer {
   errorCode: number | null;
   createdAt: string;
   publishedAt: string | null;
+  origin?: 'staff' | 'auto';
 }
 type AnswerFault = 'lose' | 'down' | 'pending';
 const roots: string[] = [];
@@ -72,8 +73,13 @@ async function setup() {
     storage: 'on' as 'on' | 'off' | 'off-at-complete',
   };
   /** The server's reply summary and the replies of each publication. */
-  const summary: { postKey: string; publicationId: string; fetchedAt: string; count: number }[] =
-    [];
+  const summary: {
+    postKey: string;
+    publicationId: string;
+    fetchedAt: string | null;
+    count: number;
+    autoRun?: unknown;
+  }[] = [];
   const threads = new Map<
     string,
     { fetchedAt: string | null; rootThreadsId: string; replies: unknown[] }
@@ -1372,6 +1378,77 @@ describe('daily replies', () => {
     summary[1].count = 5;
     expect(await shown()).toMatchObject({ count: 4 });
   });
+  it('shows the latest auto-reply run of a post, also one whose replies were never fetched (2026-12-01)', async () => {
+    const { daily, ok, post, summary, rows } = await published();
+    const shown = async () => ok(await daily.state()).posts.find((p) => p.id === post.id)!;
+    const run = {
+      id: randomUUID(),
+      publicationId: rows[0].id,
+      runDate: '2026-12-01',
+      kind: 'answer',
+      status: 'done',
+      replyCount: 3,
+      answeredBefore: 0,
+      target: 2,
+      need: 2,
+      answers: 2,
+      posted: 1,
+      discarded: 0,
+      reason: null,
+      errorCode: null,
+      createdAt: '2026-12-01T01:00:00.000Z',
+      updatedAt: '2026-12-01T01:05:00.000Z',
+    };
+    // A server before auto replies sends no run.
+    expect((await shown()).autoRun).toBeNull();
+    summary[0].autoRun = run;
+    expect(await shown()).toMatchObject({ replies: { count: 3 } });
+    expect((await shown()).autoRun).toEqual({
+      runDate: '2026-12-01',
+      kind: 'answer',
+      status: 'done',
+      replyCount: 3,
+      target: 2,
+      answers: 2,
+      posted: 1,
+      reason: null,
+      errorCode: null,
+    });
+    // Only a failed first fetch: the card shows the run, with no replies to open.
+    Object.assign(summary[0], {
+      fetchedAt: null,
+      count: 0,
+      autoRun: { ...run, kind: 'fetch', status: 'failed', replyCount: null, answeredBefore: null },
+    });
+    Object.assign(summary[0].autoRun as object, {
+      target: null,
+      need: null,
+      answers: 0,
+      posted: 0,
+      reason: 'FETCH_FAILED',
+      errorCode: 190,
+    });
+    expect(await shown()).toMatchObject({
+      replies: null,
+      autoRun: { kind: 'fetch', status: 'failed', reason: 'FETCH_FAILED', errorCode: 190 },
+    });
+    // A run this PC cannot read is left out; the rest of the summary stands.
+    Object.assign(summary[0], {
+      fetchedAt: '2026-12-01T02:00:00.000Z',
+      count: 4,
+      autoRun: { ...run, status: 'paused' },
+    });
+    expect(await shown()).toMatchObject({ replies: { count: 4 }, autoRun: null });
+    // Opening the replies window reads the run again: the phone may have posted meanwhile.
+    summary[0].autoRun = { ...run, status: 'answered', posted: 0 };
+    expect((await shown()).autoRun).toMatchObject({ status: 'answered', posted: 0 });
+    summary[0].autoRun = run;
+    const opened = ok(await daily.replies({ postId: post.id }));
+    expect(opened.posts.find((p) => p.id === post.id)!.autoRun).toMatchObject({
+      status: 'done',
+      posted: 1,
+    });
+  });
   it('shows the replies of published posts from one summary read per look, and hides them on a server without replies', async () => {
     const { daily, server, ok, post, replyRequest } = await published();
     const shown = async () => ok(await daily.state()).posts.find((p) => p.id === post.id)?.replies;
@@ -1940,6 +2017,77 @@ describe('daily replies', () => {
         ['2', '1', 'Thank you', false],
         ['77', '1', 'One', false],
         ['78', '4', ' Two ', false],
+      ]);
+    });
+    it('marks AI answers beside a staff draft, and keeps the mark once a fetch stores them (2026-12-01)', async () => {
+      const { daily, post, add, answers, publicationId, threads } = await opened();
+      const draft = await add('1', 'Mine');
+      const auto = (id: string, replyThreadsId: string, text: string) => ({
+        id,
+        replyThreadsId,
+        text,
+        status: 'queued' as const,
+        threadsId: null,
+        errorCode: null,
+        createdAt: '2026-12-01T01:00:00.000Z',
+        publishedAt: null,
+        origin: 'auto' as const,
+      });
+      const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+      answers.set(publicationId, [auto(a, '1', 'AI one'), auto(b, '4', 'AI two')]);
+      let thread = done(await daily.replies({ postId: post.id }));
+      expect(thread.answers.map((x) => [x.id, x.replyThreadsId, x.auto ?? false])).toEqual([
+        [draft.id, '1', false],
+        [a, '1', true],
+        [b, '4', true],
+      ]);
+      // Posted: one with its number, one confirmed by hand; a staff one keeps no mark.
+      const [ra, rb] = answers.get(publicationId)!;
+      Object.assign(ra, {
+        status: 'published',
+        threadsId: '81',
+        publishedAt: '2026-12-01T02:00:00.000Z',
+      });
+      rb.status = 'published';
+      answers.get(publicationId)!.push({
+        ...auto(c, '3', 'Staff'),
+        status: 'published',
+        threadsId: '83',
+        origin: 'staff',
+      });
+      const mine = (t: DailyReplyThread) =>
+        t.replies
+          .filter((r) => r.ownedByMe)
+          .map((r) => [r.threadsId, r.fromAnswer ?? false, r.auto ?? false]);
+      thread = done(await daily.replies({ postId: post.id }));
+      expect(mine(thread)).toEqual([
+        ['2', false, false],
+        ['81', true, true],
+        [b, true, true],
+        ['83', true, false],
+      ]);
+      threads.get(publicationId)!.replies.push(
+        reply('81', 'AI one', { ownedByMe: true, parentThreadsId: '1' }),
+        // A staff reply of the same text, written days before the AI answer was made.
+        reply('79', 'AI two', {
+          ownedByMe: true,
+          parentThreadsId: '4',
+          postedAt: '2026-11-29T01:00:00.000Z',
+        }),
+        reply('82', 'AI two', {
+          ownedByMe: true,
+          parentThreadsId: '4',
+          postedAt: '2026-12-01T02:00:00.000Z',
+        }),
+        reply('83', 'Staff', { ownedByMe: true, parentThreadsId: '3' }),
+      );
+      thread = done(await daily.replies({ postId: post.id }));
+      expect(mine(thread)).toEqual([
+        ['2', false, false],
+        ['81', false, true],
+        ['79', false, false],
+        ['82', false, true],
+        ['83', false, false],
       ]);
     });
     it('settles the answers on every read of a post, writing replies in Korean too', async () => {

@@ -1035,3 +1035,14 @@ button.daily-card-translate:hover:not(:disabled) {
 .daily-card.is-published .daily-card-footer {
   align-items: flex-end;
 }
+/* An AI answer of the phone (2026-12-01). */
+.daily-reply-tag.is-auto {
+  background: #e0f2f1;
+  color: #0f766e;
+}
+/* The latest auto-reply run of a published post (2026-12-01), above the card's footer. */
+.daily-card-auto-run {
+  margin: 0;
+  color: #5b6575;
+  font-size: 12px;
+}

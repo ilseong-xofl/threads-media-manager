@@ -117,6 +117,7 @@ describe('daily board requests', () => {
             started: false,
             sentAt: null,
             replies: null,
+            autoRun: null,
           },
         ],
       },

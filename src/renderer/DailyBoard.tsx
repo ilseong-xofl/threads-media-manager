@@ -21,6 +21,7 @@ import {
   dailyAccountName,
   dailyAccountRow,
   dailyAnswerBadges,
+  dailyAutoRunLine,
   dailyColumnCount,
   dailyDay,
   dailyInitial,
@@ -918,6 +919,9 @@ function PersonaColumn({
                       <p className="daily-card-translation">{post.translation}</p>
                     )}
                     {post.topic && <DailyTopic topic={post.topic} />}
+                    {post.autoRun && (
+                      <p className="daily-card-auto-run">{dailyAutoRunLine(post.autoRun)}</p>
+                    )}
                     <div className="daily-card-footer">
                       {/* 2026-12-01, the user's call: "보냄 | 댓글 조회" on the left, the reply
                           and answer marks at the right end. */}

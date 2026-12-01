@@ -10,6 +10,7 @@ import {
   DAILY_TEXT_LIMIT,
   type DailyAnswer,
   type DailyAnswerState,
+  type DailyAutoRun,
   type DailyDraft,
   type DailyLinkResult,
   type DailyMediaResult,
@@ -183,9 +184,11 @@ const REPLY_BATCH = 4000;
 /** The server's summary of one post's replies. Memory only; rebuilt when the board is read. */
 interface ReplySummary {
   publicationId: string;
-  fetchedAt: string;
+  /** null for a post with only an auto-reply run (2026-12-01): no replies stored yet. */
+  fetchedAt: string | null;
   count: number;
   answers: { queued: number; failed: number; unknown: number };
+  autoRun: DailyAutoRun | null;
 }
 type AnswerStatus = 'queued' | 'failed' | 'unknown' | 'published' | 'cancelled';
 const ANSWER_STATUSES: AnswerStatus[] = ['queued', 'failed', 'unknown', 'published', 'cancelled'];
@@ -203,6 +206,8 @@ interface ServerAnswer {
   errorCode: number | null;
   createdAt: string;
   publishedAt: string | null;
+  /** Written by AI on the phone (2026-12-01); a server before auto replies sends no origin. */
+  auto: boolean;
 }
 function serverAnswer(value: unknown): ServerAnswer | null {
   if (
@@ -226,9 +231,46 @@ function serverAnswer(value: unknown): ServerAnswer | null {
     errorCode: value.errorCode as number | null,
     createdAt: value.createdAt,
     publishedAt: value.publishedAt as string | null,
+    auto: value.origin === 'auto',
   };
 }
 const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const AUTO_RUN_KINDS: DailyAutoRun['kind'][] = ['answer', 'fetch'];
+const AUTO_RUN_STATUSES: DailyAutoRun['status'][] = ['reserved', 'answered', 'failed', 'done'];
+/**
+ * The latest auto-reply run of a post (2026-12-01). Only shown, so one this PC cannot read is left
+ * out rather than failing the whole summary; a server before auto replies sends none.
+ */
+function autoRun(value: unknown): DailyAutoRun | null {
+  if (
+    !isObject(value) ||
+    typeof value.runDate !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value.runDate) ||
+    !AUTO_RUN_KINDS.includes(value.kind as DailyAutoRun['kind']) ||
+    !AUTO_RUN_STATUSES.includes(value.status as DailyAutoRun['status']) ||
+    !(value.replyCount === null || count(value.replyCount)) ||
+    !(value.target === null || count(value.target)) ||
+    !count(value.answers) ||
+    !count(value.posted) ||
+    !(
+      value.reason === null ||
+      (typeof value.reason === 'string' && /^[A-Z_]{1,80}$/.test(value.reason))
+    ) ||
+    !(value.errorCode === null || Number.isSafeInteger(value.errorCode))
+  )
+    return null;
+  return {
+    runDate: value.runDate,
+    kind: value.kind as DailyAutoRun['kind'],
+    status: value.status as DailyAutoRun['status'],
+    replyCount: value.replyCount as number | null,
+    target: value.target as number | null,
+    answers: value.answers as number,
+    posted: value.posted as number,
+    reason: value.reason as string | null,
+    errorCode: value.errorCode as number | null,
+  };
+}
 /** One reply as the server sends it to this PC. */
 interface ServerReply {
   threadsId: string;
@@ -277,9 +319,10 @@ function replySummaries(value: unknown): Map<string, ReplySummary> | null {
     if (!isObject(row)) return null;
     // A daily post this PC did not write (its keys are UUIDs) has no card here; the rest stand.
     if (!uuid(row.postKey)) continue;
+    // A post with only a run has no fetch yet (2026-12-01).
     if (
       !uuid(row.publicationId) ||
-      !timestamp(row.fetchedAt) ||
+      !(row.fetchedAt === null || timestamp(row.fetchedAt)) ||
       !count(row.count) ||
       !isObject(row.answers) ||
       !count(row.answers.queued) ||
@@ -289,13 +332,14 @@ function replySummaries(value: unknown): Map<string, ReplySummary> | null {
       return null;
     summaries.set(row.postKey, {
       publicationId: row.publicationId,
-      fetchedAt: row.fetchedAt,
+      fetchedAt: row.fetchedAt as string | null,
       count: row.count as number,
       answers: {
         queued: row.answers.queued as number,
         failed: row.answers.failed as number,
         unknown: row.answers.unknown as number,
       },
+      autoRun: autoRun(row.autoRun),
     });
   }
   return summaries;
@@ -697,6 +741,7 @@ export class DailyController {
           })),
           createdAt: post.createdAt,
           replies: null,
+          autoRun: null,
         };
         if (post.published) {
           const replies = this.replySummary.get(post.id);
@@ -708,7 +753,7 @@ export class DailyController {
             note: null,
             started: false,
             sentAt: post.published.sentAt,
-            replies: replies
+            replies: replies?.fetchedAt
               ? {
                   fetchedAt: replies.fetchedAt,
                   count: replies.count,
@@ -716,6 +761,7 @@ export class DailyController {
                   answers: replies.answers,
                 }
               : null,
+            autoRun: replies?.autoRun ?? null,
           };
         }
         if (!post.send)
@@ -825,6 +871,7 @@ export class DailyController {
           postedBefore:
             state === 'draft' &&
             (answer.cancelledIds ?? []).some((id) => server(id)?.status === 'published'),
+          ...(theirs?.auto ? { auto: true as const } : {}),
         },
       ];
     });
@@ -840,22 +887,29 @@ export class DailyController {
           state: theirs.status as DailyAnswerState,
           errorCode: theirs.errorCode,
           postedBefore: false,
+          ...(theirs.auto ? { auto: true as const } : {}),
         });
     // A posted answer shows as the persona's reply until a fetch stores it (2026-11-21); one with
-    // no number yet is that stored reply when the same text stands under the same reply.
+    // no number yet is that stored reply when the same text stands under the same reply, written
+    // after the answer was made: the server's match allows a minute of clock difference.
     const stored = read.replies;
+    const storedAs = (answer: ServerAnswer, reply: Omit<ServerReply, 'permalink'>) =>
+      answer.threadsId
+        ? reply.threadsId === answer.threadsId
+        : reply.ownedByMe &&
+          reply.parentThreadsId === answer.replyThreadsId &&
+          reply.text.trim() === answer.text.trim() &&
+          Date.parse(reply.postedAt) >= Date.parse(answer.createdAt) - 60_000;
     const posted = read.answers.filter(
-      (answer) =>
-        answer.status === 'published' &&
-        !(answer.threadsId
-          ? stored.some((reply) => reply.threadsId === answer.threadsId)
-          : stored.some(
-              (reply) =>
-                reply.ownedByMe &&
-                reply.parentThreadsId === answer.replyThreadsId &&
-                reply.text.trim() === answer.text.trim(),
-            )),
+      (answer) => answer.status === 'published' && !stored.some((reply) => storedAs(answer, reply)),
     );
+    // A stored reply keeps the AI mark of the answer it was posted as (2026-12-01).
+    const auto = (reply: Omit<ServerReply, 'permalink'>) =>
+      read.answers.some(
+        (answer) => answer.auto && answer.status === 'published' && storedAs(answer, reply),
+      )
+        ? { auto: true as const }
+        : {};
     return {
       postId,
       fetchedAt: read.fetchedAt,
@@ -867,6 +921,7 @@ export class DailyController {
             notes.find((note) => note.threadsId === reply.threadsId && note.text === reply.text)
               ?.translation ?? null,
           hasLink: permalink !== null,
+          ...auto(reply),
           ...fresh(reply.postedAt),
         })),
         ...posted.map((answer) => ({
@@ -880,6 +935,7 @@ export class DailyController {
           ownedByMe: true,
           postedAt: answer.publishedAt ?? answer.createdAt,
           fromAnswer: true as const,
+          ...(answer.auto ? { auto: true as const } : {}),
           ...fresh(answer.publishedAt ?? answer.createdAt),
         })),
       ],
@@ -1244,6 +1300,8 @@ export class DailyController {
       return this.withThread(null, invalid);
     const postId = input.postId;
     return this.withThread(postId, async (context) => {
+      // The window's head shows the latest auto-reply run, which may have moved since the board.
+      await this.readReplySummary(context);
       const { partition, read } = await this.readThread(context, postId);
       // Opening the window is the look: what it shows now is no longer new on the card.
       const seen = partition.replySeen?.find((item) => item.postId === postId);

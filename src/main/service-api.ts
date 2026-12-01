@@ -553,7 +553,8 @@ export class ServiceApiClient {
       throw new ServiceApiError('로그인이 변경되었습니다.', 'AUTH_CHANGED', 401);
     this.assertBusinessContext(context);
     const paths = {
-      summary: () => '/api/v1/replies?libraryId=daily',
+      // `autoRuns=1` (2026-12-01): each post also brings its latest auto-reply run.
+      summary: () => '/api/v1/replies?libraryId=daily&autoRuns=1',
       get: () => `/api/v1/publications/${id}/replies`,
       answer: () => `/api/v1/publications/${id}/answers`,
       cancel: () => `/api/v1/answers/${id}/cancel`,
@@ -610,6 +611,7 @@ export class ServiceApiClient {
             : '글을 찾을 수 없습니다. 일상 화면을 다시 확인하세요.',
         REPLY_NOT_FOUND: '답글을 달 댓글을 찾을 수 없습니다. 댓글 창을 다시 열어 주세요.',
         ANSWER_PENDING: '이 댓글에는 휴대폰에서 아직 올리지 않은 답글이 있습니다.',
+        ANSWER_EXISTS: '이 댓글에는 이미 자동 답글이 올라갔습니다.',
         ANSWER_CONFLICT: '서버에 다른 내용으로 저장된 답글입니다. 댓글 창을 다시 열어 주세요.',
         ANSWER_NOT_CANCELLABLE:
           '휴대폰이 이미 올리려고 한 답글이라 취소할 수 없습니다. 휴대폰에서 [재등록] 또는 [등록 완료]를 눌러 주세요.',
