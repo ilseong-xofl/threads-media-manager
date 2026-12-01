@@ -919,36 +919,39 @@ function PersonaColumn({
                     )}
                     {post.topic && <DailyTopic topic={post.topic} />}
                     <div className="daily-card-footer">
+                      {/* 2026-12-01, the user's call: "보냄 | 댓글 조회" on the left, the reply
+                          and answer marks at the right end. */}
                       <div className="daily-card-meta">
                         <span>{post.sentAt ? `${dailyDay(post.sentAt)} 보냄` : '등록 완료'}</span>
-                        {post.replies &&
-                          (post.replies.count > 0 ? (
-                            <>
-                              <span className="daily-card-replies-time">
-                                {dailyTime(post.replies.fetchedAt)} 조회
-                              </span>
-                              {/* New replies take the badge's place until the window is opened. */}
-                              <button
-                                type="button"
-                                className={`daily-card-replies ${post.replies.fresh > 0 ? 'is-fresh' : ''}`}
-                                onClick={() => onReplies(post)}
-                              >
-                                {post.replies.fresh > 0
-                                  ? `새 댓글 ${post.replies.fresh}`
-                                  : `댓글 ${post.replies.count}`}
-                              </button>
-                            </>
-                          ) : (
-                            <span className="daily-card-replies-none">
-                              댓글 없음 · {dailyTime(post.replies.fetchedAt)} 조회
+                        {post.replies && (
+                          <>
+                            <span className="daily-card-meta-bar" aria-hidden="true" />
+                            <span className="daily-card-replies-time">
+                              {dailyTime(post.replies.fetchedAt)} 댓글 조회
                             </span>
-                          ))}
-                        {post.replies &&
-                          dailyAnswerBadges(post.replies).map((badge) => (
-                            <span key={badge} className="daily-card-note">
-                              {badge}
+                            <span className="daily-card-replies-marks">
+                              {post.replies.count > 0 ? (
+                                // New replies take the badge's place until the window is opened.
+                                <button
+                                  type="button"
+                                  className={`daily-card-replies ${post.replies.fresh > 0 ? 'is-fresh' : ''}`}
+                                  onClick={() => onReplies(post)}
+                                >
+                                  {post.replies.fresh > 0
+                                    ? `새 댓글 ${post.replies.fresh}`
+                                    : `댓글 ${post.replies.count}`}
+                                </button>
+                              ) : (
+                                <span className="daily-card-replies-none">댓글 없음</span>
+                              )}
+                              {dailyAnswerBadges(post.replies).map((badge) => (
+                                <span key={badge} className="daily-card-note">
+                                  {badge}
+                                </span>
+                              ))}
                             </span>
-                          ))}
+                          </>
+                        )}
                       </div>
                     </div>
                   </article>

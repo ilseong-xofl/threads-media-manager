@@ -437,6 +437,7 @@ button.daily-card-translate:hover:not(:disabled) {
 }
 .daily-card-meta {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
@@ -445,7 +446,6 @@ button.daily-card-translate:hover:not(:disabled) {
   color: #b45309;
   font-weight: 600;
 }
-/* An ad post's mark at the top of its card (2026-11-30): outline only, like a small pill. */
 /* A card's kind mark (2026-12-01): 광고 orange, 일상 teal, both outlined. */
 .daily-card-kind {
   align-self: flex-start;
@@ -819,13 +819,21 @@ button.daily-card-translate:hover:not(:disabled) {
   margin-right: auto;
 }
 
-/* Replies to a published post (2026-11-21). */
-/* The last fetch sits at the right end of the row, with the [댓글 n] button after it. */
-.daily-card-meta .daily-card-replies-none,
-.daily-card-meta .daily-card-replies-time {
+/* Replies to a published post (2026-11-21). Since 2026-12-01 the last fetch follows "보냄"
+   past a bar, and the [댓글 n] button and answer marks sit at the right end. */
+.daily-card-meta-bar {
+  width: 1px;
+  height: 12px;
+  background: #d5dae3;
+}
+.daily-card-replies-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   margin-left: auto;
 }
 .daily-card-meta button.daily-card-replies {
+  min-width: 0;
   min-height: 0;
   padding: 4px 10px;
   border: 0;
