@@ -446,15 +446,43 @@ button.daily-card-translate:hover:not(:disabled) {
   font-weight: 600;
 }
 /* An ad post's mark at the top of its card (2026-11-30): outline only, like a small pill. */
+/* A card's kind mark (2026-12-01): 광고 orange, 일상 teal, both outlined. */
 .daily-card-kind {
   align-self: flex-start;
   padding: 1px 8px;
-  border: 1px solid #c2410c;
+  border: 1px solid currentColor;
   border-radius: 999px;
-  color: #c2410c;
   font-size: 11px;
   font-weight: 700;
   line-height: 1.5;
+}
+.daily-card-kind.is-ad {
+  color: #c2410c;
+}
+.daily-card-kind.is-daily {
+  color: #0f766e;
+}
+/* The kind on the left and the trash on the right of a card's top line (2026-12-01). The trash
+   keeps its click area without making the line taller than the mark. */
+.daily-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.daily-card-head button.daily-icon-button {
+  width: 32px;
+  height: 32px;
+  margin: -7px -6px -7px auto;
+}
+.daily-card-head .daily-icon-button .icon {
+  width: 16px;
+  height: 16px;
+}
+/* A little lower than the card's other buttons (2026-12-01, the user's call). */
+.daily-card-actions button.daily-card-send {
+  min-height: 32px;
+  padding-block: 4px;
 }
 .daily-card-topic {
   display: flex;
@@ -520,20 +548,35 @@ button.daily-card-translate:hover:not(:disabled) {
 
 /* 글 종류 at the top of a post's window (2026-11-30): small tabs like 초안 / 등록 완료, and the line
    that explains the chosen kind. 8px more below it keeps the 16px space between the parts. */
-.daily-post-kind {
+/* 글 종류 and 토픽 side by side at the top of a post's window (2026-12-01, the user's call). */
+.daily-post-head {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
   margin-bottom: 8px;
+}
+.daily-post-kind,
+.daily-post-topic {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.daily-form .daily-post-topic label {
+  margin-top: 0;
 }
 .daily-post-kind-label {
   font-size: 12px;
   font-weight: 600;
 }
+/* The kind buttons are as tall as the topic box beside them, an input's 40px (2026-12-01, the
+   user's call). */
 .daily-post-kind-tabs {
-  width: 200px;
+  height: 40px;
 }
 .daily-post-kind-tabs button {
-  min-height: 30px;
+  min-height: 0;
+  padding-block: 0;
 }
 /* One 16px space between the parts of a post's window (2026-11-24, the user's call): the
    attachments, the language, the topic, brand and product, the ment and the body. The form's

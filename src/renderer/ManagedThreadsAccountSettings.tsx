@@ -206,7 +206,7 @@ export function ManagedThreadsAccountTable({
             <th scope="col">앱 이름</th>
             <th scope="col">Threads ID</th>
             <th scope="col">토큰 확인</th>
-            <th scope="col">고정</th>
+            <th scope="col">휴대폰 고정</th>
             <th scope="col">만료 일시</th>
           </tr>
         </thead>
@@ -718,18 +718,6 @@ export function ManagedThreadsAccountSettings({
         >
           {selected?.pendingDeletion ? '삭제 재시도' : '삭제'}
         </button>
-        <button
-          type="button"
-          disabled={actionDisabled || !available.unfix}
-          onClick={(event) => {
-            if (selected) {
-              actionOpener.current = event.currentTarget;
-              setUnfixing(selected);
-            }
-          }}
-        >
-          고정 해제
-        </button>
         {/* A rare recovery step, kept apart from the everyday actions. */}
         <span className="managed-threads-toolbar-divider" aria-hidden="true" />
         <button
@@ -761,6 +749,20 @@ export function ManagedThreadsAccountSettings({
             다음 토큰 확인·갱신까지 <strong>{cooldown}</strong>
           </span>
         )}
+        {/* At the right end, apart from the token actions (2026-12-01, the user's call). */}
+        <button
+          type="button"
+          className="managed-threads-unfix-action"
+          disabled={actionDisabled || !available.unfix}
+          onClick={(event) => {
+            if (selected) {
+              actionOpener.current = event.currentTarget;
+              setUnfixing(selected);
+            }
+          }}
+        >
+          고정 해제
+        </button>
       </div>
       {enabled && explaining && (
         <ManagedThreadsActionDialog

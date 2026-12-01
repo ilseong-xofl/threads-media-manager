@@ -261,7 +261,8 @@ it('labels a checked token with its expiry', () => {
   expect(states).toContain('사용할 수 없음');
   expect(states).toContain('서버 저장 후 확인');
   expect(states).toContain('확인 전');
-  expect(states).not.toContain('휴대폰');
+  // The token states name no phone; only the 휴대폰 고정 column header does.
+  expect(states.replace('<th scope="col">휴대폰 고정</th>', '')).not.toContain('휴대폰');
 });
 
 it('locks actions while disconnected or busy without showing secret values', () => {
@@ -326,9 +327,11 @@ it('offers [고정 해제] only for an account a phone holds', () => {
   mock([fixed]);
   // Nothing is selected yet, so the button is there but off.
   const html = render();
-  expect(html).toMatch(/<button type="button" disabled="">고정 해제<\/button>/);
-  // The 고정 column says which accounts are held, without naming the phone.
-  expect(html).toContain('<th scope="col">고정</th>');
+  expect(html).toMatch(
+    /<button type="button" class="managed-threads-unfix-action" disabled="">고정 해제<\/button>/,
+  );
+  // The 휴대폰 고정 column says which accounts a phone holds (2026-12-01, the user's label).
+  expect(html).toContain('<th scope="col">휴대폰 고정</th>');
   expect(html).toContain('>고정됨</span>');
   mock([row]);
   const free = render();
@@ -421,7 +424,7 @@ it('provides the dialog title, table column headers, and a stable selected radio
     }),
   );
   expect((html.match(/scope="col"/g) ?? []).length).toBe(6);
-  expect(html).toContain('>고정</th>');
+  expect(html).toContain('>휴대폰 고정</th>');
   expect(html).toContain('앱 이름');
   expect(html).toContain('Threads ID');
   expect(html).toContain('>토큰 확인</th>');

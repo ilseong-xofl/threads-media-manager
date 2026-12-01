@@ -560,9 +560,44 @@ function DailyUploading({ upload }: { upload: DailyUpload }) {
   );
 }
 
-/** The mark at the top of an ad post's card (2026-11-30); daily posts have none. */
+/** A post's kind as a mark on its card (2026-12-01): 일상 and 광고 in their own colors. */
 function DailyKind({ post }: { post: DailyPost }) {
-  return post.postKind === 'ad' ? <span className="daily-card-kind">광고</span> : null;
+  if (post.postKind === null) return null;
+  return (
+    <span className={`daily-card-kind is-${post.postKind}`}>
+      {post.postKind === 'ad' ? '광고' : '일상'}
+    </span>
+  );
+}
+/** The top line of a card: its kind on the left and, where it can be deleted, the trash. */
+function DailyCardHead({
+  post,
+  deleteLabel,
+  deleteDisabled = false,
+  onDelete,
+}: {
+  post: DailyPost;
+  deleteLabel?: string;
+  deleteDisabled?: boolean;
+  onDelete?: () => void;
+}) {
+  if (post.postKind === null && !onDelete) return null;
+  return (
+    <div className="daily-card-head">
+      <DailyKind post={post} />
+      {onDelete && (
+        <button
+          type="button"
+          className="daily-icon-button"
+          aria-label={deleteLabel}
+          disabled={deleteDisabled}
+          onClick={onDelete}
+        >
+          <Icon name="trash" />
+        </button>
+      )}
+    </div>
+  );
 }
 /** A post's topic as Threads shows a community tag: its three-dot mark and blue text. */
 function DailyTopic({ topic }: { topic: string }) {
@@ -764,7 +799,12 @@ function PersonaColumn({
                   ))}
                 {groups.drafts.map((post) => (
                   <article key={post.id} className="daily-card">
-                    <DailyKind post={post} />
+                    <DailyCardHead
+                      post={post}
+                      deleteLabel="초안 삭제"
+                      deleteDisabled={daily.busy}
+                      onDelete={() => void daily.deletePost(post.id)}
+                    />
                     <DailyCardMedia
                       media={post.media}
                       onOpen={() => onEdit(post)}
@@ -798,17 +838,8 @@ function PersonaColumn({
                     )}
                     {post.topic && <DailyTopic topic={post.topic} />}
                     <div className="daily-card-footer">
-                      <span>{dailyTime(post.createdAt)} 생성</span>
+                      <span>{dailyTime(post.createdAt)}</span>
                       <div className="daily-card-actions">
-                        <button
-                          type="button"
-                          className="daily-icon-button"
-                          aria-label="초안 삭제"
-                          disabled={daily.busy}
-                          onClick={() => void daily.deletePost(post.id)}
-                        >
-                          <Icon name="trash" />
-                        </button>
                         {upload?.postId === post.id ? (
                           <DailyUploading upload={upload} />
                         ) : (
@@ -875,7 +906,12 @@ function PersonaColumn({
               <>
                 {groups.published.map((post) => (
                   <article key={post.id} className="daily-card is-published">
-                    <DailyKind post={post} />
+                    <DailyCardHead
+                      post={post}
+                      deleteLabel="등록 완료 글 삭제"
+                      deleteDisabled={daily.busy}
+                      onDelete={() => onDelete(post)}
+                    />
                     <DailyCardMedia media={post.media} />
                     {post.text && <p className="daily-card-body">{post.text}</p>}
                     {post.translation && (
@@ -913,17 +949,6 @@ function PersonaColumn({
                               {badge}
                             </span>
                           ))}
-                      </div>
-                      <div className="daily-card-actions">
-                        <button
-                          type="button"
-                          className="daily-icon-button"
-                          aria-label="등록 완료 글 삭제"
-                          disabled={daily.busy}
-                          onClick={() => onDelete(post)}
-                        >
-                          <Icon name="trash" />
-                        </button>
                       </div>
                     </div>
                   </article>

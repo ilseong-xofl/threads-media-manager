@@ -1117,6 +1117,15 @@ describe('daily sends', () => {
     const stored = file.partitions[0].posts.find((p: { id: string }) => p.id === old.id).send;
     delete stored.request.postKind;
     await writeFile(path, JSON.stringify(file));
+    // Waiting with a request saved before kinds: its card shows no kind (2026-12-01).
+    expect(ok(await daily.state()).posts.find((p) => p.id === old.id)).toMatchObject({
+      state: 'waiting',
+      postKind: null,
+    });
+    expect(ok(await daily.state()).posts.find((p) => p.id === unsent.id)).toMatchObject({
+      state: 'draft',
+      postKind: 'daily',
+    });
     ok(await daily.send({ postId: old.id }));
     expect(creates().at(-1)).toEqual(stored.request);
     expect(creates().at(-1)).not.toHaveProperty('postKind');
@@ -1206,7 +1215,7 @@ describe('daily sends', () => {
     Object.assign(rows[1], { rootStatus: 'published', postKind: null });
     expect(ok(await daily.state()).posts.find((p) => p.id === legacy.id)).toMatchObject({
       state: 'published',
-      postKind: 'daily',
+      postKind: null,
     });
   });
   it('withdraws the second send when the cancelled first one turns out posted', async () => {

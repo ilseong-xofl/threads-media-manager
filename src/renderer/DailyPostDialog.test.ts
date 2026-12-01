@@ -43,7 +43,7 @@ it('starts a post written by hand as daily under 글 종류 at the top (2026-11-
 it('opens a draft on its own kind', () => {
   const html = render({ text: '광고 글', translation: null, postKind: 'ad' });
   expect(html).toMatch(selected('광고'));
-  expect(html).toContain('광고 글은 댓글만 가져옵니다. 답글은 PC 댓글 창에서 직접 다세요.');
+  expect(html).toContain('광고 글은 AI 답글을 작성하지 않습니다.');
   expect(render({ text: '예전 글', translation: null })).toMatch(selected('일상'));
 });
 

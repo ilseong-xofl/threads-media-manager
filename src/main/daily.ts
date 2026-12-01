@@ -687,7 +687,8 @@ export class DailyController {
           text: post.text,
           translation: post.translation ?? null,
           topic: post.topic ?? null,
-          postKind: post.postKind ?? 'daily',
+          // A published post keeps the kind it went out with; none for one sent before kinds.
+          postKind: post.published ? (post.postKind ?? null) : (post.postKind ?? 'daily'),
           media: (post.media ?? []).map((file) => ({
             id: file.id,
             kind: file.kind,
@@ -723,8 +724,8 @@ export class DailyController {
         const known = remote?.requestId === post.send.request.requestId ? remote : null;
         return {
           ...base,
-          // What was sent; a request saved before kinds has none and shows as daily.
-          postKind: post.send.request.postKind ?? 'daily',
+          // What was sent; a request saved before kinds has none.
+          postKind: post.send.request.postKind ?? null,
           state: 'waiting',
           note: known ? known.note : post.send.confirmed ? null : 'unconfirmed',
           started: known?.started ?? false,

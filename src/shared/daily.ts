@@ -75,8 +75,11 @@ export interface DailyPost {
   translation: string | null;
   /** The Threads topic sent with the post (2026-11-23), without its `#`; null for none. */
   topic: string | null;
-  /** A post written before kinds existed shows as `daily`. */
-  postKind: DailyPostKind;
+  /**
+   * A draft written before kinds existed shows as `daily` (it goes out as one). Null for a post
+   * sent without a kind: it is not an auto-reply target, so its card shows no kind (2026-12-01).
+   */
+  postKind: DailyPostKind | null;
   /**
    * Images and videos in posting order (2026-11-24); empty for a text post. With at least one the
    * text may be empty.

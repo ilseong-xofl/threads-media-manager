@@ -85,6 +85,9 @@
   gap: 7px;
   margin-bottom: 13px;
 }
+.managed-threads-selected-actions .managed-threads-unfix-action {
+  margin-left: auto;
+}
 .managed-threads-actions-label {
   margin-right: 6px;
   color: #8a93a1;

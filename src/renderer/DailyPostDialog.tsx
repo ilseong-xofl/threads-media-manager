@@ -30,7 +30,7 @@ const postKinds: { value: DailyPostKind; label: string; note: string }[] = [
   {
     value: 'ad',
     label: '광고',
-    note: '광고 글은 댓글만 가져옵니다. 답글은 PC 댓글 창에서 직접 다세요.',
+    note: '광고 글은 AI 답글을 작성하지 않습니다.',
   },
 ];
 
@@ -96,9 +96,6 @@ export function DailyPostDialog({
     },
     [],
   );
-  // A post's topic is set when it is written by hand and while its draft is edited; an answer
-  // has none.
-  const editsTopic = !replyTo;
   const fromKorean = !post && persona.language !== 'ko' && language === 'ko';
   // A Korean draft grows when it is written in some languages, so it gets a shorter limit.
   const limit = fromKorean ? DAILY_KOREAN_DRAFT_LIMIT[persona.language] : DAILY_TEXT_LIMIT;
@@ -154,33 +151,48 @@ export function DailyPostDialog({
       >
         {/* The fields; in 수동 등록·초안 수정 only they scroll, above the fixed actions. */}
         <div className="daily-form">
+          {/* A post's kind and topic share the top row (2026-12-01); an answer has neither. */}
           {!replyTo && (
-            <div className="daily-post-kind">
-              <span className="daily-post-kind-label" aria-hidden="true">
-                글 종류
-              </span>
-              {/* One of two values, so pressed buttons rather than tabs (2026-11-30). */}
-              <div
-                className="daily-post-tabs daily-post-kind-tabs"
-                role="group"
-                aria-label="글 종류"
-              >
-                {postKinds.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={postKind === option.value}
-                    className={postKind === option.value ? 'is-active' : ''}
-                    disabled={working}
-                    onClick={() => setPostKind(option.value)}
-                  >
-                    {option.label}
-                  </button>
-                ))}
+            <div className="daily-post-head">
+              <div className="daily-post-kind">
+                <span className="daily-post-kind-label" aria-hidden="true">
+                  글 종류
+                </span>
+                {/* One of two values, so pressed buttons rather than tabs (2026-11-30). */}
+                <div
+                  className="daily-post-tabs daily-post-kind-tabs"
+                  role="group"
+                  aria-label="글 종류"
+                >
+                  {postKinds.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={postKind === option.value}
+                      className={postKind === option.value ? 'is-active' : ''}
+                      disabled={working}
+                      onClick={() => setPostKind(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="daily-form-note">
+                  {postKinds.find((option) => option.value === postKind)!.note}
+                </p>
               </div>
-              <p className="daily-form-note">
-                {postKinds.find((option) => option.value === postKind)!.note}
-              </p>
+              <div className="daily-post-topic">
+                <label htmlFor={`${id}-topic`}>토픽</label>
+                <input
+                  id={`${id}-topic`}
+                  type="text"
+                  value={topic}
+                  disabled={working}
+                  placeholder="선택 · 예: Mom Threads"
+                  onChange={(event) => setTopic(event.target.value)}
+                />
+                <p className="daily-form-note">글에 붙일 Threads 토픽입니다.</p>
+              </div>
             </div>
           )}
           {!replyTo && (
@@ -231,19 +243,6 @@ export function DailyPostDialog({
                     }`
                   : `쓴 그대로 초안에 넣${replyTo ? '습니다' : '고 한국어 뜻을 만듭니다'}. ${personaLanguage} 작문이 어렵다면 한국어를 고르세요.`}
               </p>
-            </>
-          )}
-          {editsTopic && (
-            <>
-              <label htmlFor={`${id}-topic`}>토픽</label>
-              <input
-                id={`${id}-topic`}
-                type="text"
-                value={topic}
-                disabled={working}
-                placeholder="선택 · 예: Mom Threads"
-                onChange={(event) => setTopic(event.target.value)}
-              />
             </>
           )}
           {!replyTo && catalog && catalog.brands.length > 0 && (
