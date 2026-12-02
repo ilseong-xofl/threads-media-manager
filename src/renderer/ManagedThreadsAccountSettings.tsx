@@ -22,7 +22,7 @@ function tokenStatus(row: ManagedThreadsAccountRow) {
   return '확인 필요';
 }
 
-/** Whole days left, rounded up, so "14일 남음" is exactly when refresh opens; ≤ 0 is expired. */
+/** Whole days left, rounded up, so "7일 남음" is exactly when refresh opens; ≤ 0 is expired. */
 export function managedThreadsExpiryDays(expiresAt: string, now: number): number {
   return Math.ceil((Date.parse(expiresAt) - now) / DAY_MS);
 }
@@ -62,7 +62,7 @@ export function managedThreadsExpiryNotice(
 export function managedThreadsActionAvailability(
   row: ManagedThreadsAccountRow | null,
   now = Date.now(),
-  refreshWindowDays = 14,
+  refreshWindowDays = 7,
 ) {
   const synced =
     !!row?.account && row.localState === 'synced' && !row.pendingAction && !row.pendingDeletion;

@@ -1337,19 +1337,19 @@ describe('managed Threads synchronization', () => {
 
 describe('PC token check and refresh', () => {
   const last = <T>(values: T[]) => values[values.length - 1];
-  it('lets only a development run change the 14-day refresh window', () => {
-    expect(tokenRefreshWindowDays(true, '60')).toBe(14);
-    expect(tokenRefreshWindowDays(false, undefined)).toBe(14);
+  it('lets only a development run change the 7-day refresh window', () => {
+    expect(tokenRefreshWindowDays(true, '60')).toBe(7);
+    expect(tokenRefreshWindowDays(false, undefined)).toBe(7);
     expect(tokenRefreshWindowDays(false, '60')).toBe(60);
     expect(tokenRefreshWindowDays(false, '1')).toBe(1);
     for (const bad of ['0', '61', '7.5', ' 7', 'abc', ''])
-      expect(tokenRefreshWindowDays(false, bad)).toBe(14);
+      expect(tokenRefreshWindowDays(false, bad)).toBe(7);
   });
   it('checks a new token before storing it, sends the result and logs it without the token', async () => {
     const f = await setup();
     const result = await f.manager.register(input());
     expect(result).toMatchObject({ status: 'ok', metaRequestRetryAfterSeconds: 600 });
-    expect(result.refreshWindowDays).toBe(14);
+    expect(result.refreshWindowDays).toBe(7);
     expect(f.meta.debugToken).toHaveBeenCalledExactlyOnceWith(input().token);
     expect(f.reservations).toEqual([{ id: 'reservation-1' }]);
     expect(f.outcomes).toEqual([]);
@@ -1687,7 +1687,7 @@ describe('PC token check and refresh', () => {
     const f = await setup();
     f.meta.debugToken.mockResolvedValueOnce({
       userId: '1000',
-      expiresAt: later(10),
+      expiresAt: later(5),
       issuedAt: null,
     });
     const id = (await f.manager.register(input())).accounts[0].account!.id;
@@ -1723,7 +1723,7 @@ describe('PC token check and refresh', () => {
     const id = (await f.manager.register(input())).accounts[0].account!.id;
     const outside = await f.manager.refreshToken({ accountId: id });
     expect(outside.problem?.code).toBe('REFRESH_NOT_AVAILABLE');
-    expect(outside.problem?.message).toContain('14일 이내');
+    expect(outside.problem?.message).toContain('7일 이내');
     f.server.get(id)!.account.validationStatus = 'invalid';
     f.server.get(id)!.account.expiresAt = later(3);
     expect((await f.manager.refreshToken({ accountId: id })).problem?.code).toBe(

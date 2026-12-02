@@ -38,7 +38,7 @@ export function createManagedThreadsController(
     busy: false,
     loaded: false,
     failed: false,
-    refreshWindowDays: 14,
+    refreshWindowDays: 7,
   };
   let enabled = false;
   let pending = false;

@@ -45,9 +45,11 @@ type Synced = ManagedThreadsRecord & { account: ManagedThreadsAccount; syncedTok
 type Checked<T> =
   { value: T; failure?: undefined } | { value?: undefined; failure: MetaTokenFailure };
 const DAY_MS = 86_400_000;
-const DEFAULT_REFRESH_WINDOW_DAYS = 14;
+// 7 days since 2026-12-03: the fixed phone refreshes on its own from 14 days before expiry
+// (docs/phone-token-refresh.md), so the PC button is the fallback for the last week.
+const DEFAULT_REFRESH_WINDOW_DAYS = 7;
 
-/** Packaged builds always use 14 days; a development run may change it for real-account checks. */
+/** Packaged builds always use 7 days; a development run may change it for real-account checks. */
 export function tokenRefreshWindowDays(packaged: boolean, value: string | undefined): number {
   if (packaged || !value || !/^\d{1,2}$/.test(value)) return DEFAULT_REFRESH_WINDOW_DAYS;
   const days = Number(value);
