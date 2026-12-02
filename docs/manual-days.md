@@ -183,6 +183,9 @@ Meta 호출(글 목록 읽기)은 휴대폰이 한다. 서버는 우리 기록�
   - 응답: `{ today, since, ours, idless }`
   - `ours`: 번호가 있는 우리 원글(최근 14일)의 `[{ threadsId, method }]`. 번호마다 하나, 방법이 겹치면 api > manual > 없음
   - `idless`: 번호 없는 우리 원글 중 방법이 `manual`이 아닌 것(`unknown`·`sending`·번호 없는 `published`, 보낸 지 15일 안(보낸 뒤 7일 안에 올릴 수 있고 판정은 7일을 보므로))의 `[{ sentAt, caption, mediaKinds, method }]`. `method`는 `api` 또는 null(배포 전 행)이다.
+- **`POST /api/v1/mobile/accounts/:id/token-rejected`** (고정 검사, 2026-12-02)
+  - 본문: `{ tokenRevision }`. 휴대폰의 목록 읽기에 Meta가 190을 주면 보낸다.
+  - 그 revision의 토큰이 `reported_valid`이면 계정을 `invalid`로 바꾼다. 결과·댓글·답글 경로의 190과 같다. 다른 revision이면 그대로 200이다. 응답은 `{}`이다.
 - **`POST /api/v1/mobile/publications/:id/manual-pending`** (고정 검사, 본문 없음)
   - snapshot이 준비됐고 취소되지 않았으며, 원글이 `queued`·`failed`일 때만 받는다. 아니면 409 `NOT_MANUAL_TARGET`이다.
   - 처음 한 번만 적는다.
@@ -256,7 +259,6 @@ Meta 호출(글 목록 읽기)은 휴대폰이 한다. 서버는 우리 기록�
 - 연결은 직원이 고른 대로다. 잘못 고르면 published라서 고칠 수 없다. 같은 번호를 두 등록본에 붙이는 것만 서버가 막는다. 늦게 온 API 결과가 같은 번호를 적는 경우는 막지 않는다.
 - PC가 내려받은 글을 회수하면 연결은 못 한다. 날 판정은 실제 글로 하니 영향이 없다.
 - [원글 등록]은 누른 순간 서버의 최신 상태를 읽어 대기 글이면 멈춘다. 그 뒤 몇 초 안에 다른 화면에서 대기가 되는 경우는 막지 않는다.
-- 목록 읽기에서 Meta가 토큰 오류(190)를 주면 이 휴대폰에서는 멈추지만 서버의 토큰 상태는 바꾸지 않는다(후속).
 - 계정을 지우고 다시 연결하면 예전 우리 글이 직접 글로 보일 수 있다.
 - 저장 창에 가 있는 동안 앱이 죽으면 빈 ZIP이 남을 수 있다.
 - ZIP 첨부 주소는 최대 1시간 유효하다. 아주 큰 영상이 많고 회선이 느리면 실패할 수 있고, 그때는 다시 시도한다.
