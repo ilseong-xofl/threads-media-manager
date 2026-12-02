@@ -123,7 +123,7 @@ Meta 호출(글 목록 읽기)은 휴대폰이 한다. 서버는 우리 기록�
 
 **[다운로드]**
 - Android의 저장 위치 고르기 창이 열린다. PC의 저장 대화상자와 같은 역할이다.
-- 파일 이름은 `threads_<계정 이름의 영문·숫자 부분>_YYYYMMDD-HHmm.zip`이다(보낸 시각, 한국). 계정 이름에 쓸 수 있는 글자가 없으면 `threads_YYYYMMDD-HHmm.zip`이다.
+- 파일 이름은 `threads_<계정 이름에서 영문·숫자와 . _ -만 남긴 것>_YYYYMMDD-HHmm.zip`이다(보낸 시각, 한국). 남는 글자가 없으면 `threads_YYYYMMDD-HHmm.zip`이다. `.zip`을 뺀 이름은 100자를 넘지 않는다.
 - ZIP 구성은 PC와 같은 방식이다.
   - `01.jpg`, `02.mp4`처럼 첨부 순서대로(글만 있으면 첨부 없음)
   - `게시글정보.txt`(UTF-8): 계정, 보낸 시각, 원글 본문, 첫 댓글(있으면), 주제(있으면)
@@ -187,6 +187,7 @@ Meta 호출(글 목록 읽기)은 휴대폰이 한다. 서버는 우리 기록�
       - `files`: 0~20개. `name`은 두 자리 번호와 `jpg`·`png`·`mp4`·`mov`(예: `01.jpg`)이고 서로 다르다.
       - 하나라도 맞지 않으면 저장 창을 열지 않고 `{ id, error: "rejected" }`로 답한다.
     - 답: `{ id, zip: "saved" | "cancelled" | "failed" | "busy" }`. `busy`는 다른 저장이 아직 끝나지 않았을 때다.
+    - 예시 한 건을 웹 `tests/fixtures/zip-request.json`과 Android `app/src/test/resources/zip-request.json`에 같은 파일로 둔다. 웹은 그 요청을 만드는지, 앱은 그 요청을 받는지 테스트한다.
 - **알리는 기능:** `posts`, `zip`
 
 ## 구현 순서
