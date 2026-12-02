@@ -54,9 +54,9 @@ Meta 호출(글 목록 읽기)은 휴대폰이 한다. 서버는 우리 기록�
    - `api` → API 글
    - `manual` → 직접 글
    - 배포 전 행(방법 없음) → 중립(세지 않음)
-2. **결과를 모르는 우리 API 글(`idless`)과 맞을 수 있음**
+2. **결과를 모르는 우리 글(`idless`)과 맞을 수 있음**
    - 조건: 본문이 같거나 둘 다 비었고, 미디어 종류가 맞고, 보낸 시각 − 5분 이후에 올라갔다.
-   - 이 조건에 맞는 글은 API 글로 본다.
+   - 이 조건에 맞는 글은 API 글로 본다. 맞는 우리 글이 배포 전 행(방법 없음)뿐이면 중립이다.
    - 애매하면 API 쪽이다. 하나가 여러 글을 흡수해도 된다. 막는 쪽으로 틀리게 하려는 것이다.
 3. **나머지:** 직접 글
 
@@ -169,7 +169,7 @@ Meta 호출(글 목록 읽기)은 휴대폰이 한다. 서버는 우리 기록�
 - **`GET /api/v1/mobile/accounts/:id/posting-day`** (고정 검사)
   - 응답: `{ today, since, ours, idless }`
   - `ours`: 번호가 있는 우리 원글(최근 14일)의 `[{ threadsId, method }]`
-  - `idless`: 번호 없는 API 원글(`unknown`·`sending`·번호 없는 `published`, 보낸 지 8일 안)의 `[{ sentAt, caption, mediaKinds }]`
+  - `idless`: 번호 없는 우리 원글 중 방법이 `manual`이 아닌 것(`unknown`·`sending`·번호 없는 `published`, 보낸 지 8일 안)의 `[{ sentAt, caption, mediaKinds, method }]`. `method`는 `api` 또는 null(배포 전 행)이다.
 - **`POST /api/v1/mobile/publications/:id/manual-pending`** (고정 검사, 본문 없음)
   - snapshot이 준비됐고 취소되지 않았으며, 원글이 `queued`·`failed`일 때만 받는다. 아니면 409 `NOT_MANUAL_TARGET`이다.
   - 처음 한 번만 적는다.
@@ -178,11 +178,11 @@ Meta 호출(글 목록 읽기)은 휴대폰이 한다. 서버는 우리 기록�
   - `manual_pending_at`을 비운다. 이미 비어 있으면 그대로 200이다.
   - 응답은 상세와 같은 모양 `{ publication }`이다.
 - **`POST /api/v1/mobile/publications/:id/manual`** (고정 검사, 계정 → 등록본 순서로 잠금)
-  - 본문: `{ tokenRevision, threadsId, publishedAt }`(연결) 또는 `{ tokenRevision }`(연결 없이 닫기)
+  - 본문: `{ tokenRevision, threadsId, publishedAt, permalink }`(연결) 또는 `{ tokenRevision }`(연결 없이 닫기). `permalink`는 Meta 목록의 주소이고 없으면 null이다.
   - 받는 조건은 위와 같다. 같은 번호로 이미 기록됐으면 200이다(응답을 잃고 다시 보낸 경우).
   - `publishedAt`이 보낸 시각 − 5분보다 이르거나 지금 + 5분보다 늦으면 400이다.
   - 같은 계정의 다른 등록본에 그 번호가 있으면 409 `THREADS_POST_LINKED`이다.
-  - 기록: `published`, `manual`, 번호(없으면 null), 올린 시각(Meta 시각, 닫기면 지금)
+  - 기록: `published`, `manual`, 번호와 주소(닫기면 null), 올린 시각(Meta 시각, 닫기면 지금)
 - **모바일 목록·상세:** `manualPending`과 `rootMethod`를 더한다.
 - **PC 응답은 바꾸지 않는다.** PC 파서가 엄격해서 모르는 필드가 오면 응답 전체가 실패하기 때문이다. 수동 등록한 글은 PC에서 "등록 완료"로 보인다.
 
