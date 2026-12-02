@@ -128,7 +128,7 @@ export function DailyPostDialog({
   }
   return (
     <ManagedThreadsActionDialog
-      title={replyTo ? (post ? '답글 수정' : '답글 쓰기') : post ? '초안 수정' : '수동 등록'}
+      title={replyTo ? (post ? '답글 수정' : '답글 쓰기') : post ? '초안 수정' : '수동 작성'}
       // Files being copied do not hold the dialog: closing it stops and drops them.
       busy={busy || composing}
       onClose={onClose}
@@ -149,7 +149,7 @@ export function DailyPostDialog({
           });
         }}
       >
-        {/* The fields; in 수동 등록·초안 수정 only they scroll, above the fixed actions. */}
+        {/* The fields; in 수동 작성·초안 수정 only they scroll, above the fixed actions. */}
         <div className="daily-form">
           {/* A post's kind and topic share the top row (2026-12-01); an answer has neither. */}
           {!replyTo && (

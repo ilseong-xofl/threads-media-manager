@@ -732,7 +732,7 @@ function PersonaColumn({
             onClick={onWrite}
           >
             <Icon name="edit" />
-            수동 등록
+            수동 작성
           </button>
           <button
             type="button"
