@@ -96,7 +96,8 @@ export function App({
   const [savingComment, setSavingComment] = useState(false);
   const commentPending = useRef(false);
   const [libraryTab, setLibraryTab] = useState<'source' | 'registered'>('source');
-  const [mode, setMode] = useState<'collection' | 'daily'>('collection');
+  // 일상 first and selected on opening: the main work now (2026-12-03, the user's call).
+  const [mode, setMode] = useState<'collection' | 'daily'>('daily');
   const [dailyDialogOpen, setDailyDialogOpen] = useState(false);
   const daily = useDaily(serviceAvailable);
   const [registration, setRegistration] = useState<{
@@ -808,15 +809,15 @@ export function App({
   }, [snapshot?.root]);
   const modeTabs = (
     <div className="mode-tabs" role="group" aria-label="업무 종류">
+      <button type="button" aria-pressed={mode === 'daily'} onClick={() => setMode('daily')}>
+        일상 {daily.loaded && <span>{daily.view.personas.length}</span>}
+      </button>
       <button
         type="button"
         aria-pressed={mode === 'collection'}
         onClick={() => setMode('collection')}
       >
         수집 <span>{savedPosts.length}</span>
-      </button>
-      <button type="button" aria-pressed={mode === 'daily'} onClick={() => setMode('daily')}>
-        일상 {daily.loaded && <span>{daily.view.personas.length}</span>}
       </button>
     </div>
   );
