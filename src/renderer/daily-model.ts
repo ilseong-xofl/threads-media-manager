@@ -343,7 +343,10 @@ export const DAILY_DESCRIPTION_LABELS = [
   '이모지',
 ];
 
-/** Example personas shown in the empty form; `values` follows `DAILY_DESCRIPTION_LABELS`. */
+/**
+ * Example personas shown in the empty form; `values` follows `DAILY_DESCRIPTION_LABELS`. All are
+ * mothers in their thirties and forties, the personas staff make (2026-12-07).
+ */
 export const dailyPersonaExamples = [
   {
     name: '연년생 아들맘',
@@ -358,11 +361,11 @@ export const dailyPersonaExamples = [
     ],
   },
   {
-    name: '자취 3년차 직장인',
+    name: '워킹맘 10년차',
     values: [
-      '27세',
-      '마케팅 회사 대리',
-      '혼자 삼, 고양이 한 마리',
+      '38세',
+      '마케팅 회사 팀장',
+      '남편, 초등학생 딸',
       '서울 마포구',
       '퇴근 후 요리, 재테크',
       '담담한 존댓말',
@@ -370,11 +373,11 @@ export const dailyPersonaExamples = [
     ],
   },
   {
-    name: '은퇴한 캠핑 아빠',
+    name: '캠핑 가는 딸둘맘',
     values: [
-      '58세',
-      '퇴직 후 쉬는 중',
-      '아내, 독립한 딸 하나',
+      '44세',
+      '동네 카페 운영',
+      '남편, 중학생·초등학생 딸',
       '강원 원주',
       '캠핑, 텃밭, 등산',
       '느긋한 존댓말',
@@ -382,13 +385,13 @@ export const dailyPersonaExamples = [
     ],
   },
   {
-    name: '새내기 대학생',
+    name: '씩씩한 싱글맘',
     values: [
-      '20세',
-      '대학교 1학년',
-      '부모님, 고3 남동생',
-      '부산, 기숙사 생활',
-      '동아리, 알바, 맛집',
+      '35세',
+      '치과 실장',
+      '7살 아들과 둘이 삼',
+      '부산 해운대구',
+      '맛집, 홈트, 아이 축구',
       '발랄한 반말',
       '2~3개',
     ],

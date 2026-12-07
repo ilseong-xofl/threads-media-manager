@@ -61,7 +61,7 @@ export const IMAGE_EXAMPLES: Record<ImageFormKind, string[][]> = {
   place: [
     [
       '현관문 앞',
-      '작은 원룸',
+      '오래된 아파트',
       '닫힌 회색 현관문, 검은 손잡이',
       '없음',
       '흰 벽지',
