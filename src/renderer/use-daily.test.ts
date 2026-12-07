@@ -44,6 +44,7 @@ function setup() {
     deleteDailyAnswer: vi.fn(),
     sendDailyAnswers: vi.fn(),
     cancelDailyAnswer: vi.fn(),
+    writeImageItems: vi.fn(),
   };
   const effects = { notify: vi.fn() };
   return { api, effects, controller: createDailyController(api, effects) };
@@ -507,5 +508,20 @@ describe('daily replies window', () => {
     });
     await controller.openReplyLink('post-1', '2');
     expect(effects.notify).toHaveBeenCalledWith('Threads 링크를 열 수 없습니다.', true);
+  });
+
+  it('returns the items ChatGPT wrote, holding other ChatGPT calls meanwhile', async () => {
+    const { api, controller } = setup();
+    controller.setEnabled(true);
+    const answer = deferred<DailyResult & { items?: Record<string, string> }>();
+    api.writeImageItems.mockReturnValueOnce(answer.promise);
+    const writing = controller.writeItems('persona', 'place');
+    expect(controller.getSnapshot().describing).toBe('persona:place');
+    expect(await controller.generate('persona')).toBe(false);
+    answer.resolve({ ...ok('written'), items: { place: '현관문 앞' } });
+    expect(await writing).toEqual({ place: '현관문 앞' });
+    expect(controller.getSnapshot().describing).toBeNull();
+    api.writeImageItems.mockRejectedValueOnce(new Error('gone'));
+    expect(await controller.writeItems('persona', 'place')).toBeNull();
   });
 });

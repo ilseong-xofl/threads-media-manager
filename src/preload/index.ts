@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { AUTH_STATE_CHANGED, type AppAuthState } from '../shared/service-auth';
 import { DAILY_UPLOAD_PROGRESS, IPC, type ThreadsMediaApi } from '../shared/contracts';
 import { DAILY_MEDIA_LIMIT, type DailyUpload } from '../shared/daily';
+import { IMAGE_STUDIO_CHANGED, type ImageStudioView } from '../shared/persona-images';
 const api: ThreadsMediaApi = {
   getAuthState: () => ipcRenderer.invoke(IPC.getAuthState),
   getManagedThreadsAccounts: () => ipcRenderer.invoke(IPC.managedThreadsAccounts),
@@ -70,6 +71,39 @@ const api: ThreadsMediaApi = {
     ipcRenderer.on(DAILY_UPLOAD_PROGRESS, callback);
     return () => ipcRenderer.removeListener(DAILY_UPLOAD_PROGRESS, callback);
   },
+  getPersonaImages: () => ipcRenderer.invoke(IPC.personaImages),
+  getImageStudio: (input) => ipcRenderer.invoke(IPC.imageStudio, input),
+  makePersonCandidate: (input) => ipcRenderer.invoke(IPC.makePersonCandidate, input),
+  makePersonViews: (input) => ipcRenderer.invoke(IPC.makePersonViews, input),
+  remakePersonView: (input) => ipcRenderer.invoke(IPC.remakePersonView, input),
+  savePerson: (input) => ipcRenderer.invoke(IPC.savePerson, input),
+  makePlaceCandidate: (input) => ipcRenderer.invoke(IPC.makePlaceCandidate, input),
+  previewPlace: (input) => ipcRenderer.invoke(IPC.previewPlace, input),
+  savePlace: (input) => ipcRenderer.invoke(IPC.savePlace, input),
+  renamePlace: (input) => ipcRenderer.invoke(IPC.renamePlace, input),
+  deletePlace: (input) => ipcRenderer.invoke(IPC.deletePlace, input),
+  pickImagePhoto: (input) => ipcRenderer.invoke(IPC.pickImagePhoto, input),
+  addImagePhoto: async ({ file, ...input }) => {
+    try {
+      const path = webUtils.getPathForFile(file);
+      if (!path) throw new Error('No native file');
+      return await ipcRenderer.invoke(IPC.addImagePhoto, { ...input, path });
+    } catch {
+      return {
+        status: 'error',
+        problem: {
+          code: 'image_drop',
+          message: '내 컴퓨터에 저장된 사진 1장을 끌어다 놓으세요.',
+        },
+      };
+    }
+  },
+  onImageStudio: (listener) => {
+    const callback = (_event: unknown, studio: ImageStudioView) => listener(studio);
+    ipcRenderer.on(IMAGE_STUDIO_CHANGED, callback);
+    return () => ipcRenderer.removeListener(IMAGE_STUDIO_CHANGED, callback);
+  },
+  writeImageItems: (input) => ipcRenderer.invoke(IPC.writeImageItems, input),
   getMents: () => ipcRenderer.invoke(IPC.ments),
   saveMent: (input) => ipcRenderer.invoke(IPC.saveMent, input),
   deleteMent: (input) => ipcRenderer.invoke(IPC.deleteMent, input),

@@ -14,11 +14,17 @@ import { MediaCarousel } from './MediaCarousel';
 import { DailyPersonaDialog } from './DailyPersonaDialog';
 import { DailyPostDialog } from './DailyPostDialog';
 import { DailyRepliesDialog } from './DailyRepliesDialog';
+import { PersonaImageRow } from './PersonaImageRow';
+import { PersonaPlacesDialog } from './PersonaPlacesDialog';
+import { PersonDialog } from './PersonDialog';
+import { PlaceDialog } from './PlaceDialog';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { MentManagerModal } from './MentManagerModal';
 import { useToast } from './toast';
 import { useManagedThreads } from './use-managed-threads';
 import type { DailyState } from './use-daily';
+import { usePersonaImages } from './use-persona-images';
+import { personaImageState, type PersonaImageState } from './persona-image-model';
 import {
   dailyAccountName,
   dailyAccountRow,
@@ -56,7 +62,9 @@ type Dialog =
   | { kind: 'send'; postId: string }
   | { kind: 'replies'; postId: string }
   | { kind: 'delete'; postId: string }
-  | { kind: 'ments' };
+  | { kind: 'ments' }
+  /** 인물 정하기, 인물·장소 and 장소 추가 of a persona in image mode (2026-12-07). */
+  | { kind: 'person' | 'places' | 'place'; personaId: string };
 
 export function DailyBoard({
   daily,
@@ -73,6 +81,10 @@ export function DailyBoard({
   const accounts = useManagedThreads(serviceAvailable);
   const notify = useToast();
   const { personas, posts } = daily.view;
+  const images = usePersonaImages(
+    serviceAvailable &&
+      personas.some((persona) => (daily.modes[persona.id] ?? dailyMode(persona)) === 'image'),
+  );
   // A persona the shown page holds; the page is its fixed group of `columns` (dailyWindow).
   const [start, setStart] = useState(0);
   const [columns, setColumns] = useState(1);
@@ -185,6 +197,10 @@ export function DailyBoard({
     (persona) =>
       persona.id === (dialog?.kind === 'write' ? dialog.personaId : dialogPost?.personaId),
   );
+  const imagePersona =
+    dialog?.kind === 'person' || dialog?.kind === 'places' || dialog?.kind === 'place'
+      ? personas.find((persona) => persona.id === dialog.personaId)
+      : undefined;
   const closeDialog = () => setDialog(null);
   const closeReplies = () => {
     daily.closeReplies();
@@ -346,6 +362,26 @@ export function DailyBoard({
     );
   } else if (dialog?.kind === 'ments') {
     dialogElement = <MentManagerModal onClose={closeDialog} />;
+  } else if (imagePersona) {
+    const openPlaces = () => setDialog({ kind: 'places', personaId: imagePersona.id });
+    const shared = { persona: imagePersona, images };
+    if (dialog?.kind === 'person')
+      dialogElement = (
+        <PersonDialog {...shared} daily={daily} onSaved={closeDialog} onClose={closeDialog} />
+      );
+    else if (dialog?.kind === 'place')
+      dialogElement = (
+        <PlaceDialog {...shared} daily={daily} onSaved={openPlaces} onClose={openPlaces} />
+      );
+    else
+      dialogElement = (
+        <PersonaPlacesDialog
+          {...shared}
+          onPerson={() => setDialog({ kind: 'person', personaId: imagePersona.id })}
+          onAddPlace={() => setDialog({ kind: 'place', personaId: imagePersona.id })}
+          onClose={closeDialog}
+        />
+      );
   }
   const dialogOpen = dialogElement !== null;
   useEffect(() => {
@@ -484,8 +520,15 @@ export function DailyBoard({
                 upload={upload}
                 onSettings={() => setDialog({ kind: 'persona', personaId: persona.id })}
                 onWrite={() => setDialog({ kind: 'write', personaId: persona.id })}
-                // The image window comes in phase 2 (docs/daily-image-mode.md).
+                images={personaImageState(persona, images.saved, images.problem)}
+                onPerson={() => setDialog({ kind: 'person', personaId: persona.id })}
+                onPlaces={() => setDialog({ kind: 'places', personaId: persona.id })}
                 onImage={() => notify({ message: '이미지 생성은 아직 준비 중입니다.' })}
+                onReloadImages={() => {
+                  // A persona the server lacks is sent there as the board is read.
+                  void refresh();
+                  void images.refresh();
+                }}
                 onEdit={(post) => setDialog({ kind: 'post', postId: post.id })}
                 onSend={(post) => setDialog({ kind: 'send', postId: post.id })}
                 onCancel={cancelSend}
@@ -660,9 +703,13 @@ function PersonaColumn({
   rows,
   accountsLoaded,
   upload,
+  images,
   onSettings,
   onWrite,
+  onPerson,
+  onPlaces,
   onImage,
+  onReloadImages,
   onEdit,
   onSend,
   onCancel,
@@ -677,8 +724,12 @@ function PersonaColumn({
   upload: DailyUpload | null;
   onSettings(): void;
   onWrite(): void;
-  /** [이미지 생성] of a persona in image mode. */
+  /** The persona's person and places, for a column in image mode. */
+  images: PersonaImageState;
+  onPerson(): void;
+  onPlaces(): void;
   onImage(): void;
+  onReloadImages(): void;
   onEdit(post: DailyPost): void;
   onSend(post: DailyPost): void;
   onCancel(post: DailyPost): void;
@@ -749,6 +800,7 @@ function PersonaColumn({
             {summary}
           </p>
         )}
+        {mode === 'image' && <PersonaImageRow state={images} onPlaces={onPlaces} />}
         <div className="daily-column-actions">
           <button
             type="button"
@@ -759,24 +811,51 @@ function PersonaColumn({
             <Icon name="edit" />
             수동 작성
           </button>
-          <button
-            type="button"
-            className={`daily-generate ${empty ? 'is-first' : ''}`}
-            disabled={!daily.loaded || writing}
-            onClick={() => {
-              if (mode === 'image') onImage();
-              else void daily.generate(persona.id);
-            }}
-          >
-            {generating ? (
-              control.generate
-            ) : (
-              <>
-                <Icon name="sparkles" />
-                {control.generate}
-              </>
-            )}
-          </button>
+          {mode === 'image' ? (
+            // Images are made by the server, so ChatGPT writing a post does not hold them up.
+            <button
+              type="button"
+              className={`daily-generate ${images.kind === 'none' ? 'is-first' : ''}`}
+              disabled={images.kind === 'loading'}
+              onClick={
+                images.kind === 'none'
+                  ? onPerson
+                  : images.kind === 'ready'
+                    ? onImage
+                    : onReloadImages
+              }
+            >
+              {images.kind === 'loading' ? (
+                '불러오는 중…'
+              ) : images.kind === 'none' || images.kind === 'ready' ? (
+                <>
+                  <Icon name="sparkles" />
+                  {images.kind === 'none' ? '인물 정하기' : control.generate}
+                </>
+              ) : (
+                <>
+                  <Icon name="refresh" />
+                  새로고침
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`daily-generate ${empty ? 'is-first' : ''}`}
+              disabled={!daily.loaded || writing}
+              onClick={() => void daily.generate(persona.id)}
+            >
+              {generating ? (
+                control.generate
+              ) : (
+                <>
+                  <Icon name="sparkles" />
+                  {control.generate}
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
       {empty ? (

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useId, useState, type FocusEvent } from 'react';
 import type { CaptionLanguage } from '../shared/contracts';
 import {
   DAILY_NAME_LIMIT,
@@ -7,6 +7,7 @@ import {
   type SaveDailyPersonaInput,
 } from '../shared/daily';
 import type { ManagedThreadsAccountRow } from '../shared/managed-threads';
+import { acceptsExample, DailyHint, useExample } from './daily-hint';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
   DAILY_DESCRIPTION_LABELS,
@@ -27,51 +28,10 @@ const languages: { value: CaptionLanguage; label: string }[] = [
   { value: 'en', label: '영어' },
 ];
 
-/** Matches the length of the `daily-hint` animation in daily.css. */
-const HINT_CYCLE_MS = 4000;
-
-/** The example persona the empty fields show; it moves on each time the hint fades out. */
-function useDailyExample(active: boolean) {
-  const [index, setIndex] = useState(0);
-  useEffect(() => {
-    if (!active || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = window.setInterval(
-      () => setIndex((value) => (value + 1) % dailyPersonaExamples.length),
-      HINT_CYCLE_MS,
-    );
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return dailyPersonaExamples[index]!;
-}
-
 /** Seven items of this length and their names stay within the description limit. */
 const DESCRIPTION_VALUE_LIMIT = 250;
 
-/**
- * Example text over an empty field (2026-11-17, after Suno's create form). It fades in and out
- * until the field takes focus; then the example seen last stays as a placeholder that Tab accepts.
- */
-function DailyHint({ moving, held, cycle }: { moving: string; held: string; cycle: string }) {
-  return (
-    <>
-      <span className="daily-hint daily-hint-moving" aria-hidden="true">
-        {/* The key changes with each example so the animation starts over. */}
-        <span key={cycle} className="daily-hint-text">
-          {moving}
-        </span>
-      </span>
-      <span className="daily-hint daily-hint-held" aria-hidden="true">
-        {held}
-        <span className="daily-hint-key">Tab</span>
-      </span>
-    </>
-  );
-}
-
 type HintField = 'name' | 'description';
-/** Tab alone accepts the example; with a modifier it keeps its usual meaning. */
-const acceptsExample = (event: KeyboardEvent) =>
-  event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
 
 export function DailyPersonaDialog({
   persona,
@@ -113,7 +73,7 @@ export function DailyPersonaDialog({
   const options = current && !choices.includes(current) ? [current, ...choices] : choices;
   const waiting =
     !!persona && posts.some((p) => p.personaId === persona.id && p.state === 'waiting');
-  const example = useDailyExample(!name || description.some((value) => !value));
+  const example = useExample(dailyPersonaExamples, !name || description.some((value) => !value));
   // The example on screen as a field took focus; the other field keeps moving on.
   const [held, setHeld] = useState<{ field: HintField; example: DailyPersonaExample } | null>(null);
   const hold = (field: HintField) => ({

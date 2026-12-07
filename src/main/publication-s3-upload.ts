@@ -50,6 +50,31 @@ export async function preparedFileDigest(path: string): Promise<{ size: number; 
   }
 }
 
+/** A signed https address of S3 itself; no other host, port, login or fragment. */
+export function signedS3Url(value: string): boolean {
+  if (value.length > 16384) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  const virtual = /^[a-z0-9][a-z0-9.-]{1,62}\.s3\.[a-z0-9-]+\.amazonaws\.com$/.test(url.hostname);
+  const regional =
+    /^s3\.[a-z0-9-]+\.amazonaws\.com$/.test(url.hostname) &&
+    /^\/[a-z0-9][a-z0-9.-]{1,62}\/.+/.test(url.pathname);
+  return (
+    url.protocol === 'https:' &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    !url.hash &&
+    (virtual || regional) &&
+    url.searchParams.has('X-Amz-Signature') &&
+    url.searchParams.get('X-Amz-Algorithm') === 'AWS4-HMAC-SHA256'
+  );
+}
+
 export function parseUploadUrls(
   value: unknown,
   media: MobilePublicationMedia[],
@@ -62,34 +87,13 @@ export function parseUploadUrls(
       typeof v.mediaId !== 'string' ||
       v.method !== 'PUT' ||
       typeof v.url !== 'string' ||
-      v.url.length > 16384 ||
       !isObject(v.headers) ||
       !timestamp(v.expiresAt)
     )
       return fail();
     const item = media.find((m) => m.id === v.mediaId);
     if (!item) return fail();
-    let url: URL;
-    try {
-      url = new URL(v.url);
-    } catch {
-      return fail();
-    }
-    const virtual = /^[a-z0-9][a-z0-9.-]{1,62}\.s3\.[a-z0-9-]+\.amazonaws\.com$/.test(url.hostname);
-    const regional =
-      /^s3\.[a-z0-9-]+\.amazonaws\.com$/.test(url.hostname) &&
-      /^\/[a-z0-9][a-z0-9.-]{1,62}\/.+/.test(url.pathname);
-    if (
-      url.protocol !== 'https:' ||
-      url.username ||
-      url.password ||
-      url.port ||
-      url.hash ||
-      !(virtual || regional) ||
-      !url.searchParams.has('X-Amz-Signature') ||
-      url.searchParams.get('X-Amz-Algorithm') !== 'AWS4-HMAC-SHA256'
-    )
-      return fail();
+    if (!signedS3Url(v.url)) return fail();
     const headers: Record<string, string> = {};
     for (const [name, val] of Object.entries(v.headers)) {
       const lower = name.toLowerCase();

@@ -9,6 +9,7 @@ import type {
   DailyView,
   SaveDailyPersonaInput,
 } from '../shared/daily';
+import type { ImageFormKind, ImageItems, PersonaImageMethods } from '../shared/persona-images';
 import { dailyNeedsTranslation } from './daily-model';
 import { useToast } from './toast';
 
@@ -23,6 +24,8 @@ export interface DailyViewState {
   translating: string | null;
   /** A Korean draft is being written in a persona's language. */
   composing: boolean;
+  /** The image form whose items ChatGPT is writing (`dailyItemsKey`), until the call returns. */
+  describing: string | null;
   /** The replies of the open replies window, once read. */
   replies: DailyReplyThread | null;
   /** The post whose replies this window is writing in Korean, until the call returns. */
@@ -36,13 +39,27 @@ export interface DailyViewState {
 }
 
 /**
- * `generate`, `translate`, `compose` and `translate-replies` are the long ChatGPT calls; one runs
- * at a time. `replies` reads the replies of the open window.
+ * `generate`, `translate`, `compose`, `describe` and `translate-replies` are the long ChatGPT
+ * calls; one runs at a time. `replies` reads the replies of the open window.
  */
 type CallKind =
-  'read' | 'write' | 'generate' | 'translate' | 'compose' | 'replies' | 'translate-replies';
-const chatGpt = (kind: CallKind) =>
-  kind === 'generate' || kind === 'translate' || kind === 'compose' || kind === 'translate-replies';
+  | 'read'
+  | 'write'
+  | 'generate'
+  | 'translate'
+  | 'compose'
+  | 'describe'
+  | 'replies'
+  | 'translate-replies';
+const chatGpt = (kind: CallKind) => !['read', 'write', 'replies'].includes(kind);
+/** This window's ChatGPT call is running. */
+const chatting = (state: DailyViewState) =>
+  state.generating !== null ||
+  state.translating !== null ||
+  state.composing ||
+  state.describing !== null ||
+  state.translatingReplies !== null;
+export const dailyItemsKey = (personaId: string, kind: ImageFormKind) => `${personaId}:${kind}`;
 
 /**
  * Applies every mutation result's view and ignores late answers: results from before a
@@ -52,7 +69,8 @@ export function createDailyController(
   api: Omit<
     DailyMethods,
     'pickDailyMedia' | 'addDailyMedia' | 'discardDailyMedia' | 'onDailyUpload'
-  >,
+  > &
+    Pick<PersonaImageMethods, 'writeImageItems'>,
   effects: { notify(message: string, error?: boolean): void },
 ) {
   let state: DailyViewState = {
@@ -70,6 +88,7 @@ export function createDailyController(
     generating: null,
     translating: null,
     composing: false,
+    describing: null,
     replies: null,
     translatingReplies: null,
     modes: {},
@@ -100,7 +119,9 @@ export function createDailyController(
             ? { translatingReplies: id }
             : kind === 'compose'
               ? { composing: id !== null }
-              : {};
+              : kind === 'describe'
+                ? { describing: id }
+                : {};
   async function call(
     kind: CallKind,
     action: () => Promise<DailyResult & { thread?: DailyReplyThread | null }>,
@@ -113,14 +134,7 @@ export function createDailyController(
       return false;
     }
     if (kind === 'write' && state.busy) return false;
-    if (
-      chatGpt(kind) &&
-      (state.generating !== null ||
-        state.translating !== null ||
-        state.composing ||
-        state.translatingReplies !== null)
-    )
-      return false;
+    if (chatGpt(kind) && chatting(state)) return false;
     const request = generation;
     const changesBefore = finishedChanges;
     if (kind === 'read') reading = true;
@@ -295,6 +309,20 @@ export function createDailyController(
       return saved;
     },
     translate,
+    /** Every item of an image form, or null when ChatGPT could not write them. */
+    async writeItems(personaId: string, kind: ImageFormKind): Promise<ImageItems | null> {
+      let items: ImageItems | undefined;
+      const written = await call(
+        'describe',
+        async () => {
+          const result = await api.writeImageItems({ personaId, kind });
+          items = result.items;
+          return result;
+        },
+        dailyItemsKey(personaId, kind),
+      );
+      return written ? (items ?? null) : null;
+    },
     deletePost(postId: string) {
       return call('write', () => api.deleteDailyPost({ postId }));
     },
@@ -377,6 +405,7 @@ export function useDaily(enabled: boolean) {
         deleteDailyAnswer: (input) => window.threadsMedia.deleteDailyAnswer(input),
         sendDailyAnswers: (input) => window.threadsMedia.sendDailyAnswers(input),
         cancelDailyAnswer: (input) => window.threadsMedia.cancelDailyAnswer(input),
+        writeImageItems: (input) => window.threadsMedia.writeImageItems(input),
       },
       { notify: (message, error) => notifyRef.current({ message, error }) },
     ),
@@ -401,20 +430,12 @@ export function useDaily(enabled: boolean) {
     translatingRepliesPostId: state.translatingReplies ?? state.view.translatingRepliesPostId,
     /** ChatGPT is writing something; one such call runs at a time and nothing is edited meanwhile. */
     writing:
-      state.generating !== null ||
-      state.translating !== null ||
-      state.composing ||
-      state.translatingReplies !== null ||
+      chatting(state) ||
       state.view.generatingPersonaId !== null ||
       state.view.translatingPostId !== null ||
       state.view.translatingRepliesPostId !== null,
     /** A call that must finish before an update restart. */
-    working:
-      state.busy ||
-      state.generating !== null ||
-      state.translating !== null ||
-      state.composing ||
-      state.translatingReplies !== null,
+    working: state.busy || chatting(state),
   };
 }
 

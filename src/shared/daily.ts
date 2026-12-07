@@ -62,6 +62,11 @@ export interface DailyPersona {
    * new PC starts in text. A file may hold a value a later version wrote: read it with `dailyMode`.
    */
   mode?: DailyMode;
+  /**
+   * `false` while the server does not hold the persona: its images cannot be made then
+   * (2026-12-07). The view leaves it out for every other persona.
+   */
+  synced?: boolean;
 }
 
 /** A persona's mode; anything but `image` is text. */

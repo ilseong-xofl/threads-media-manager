@@ -204,6 +204,146 @@ describe('service login boundary reused from local-video-manager', () => {
       expect(failure.message).not.toContain('private detail');
     }
   });
+  it('reaches saved people and places only on fixed paths, with ids this PC chose', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(account));
+    const client = new ServiceApiClient('https://admin.example.test', store('session'), fetcher);
+    const context = await client.getBusinessContext();
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const place = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const base = 'https://admin.example.test/api/v1';
+    for (const [args, method, path] of [
+      [['list'], 'GET', '/persona-images'],
+      [['uploads', id, { files: [] }], 'POST', `/personas/${id}/image-uploads`],
+      [['person', id, { description: '' }], 'PUT', `/personas/${id}/person`],
+      [['place', id, { name: '거실' }, place], 'PUT', `/personas/${id}/places/${place}`],
+      [['delete-place', id, undefined, place], 'DELETE', `/personas/${id}/places/${place}`],
+    ] as const) {
+      fetcher.mockResolvedValueOnce(
+        method === 'DELETE' ? new Response(null, { status: 204 }) : json({ saved: true }),
+      );
+      const call = client.personaImageRequest(context, ...(args as [(typeof args)[0]]));
+      await expect(call).resolves.toEqual(method === 'DELETE' ? {} : { saved: true });
+      const [url, init] = fetcher.mock.lastCall!;
+      expect([init?.method, String(url)]).toEqual([method, base + path]);
+      expect(init?.body).toBe(args[2] && JSON.stringify(args[2]));
+    }
+    const sent = fetcher.mock.calls.length;
+    for (const call of [
+      () => client.personaImageRequest(context, 'list', id),
+      () => client.personaImageRequest(context, 'person', '../accounts', {}),
+      () => client.personaImageRequest(context, 'person', id),
+      () => client.personaImageRequest(context, 'person', id, {}, place),
+      () => client.personaImageRequest(context, 'place', id, { name: '거실' }, '../person'),
+      () => client.personaImageRequest(context, 'delete-place', id, {}, place),
+    ])
+      await expect(call()).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(fetcher).toHaveBeenCalledTimes(sent);
+  });
+  describe('making an image', () => {
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const image = (body: BodyInit = jpeg) =>
+      new Response(body, { headers: { 'content-type': 'image/jpeg' } });
+    async function setup() {
+      const tokens = store('session');
+      const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(account));
+      const client = new ServiceApiClient('https://admin.example.test', tokens, fetcher);
+      const context = await client.getBusinessContext();
+      const stop = new AbortController();
+      const make = () => client.makeImage(context, 'images', id, { hide: 'none' }, stop.signal);
+      return { tokens, fetcher, client, context, stop, make };
+    }
+    /** Bytes that start and then stay away until the request is given up. */
+    const stalled = (signal: AbortSignal) =>
+      image(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(jpeg);
+            signal.addEventListener('abort', () => controller.error(new Error('aborted')));
+          },
+        }),
+      );
+
+    it('returns the bytes, and keeps them when the connection check failed meanwhile', async () => {
+      const { fetcher, client, context, make } = await setup();
+      fetcher.mockImplementationOnce(async () => {
+        fetcher.mockRejectedValueOnce(new Error('offline'));
+        expect((await client.getAuthState()).status).toBe('blocked');
+        return image();
+      });
+      await expect(make()).resolves.toEqual(Buffer.from(jpeg));
+      const [url, init] = fetcher.mock.calls[1];
+      expect([init?.method, String(url)]).toEqual([
+        'POST',
+        `https://admin.example.test/api/v1/personas/${id}/images`,
+      ]);
+      expect(() => client.assertBusinessContext(context)).toThrow();
+      await expect(make()).rejects.toMatchObject({ code: 'AUTH_CHANGED' });
+    });
+    it('tells a refusal, a limit and a server without images apart', async () => {
+      const { fetcher, make } = await setup();
+      for (const [status, code, expected, message] of [
+        [409, 'IMAGE_NOT_CONFIGURED', 'IMAGE_NOT_CONFIGURED', '설정이 없습니다'],
+        [422, 'IMAGE_REFUSED', 'IMAGE_REFUSED', '안전 기준'],
+        [429, 'IMAGE_LIMIT', 'IMAGE_LIMIT', '한도'],
+        [504, 'IMAGE_TIMEOUT', 'IMAGE_TIMEOUT', '너무 길어'],
+        [502, 'IMAGE_FAILED', 'IMAGE_FAILED', '만들지 못했습니다'],
+        [503, 'MIGRATION_REQUIRED', 'IMAGE_UNAVAILABLE', '서버 업데이트'],
+        [500, 'UNEXPECTED_ERROR', 'SERVICE_UNAVAILABLE', '연결할 수 없습니다'],
+        [403, 'FORBIDDEN', 'AUTH_REQUIRED', '로그인'],
+      ] as const) {
+        fetcher.mockResolvedValueOnce(json({ error: { code, message: 'private detail' } }, status));
+        const failure = (await make().catch((error: unknown) => error)) as Error;
+        expect(failure).toMatchObject({ code: expected });
+        expect(failure.message).toContain(message);
+      }
+      fetcher.mockResolvedValueOnce(new Response('<html>Not Found</html>', { status: 404 }));
+      await expect(make()).rejects.toMatchObject({ code: 'IMAGE_UNAVAILABLE' });
+      fetcher.mockResolvedValueOnce(new Response('<html>Gateway</html>', { status: 504 }));
+      await expect(make()).rejects.toMatchObject({ code: 'IMAGE_TIMEOUT' });
+      fetcher.mockResolvedValueOnce(image('<html>'));
+      await expect(make()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    });
+    it('gives up on bytes that stop coming, are cut off or are no longer wanted', async () => {
+      const { fetcher, stop, make } = await setup();
+      fetcher.mockResolvedValueOnce(
+        image(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(jpeg);
+              controller.error(new Error('connection reset'));
+            },
+          }),
+        ),
+      );
+      await expect(make()).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+      fetcher.mockImplementation(async (_url, init) => stalled(init!.signal!));
+      vi.useFakeTimers();
+      try {
+        const late = expect(make()).rejects.toMatchObject({ code: 'IMAGE_TIMEOUT' });
+        await vi.advanceTimersByTimeAsync(100_000);
+        await late;
+      } finally {
+        vi.useRealTimers();
+      }
+      const stopped = expect(make()).rejects.toMatchObject({ code: 'IMAGE_CANCELLED' });
+      setTimeout(() => stop.abort());
+      await stopped;
+    });
+    it('ends only the login it was sent with on a 401', async () => {
+      const { tokens, fetcher, make } = await setup();
+      fetcher.mockImplementationOnce(async () => {
+        await tokens.write('another employee');
+        return json({}, 401);
+      });
+      await expect(make()).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
+      expect(await tokens.read()).toBe('another employee');
+      await tokens.write('session');
+      fetcher.mockResolvedValueOnce(json({}, 401));
+      await expect(make()).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
+      expect(await tokens.read()).toBeNull();
+    });
+  });
   it('saves and cancels answers on fixed paths only, with the body only where one is sent', async () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(account));
     const client = new ServiceApiClient('https://admin.example.test', store('session'), fetcher);

@@ -1,0 +1,86 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ImageResult, ImageStudioView, PersonaImages } from '../shared/persona-images';
+import { emptyImageDraft, emptyImageStudio, type ImageDraft } from './persona-image-model';
+import { useToast } from './toast';
+
+/**
+ * The saved people and places (2026-12-07), read once `needed`, and the studios of the personas
+ * whose windows were opened. Work goes on in the main process when a window closes, so its
+ * failures are told from here.
+ */
+export function usePersonaImages(needed: boolean) {
+  const notify = useToast();
+  const [saved, setSaved] = useState<PersonaImages[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [studios, setStudios] = useState<Record<string, ImageStudioView>>({});
+  /** Images being made for the employee; the last studio that arrived knows best. */
+  const [running, setRunning] = useState(0);
+  const [drafts, setDrafts] = useState<Record<string, ImageDraft>>({});
+  const reads = useRef(0);
+  const refresh = useCallback(async () => {
+    const read = ++reads.current;
+    setProblem(null);
+    const result = await window.threadsMedia.getPersonaImages().catch(() => null);
+    if (read !== reads.current) return;
+    if (result?.personas) setSaved(result.personas);
+    else setProblem(result?.problem?.message ?? '인물·장소를 불러오지 못했습니다.');
+  }, []);
+  useEffect(() => {
+    if (needed) void refresh();
+  }, [needed, refresh]);
+  const show = useCallback((studio: ImageStudioView) => {
+    setStudios((now) => ({ ...now, [studio.personaId]: studio }));
+    setRunning(studio.running);
+  }, []);
+  useEffect(() => window.threadsMedia.onImageStudio(show), [show]);
+  /** Runs one action; its failure shows as a toast, and so does `done` when it worked. */
+  const run = useCallback(
+    async (action: Promise<ImageResult>, done?: string) => {
+      const result = await action.catch(() => null);
+      if (result?.status === 'cancelled') return false;
+      if (result?.status !== 'ok') {
+        notify({
+          error: true,
+          message:
+            result?.problem?.message ??
+            '이미지 작업 결과를 확인하지 못했습니다. 창을 닫고 열어 주세요.',
+        });
+        return false;
+      }
+      if (done) notify({ message: done });
+      return true;
+    },
+    [notify],
+  );
+  /** Reads a persona's studio as a window of it opens. */
+  const open = useCallback(
+    (personaId: string) =>
+      run(
+        window.threadsMedia.getImageStudio({ personaId }).then((result) => {
+          if (result.studio) show(result.studio);
+          return result;
+        }),
+      ),
+    [run, show],
+  );
+  return {
+    saved,
+    problem,
+    running,
+    refresh,
+    open,
+    run,
+    of: (personaId: string) => saved?.find((item) => item.personaId === personaId) ?? null,
+    studio: (personaId: string) => studios[personaId] ?? emptyImageStudio(personaId),
+    draft: (personaId: string) => drafts[personaId] ?? emptyImageDraft,
+    edit: useCallback(
+      (personaId: string, change: (draft: ImageDraft) => Partial<ImageDraft>) =>
+        setDrafts((now) => {
+          const draft = now[personaId] ?? emptyImageDraft;
+          return { ...now, [personaId]: { ...draft, ...change(draft) } };
+        }),
+      [],
+    ),
+  };
+}
+export type PersonaImagesState = ReturnType<typeof usePersonaImages>;

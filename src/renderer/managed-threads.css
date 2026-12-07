@@ -406,6 +406,20 @@
   font-size: 18px;
   letter-spacing: -0.4px;
 }
+.managed-threads-action-subtitle {
+  margin-left: auto;
+  color: #5b6575;
+  font-size: 13px;
+}
+.managed-threads-action-footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid #edf0f5;
+  background: #fafbfc;
+}
 .managed-threads-action-header .icon-button {
   width: 32px;
   min-height: 32px;

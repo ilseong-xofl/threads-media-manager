@@ -3,6 +3,7 @@ import type { ThreadsApiMethods } from './threads-api';
 import type { ManagedThreadsMethods } from './managed-threads';
 import type { DailyMethods } from './daily';
 import type { MentMethods } from './ments';
+import type { PersonaImageMethods } from './persona-images';
 import type { ReleaseNote } from './release-notes';
 import type {
   MobilePublicationMethods,
@@ -56,6 +57,22 @@ export const IPC = {
   pickDailyMedia: 'tmm:daily:media-pick',
   addDailyMedia: 'tmm:daily:media-add',
   discardDailyMedia: 'tmm:daily:media-discard',
+  // The people, places and images of personas (2026-12-07).
+  personaImages: 'tmm:image:list',
+  imageStudio: 'tmm:image:studio',
+  makePersonCandidate: 'tmm:image:person-make',
+  makePersonViews: 'tmm:image:person-views',
+  remakePersonView: 'tmm:image:person-view-remake',
+  savePerson: 'tmm:image:person-save',
+  makePlaceCandidate: 'tmm:image:place-make',
+  previewPlace: 'tmm:image:place-preview',
+  savePlace: 'tmm:image:place-save',
+  renamePlace: 'tmm:image:place-rename',
+  deletePlace: 'tmm:image:place-delete',
+  pickImagePhoto: 'tmm:image:photo-pick',
+  addImagePhoto: 'tmm:image:photo-add',
+  // ChatGPT writes one thing at a time, so its part of them goes the daily way.
+  writeImageItems: 'tmm:daily:image-items',
   ments: 'tmm:ments:list',
   saveMent: 'tmm:ments:save',
   deleteMent: 'tmm:ments:delete',
@@ -328,7 +345,8 @@ export interface ThreadsMediaApi
     ManagedThreadsMethods,
     MobilePublicationMethods,
     DailyMethods,
-    MentMethods {
+    MentMethods,
+    PersonaImageMethods {
   getMobilePublicationStatuses(): Promise<MobilePublicationStatusesResult>;
   getAuthState(): Promise<AppAuthState>;
   signIn(accountId: string, password: string): Promise<AppAuthState>;

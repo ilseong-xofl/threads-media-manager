@@ -64,6 +64,34 @@ function accessState(value: unknown): AppAuthState {
   };
 }
 
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+/** Google 75s < proxy 90s < this, which also covers the image's bytes. */
+const IMAGE_TIMEOUT = 100_000;
+/** Why a persona's image, person or place could not be made or saved (2026-12-07). */
+const imageMessages: Record<string, string> = {
+  IMAGE_NOT_CONFIGURED: '서버에 이미지 생성 설정이 없습니다. 관리자에게 확인해 주세요.',
+  IMAGE_REFUSED:
+    'AI의 안전 기준 때문에 이미지를 만들지 못했습니다. 적은 내용이나 사진을 바꿔 주세요.',
+  IMAGE_LIMIT:
+    '이미지 생성 한도에 걸렸습니다. 잠시 후 시도하고, 계속되면 관리자에게 확인해 주세요.',
+  IMAGE_TIMEOUT: '이미지를 만드는 시간이 너무 길어 멈췄습니다. 잠시 후 시도해 주세요.',
+  IMAGE_FAILED: '이미지를 만들지 못했습니다. 잠시 후 시도해 주세요.',
+  IMAGE_UNAVAILABLE: '이미지 생성을 쓰려면 서버 업데이트가 필요합니다. 관리자에게 확인해 주세요.',
+  STORAGE_NOT_CONFIGURED: '서버의 파일 업로드 설정이 꺼져 있습니다. 관리자에게 확인해 주세요.',
+  S3_NOT_CONFIGURED: '서버의 파일 업로드 설정이 꺼져 있습니다. 관리자에게 확인해 주세요.',
+  PERSONA_NOT_FOUND: '서버에서 페르소나를 찾지 못했습니다. 일상 화면을 확인해 주세요.',
+};
+export type PersonaImageOperation = 'list' | 'uploads' | 'person' | 'place' | 'delete-place';
+export type ImageOperation =
+  'person-candidates' | 'person-views' | 'place-candidates' | 'place-previews' | 'images';
+const IMAGE_OPERATIONS: ImageOperation[] = [
+  'person-candidates',
+  'person-views',
+  'place-candidates',
+  'place-previews',
+  'images',
+];
+
 export interface ServiceBusinessContext {
   readonly ownerId: string;
 }
@@ -94,6 +122,7 @@ export class ServiceApiClient {
     token?: string | null,
     body?: unknown,
     timeoutMs = 15_000,
+    signal?: AbortSignal,
   ): Promise<Response> {
     if (!this.baseUrl)
       throw new ServiceApiError(
@@ -108,7 +137,7 @@ export class ServiceApiClient {
         method,
         cache: 'no-store',
         redirect: 'error',
-        signal: controller.signal,
+        signal: signal ?? controller.signal,
         headers: {
           Accept: 'application/json',
           Origin: this.baseUrl,
@@ -737,6 +766,146 @@ export class ServiceApiClient {
     const result = await this.read(response);
     this.assertBusinessContext(context);
     return result;
+  }
+  /** What a failed persona image call means; `fallback` words one without a reason of its own. */
+  private async imageFailure(response: Response, fallback: string): Promise<ServiceApiError> {
+    const failure: unknown = await response.json().catch(() => null);
+    const given =
+      object(failure) &&
+      object(failure.error) &&
+      typeof failure.error.code === 'string' &&
+      /^[A-Z0-9_]{1,80}$/.test(failure.error.code)
+        ? failure.error.code
+        : null;
+    const { status } = response;
+    if (status === 401 || status === 403)
+      return new ServiceApiError('서비스에 다시 로그인해 주세요.', 'AUTH_REQUIRED', status);
+    // A server without these routes answers its own 404 page, and a proxy that waited too long
+    // its own 504 page; neither carries a code of ours.
+    const code =
+      given === 'MIGRATION_REQUIRED' || (status === 404 && !given)
+        ? 'IMAGE_UNAVAILABLE'
+        : status === 504 && !given
+          ? 'IMAGE_TIMEOUT'
+          : (given ?? 'IMAGE_REQUEST_FAILED');
+    if (status >= 500 && !Object.hasOwn(imageMessages, code))
+      return new ServiceApiError('서비스에 연결할 수 없습니다.', 'SERVICE_UNAVAILABLE', status);
+    return new ServiceApiError(imageMessages[code] ?? fallback, code, status);
+  }
+  /**
+   * The people and places the server keeps for the signed-in user's personas, on fixed paths
+   * (2026-12-07). `placeId` names a place and is chosen by this PC, so a repeated save is the same.
+   */
+  async personaImageRequest(
+    context: ServiceBusinessContext,
+    operation: PersonaImageOperation,
+    personaId?: string,
+    body?: unknown,
+    placeId?: string,
+  ): Promise<unknown> {
+    this.assertBusinessContext(context);
+    const saved = this.businessContexts.get(context)!;
+    if ((await this.tokenStore.read()) !== saved.token)
+      throw new ServiceApiError('로그인이 변경되었습니다.', 'AUTH_CHANGED', 401);
+    this.assertBusinessContext(context);
+    const routes = {
+      list: ['GET', '/api/v1/persona-images'],
+      uploads: ['POST', `/api/v1/personas/${personaId}/image-uploads`],
+      person: ['PUT', `/api/v1/personas/${personaId}/person`],
+      place: ['PUT', `/api/v1/personas/${personaId}/places/${placeId}`],
+      'delete-place': ['DELETE', `/api/v1/personas/${personaId}/places/${placeId}`],
+    } as const;
+    const named = operation === 'place' || operation === 'delete-place';
+    if (
+      !Object.hasOwn(routes, operation) ||
+      (operation === 'list' ? personaId !== undefined : !UUID.test(personaId ?? '')) ||
+      (named ? !UUID.test(placeId ?? '') : placeId !== undefined) ||
+      (operation === 'list' || operation === 'delete-place' ? body !== undefined : !object(body))
+    )
+      throw new ServiceApiError('인물·장소 정보를 확인하세요.', 'VALIDATION_FAILED', 400);
+    const [method, path] = routes[operation];
+    // The server copies and checks the uploaded photos while a person or a place is saved.
+    const response = await this.request(path, method, saved.token, body, body ? 60_000 : undefined);
+    this.assertBusinessContext(context);
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.advanceEpoch();
+        this.pending = undefined;
+        await this.tokenStore.clear();
+      }
+      throw await this.imageFailure(
+        response,
+        operation === 'list'
+          ? '인물·장소를 불러오지 못했습니다.'
+          : operation === 'delete-place'
+            ? '장소를 삭제하지 못했습니다.'
+            : '저장하지 못했습니다. 잠시 후 시도해 주세요.',
+      );
+    }
+    const result = response.status === 204 ? {} : await this.read(response);
+    this.assertBusinessContext(context);
+    return result;
+  }
+  /**
+   * Makes one image on the server and returns its JPEG bytes (2026-12-07). A login that only has to
+   * be checked again meanwhile does not drop the image: the caller keeps it for `context.ownerId`.
+   * The time limit covers the bytes too, unlike `request`.
+   */
+  async makeImage(
+    context: ServiceBusinessContext,
+    operation: ImageOperation,
+    personaId: string,
+    body: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Buffer> {
+    this.assertBusinessContext(context);
+    const saved = this.businessContexts.get(context)!;
+    if ((await this.tokenStore.read()) !== saved.token)
+      throw new ServiceApiError('로그인이 변경되었습니다.', 'AUTH_CHANGED', 401);
+    this.assertBusinessContext(context);
+    if (!IMAGE_OPERATIONS.includes(operation) || !UUID.test(personaId))
+      throw new ServiceApiError('이미지 정보를 확인하세요.', 'VALIDATION_FAILED', 400);
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), IMAGE_TIMEOUT);
+    try {
+      const response = await this.request(
+        `/api/v1/personas/${personaId}/${operation}`,
+        'POST',
+        saved.token,
+        body,
+        IMAGE_TIMEOUT,
+        AbortSignal.any([timeout.signal, signal]),
+      );
+      if (!response.ok) {
+        // Only the login this request was sent with may be ended by its answer.
+        if (response.status === 401 && (await this.tokenStore.read()) === saved.token) {
+          this.advanceEpoch();
+          this.pending = undefined;
+          await this.tokenStore.clear();
+        }
+        throw await this.imageFailure(response, imageMessages.IMAGE_FAILED);
+      }
+      const image = Buffer.from(await response.arrayBuffer());
+      if (
+        !response.headers.get('content-type')?.startsWith('image/jpeg') ||
+        image.subarray(0, 3).toString('hex') !== 'ffd8ff'
+      )
+        throw new ServiceApiError('서버가 보낸 이미지를 열 수 없습니다.', 'INVALID_RESPONSE', 502);
+      return image;
+    } catch (error) {
+      if (signal.aborted)
+        throw new ServiceApiError('이미지 만들기를 멈췄습니다.', 'IMAGE_CANCELLED', 499);
+      if (timeout.signal.aborted)
+        throw new ServiceApiError(imageMessages.IMAGE_TIMEOUT, 'IMAGE_TIMEOUT', 504);
+      if (error instanceof ServiceApiError) throw error;
+      throw new ServiceApiError(
+        '연결이 끊겨 이미지를 받지 못했습니다. 인터넷 연결을 확인하고 시도해 주세요.',
+        'SERVICE_UNAVAILABLE',
+        503,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async signIn(accountId: string, password: string): Promise<AppAuthState> {
     const email = serviceEmailFromId(accountId);

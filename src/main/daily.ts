@@ -30,6 +30,12 @@ import {
   dailyTopicValue,
 } from '../shared/daily';
 import type { MobilePublication } from '../shared/mobile-publications';
+import {
+  IMAGE_FIELDS,
+  type ImageFormKind,
+  type ImageItems,
+  type ImageItemsResult,
+} from '../shared/persona-images';
 import { ViewError } from './collection';
 import type { DailyMediaLibrary, StoredDailyMedia } from './daily-media';
 import {
@@ -43,6 +49,7 @@ import {
   type StoredDailyAnswer,
   type StoredDailyPost,
 } from './daily-store';
+import type { ImageStudio } from './image-studio';
 import { exactKeys, isObject, parseManagedAccount, validId } from './managed-threads-store';
 import type { MediaRegistry } from './media';
 import {
@@ -114,6 +121,10 @@ interface Options {
     post: string,
     replies: { id: string; text: string }[],
   ): Promise<{ id: string; korean: string }[]>;
+  /** Writes every item of an image form for the persona. Throws a readable ViewError. */
+  writeItems?(persona: DailyPersona, kind: ImageFormKind, today: string): Promise<ImageItems>;
+  /** The images of personas not saved yet (2026-12-07); left out where none are made. */
+  images?: Pick<ImageStudio, 'busy' | 'remove'>;
   /** Opens an https address in the user's browser. */
   openExternal(url: string): Promise<void>;
   now?: () => Date;
@@ -515,6 +526,8 @@ export class DailyController {
   private translatingPostId: string | null = null;
   private translatingRepliesPostId: string | null = null;
   private composing = false;
+  /** The items of an image form are being written (2026-12-07). */
+  private describing = false;
   private readonly remote = new Map<string, Remote>();
   /** By post id; empty while the server cannot show replies. */
   private replySummary = new Map<string, ReplySummary>();
@@ -551,7 +564,8 @@ export class DailyController {
       this.generatingPersonaId !== null ||
       this.translatingPostId !== null ||
       this.translatingRepliesPostId !== null ||
-      this.composing
+      this.composing ||
+      this.describing
     );
   }
   get active(): boolean {
@@ -728,6 +742,7 @@ export class DailyController {
         createdAt: persona.createdAt,
         // Text is the mode without the field, as in the file (2026-11-27).
         ...(dailyMode(persona) === 'image' ? { mode: 'image' as const } : {}),
+        ...(persona.synced === true ? {} : { synced: false }),
       })),
       posts: partition.posts.map((post): DailyPost => {
         const base = {
@@ -1531,6 +1546,8 @@ export class DailyController {
       const personaId = input.personaId;
       if (this.generatingPersonaId === personaId)
         fail('daily_busy', '글 생성이 끝난 뒤 삭제하세요.');
+      if (this.options.images?.busy(personaId))
+        fail('daily_busy', '이 페르소나의 이미지 만들기가 끝난 뒤 삭제하세요.');
       const scope = this.scope(context);
       const allowed = (partition: DailyPartition) => {
         const persona = partition.personas.find((p) => p.id === personaId);
@@ -1569,6 +1586,7 @@ export class DailyController {
       });
       // The attachments of its posts go once the file no longer has them (2026-11-24).
       await this.removeMedia(scope, removed);
+      await this.options.images?.remove(scope, personaId).catch(() => {});
       return after;
     });
   }
@@ -1673,6 +1691,40 @@ export class DailyController {
       });
     } finally {
       this.generatingPersonaId = null;
+    }
+  }
+
+  /** Writes every item of one of the persona's image forms. Long-running like `generate`. */
+  async writeImageItems(input: unknown): Promise<ImageItemsResult> {
+    if (
+      !isObject(input) ||
+      !exactKeys(input, ['personaId', 'kind']) ||
+      !uuid(input.personaId) ||
+      typeof input.kind !== 'string' ||
+      !Object.hasOwn(IMAGE_FIELDS, input.kind) ||
+      !this.options.writeItems
+    )
+      return this.respond(invalid);
+    if (this.generating)
+      return this.respond(() => fail('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
+    const { personaId } = input;
+    const kind = input.kind as ImageFormKind;
+    const write = this.options.writeItems;
+    let items: ImageItems | undefined;
+    this.describing = true;
+    try {
+      const result = await this.respond(async (context) => {
+        const scope = this.scope(context);
+        const before = await this.options.store.read(scope);
+        const persona = before.personas.find((p) => p.id === personaId);
+        if (!persona) return fail('daily_persona', '페르소나를 찾을 수 없습니다.');
+        items = await write(persona, kind, localDate(new Date(this.now())));
+        this.assert(context);
+        return this.options.store.read(scope);
+      });
+      return result.status === 'ok' ? { ...result, items } : result;
+    } finally {
+      this.describing = false;
     }
   }
 

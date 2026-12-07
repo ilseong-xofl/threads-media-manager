@@ -22,6 +22,8 @@ export function ManagedThreadsActionDialog({
   returnFocusTo,
   focusInput = true,
   className,
+  subtitle,
+  footer,
 }: {
   title: string;
   busy: boolean;
@@ -33,6 +35,10 @@ export function ManagedThreadsActionDialog({
   focusInput?: boolean;
   /** Added to the dialog's classes, e.g. for a wider dialog. */
   className?: string;
+  /** A short line across from the title. */
+  subtitle?: string;
+  /** Stays below the content while the content scrolls. */
+  footer?: ReactNode;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -94,6 +100,7 @@ export function ManagedThreadsActionDialog({
     >
       <div className="managed-threads-action-header">
         <h3 id={`${id}-title`}>{title}</h3>
+        {subtitle && <span className="managed-threads-action-subtitle">{subtitle}</span>}
         <button
           ref={close}
           type="button"
@@ -106,6 +113,7 @@ export function ManagedThreadsActionDialog({
         </button>
       </div>
       <div className="managed-threads-action-content">{children}</div>
+      {footer && <div className="managed-threads-action-footer">{footer}</div>}
     </dialog>
   );
 }

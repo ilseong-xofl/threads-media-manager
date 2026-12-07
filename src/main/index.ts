@@ -29,6 +29,10 @@ import { DailyMediaLibrary } from './daily-media';
 import { MentController } from './ments';
 import { handleMentRequest } from './ments-ipc';
 import { DailyStore } from './daily-store';
+import { handleImageRequest } from './image-ipc';
+import { ImageStudio } from './image-studio';
+import { launchPhotoToJpeg } from './photo-jpeg';
+import { IMAGE_STUDIO_CHANGED } from '../shared/persona-images';
 import { DraftNoteStore } from './draft-note-store';
 import { DraftNotes } from './draft-notes';
 import { createMetaTokenClient } from './meta-token-client';
@@ -509,6 +513,9 @@ function broadcastAuthState(state: AppAuthState): AppAuthState {
     authState = state;
     // Another user, or none: what the last one opened is not served any more.
     dailyMedia.reset();
+    // A failed connection check is not a sign-out: the images being made go on (2026-12-07).
+    if (state.status !== 'blocked')
+      imageStudio.owner(state.status === 'authenticated' ? state.user.id : null);
     if (state.status !== 'authenticated' || state.mustChangePassword) rendererUpdateBlocked = true;
     if (window && !window.webContents.isDestroyed())
       window.webContents.send(AUTH_STATE_CHANGED, state);
@@ -635,6 +642,27 @@ const mobilePublications: MobilePublicationsController = new MobilePublicationsC
   prepareMedia: (root, ids, directory) =>
     prepareThreadsMedia(registry, root, ids, directory, webpToPng),
 });
+/** The people, places and images of personas (2026-12-07). */
+const imageStudio = new ImageStudio({
+  client: serviceClient,
+  userData: app.getPath('userData'),
+  service: serviceOrigin ?? 'unconfigured',
+  toJpeg: launchPhotoToJpeg(runtimeRoot),
+  pickPhoto: async () => {
+    if (!window || !(await serviceAccess.allowed())) return null;
+    const choice = await dialog.showOpenDialog(window, {
+      title: '사진 선택',
+      buttonLabel: '사진 선택',
+      filters: [{ name: '사진', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+      properties: ['openFile', 'dontAddToRecent'],
+    });
+    return choice.canceled || !(await serviceAccess.allowed()) ? null : choice.filePaths[0];
+  },
+  onChange: (studio) => {
+    if (window && !window.webContents.isDestroyed())
+      window.webContents.send(IMAGE_STUDIO_CHANGED, studio);
+  },
+});
 const daily: DailyController = new DailyController({
   client: serviceClient,
   store: new DailyStore(app.getPath('userData')),
@@ -645,6 +673,12 @@ const daily: DailyController = new DailyController({
   composeAnswer: (persona, korean) => dailyGenerator.composeAnswer(persona, korean),
   translateReplies: (persona, post, replies) =>
     dailyGenerator.translateReplies(persona, post, replies),
+  writeItems: (persona, kind, today) =>
+    dailyGenerator.writeItems(persona, kind, {
+      today,
+      avoid: kind === 'place' ? imageStudio.places(persona.id) : [],
+    }),
+  images: imageStudio,
   openExternal: (url) => shell.openExternal(url, { activate: true }),
   media: dailyMedia,
   prepareUpload: (source, ids, directory) =>
@@ -742,6 +776,7 @@ function updateBusy(): boolean {
     maintenance.active ||
     threads.active ||
     daily.active ||
+    imageStudio.active ||
     mobilePublications?.active
   );
 }
@@ -824,6 +859,7 @@ function createWindow(): void {
           captions.active ||
           content.active ||
           dailyGenerator.active ||
+          imageStudio.active ||
           chatGpt.active
         )) ||
       closing
@@ -842,6 +878,7 @@ function createWindow(): void {
       captions.cancelAndWait(),
       content.cancelAndWait(),
       dailyGenerator.cancelAndWait(),
+      imageStudio.cancelAndWait(),
       chatGpt.cancelAndWait(),
     ]).finally(() => {
       closing = true;
@@ -903,7 +940,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
       protocol.handle(DAILY_MEDIA_SCHEME, async (request) => {
         if (authMutation || !(await serviceAccess.allowed()))
           return new Response(null, { status: 403 });
-        return dailyMedia.respond(request);
+        return (await imageStudio.respond(request)) ?? dailyMedia.respond(request);
       });
       const userData = app.getPath('userData');
       await cleanupPublicationOutbox(userData).catch(() => {});
@@ -972,6 +1009,11 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
             [IPC.signIn, IPC.signOut, IPC.changePassword].some((c) => c === channel)
           )
             throw new Error('일상 글 작업이 끝난 뒤 계정 작업을 진행하세요.');
+          if (
+            imageStudio.active &&
+            [IPC.signIn, IPC.signOut, IPC.changePassword].some((c) => c === channel)
+          )
+            throw new Error('이미지 만들기가 끝난 뒤 계정 작업을 진행하세요.');
           if (channel === IPC.signIn || channel === IPC.changePassword) {
             if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'string')
               throw new Error('Invalid auth input');
@@ -1047,8 +1089,10 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
               throw new Error('로그인이 변경되었습니다. 다시 시도해 주세요.');
             return result;
           }
-          if (channel.startsWith('tmm:ments:')) {
-            const result = await handleMentRequest(channel, args, ments);
+          if (channel.startsWith('tmm:ments:') || channel.startsWith('tmm:image:')) {
+            const result = channel.startsWith('tmm:ments:')
+              ? await handleMentRequest(channel, args, ments)
+              : await handleImageRequest(channel, args, imageStudio);
             if (authMutation || requestAuthGeneration !== authGeneration)
               throw new Error('로그인이 변경되었습니다. 다시 시도해 주세요.');
             if (
@@ -1593,6 +1637,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
           captions.active ||
           content.active ||
           dailyGenerator.active ||
+          imageStudio.active ||
           chatGpt.active
         )) ||
       closing
@@ -1611,6 +1656,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
       captions.shutdown(),
       content.shutdown(),
       dailyGenerator.shutdown(),
+      imageStudio.cancelAndWait(),
       chatGpt.shutdown(),
     ]).finally(() => {
       closing = true;

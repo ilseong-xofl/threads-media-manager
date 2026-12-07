@@ -341,6 +341,9 @@ async function setup() {
     async (_persona, korean) => `EN reply: ${korean}`,
   );
   const openExternal = vi.fn<(url: string) => Promise<void>>(async () => {});
+  const writeItems = vi.fn(async () => ({ outfit: '흰 셔츠' }));
+  /** The studio of images being chosen (2026-12-07). */
+  const images = { busy: vi.fn(() => false), remove: vi.fn(async () => {}) };
   /**
    * The attachment library of this PC (2026-11-24), kept in memory: what dialogs staged, what
    * saves kept and removed, and the bytes the upload preparation would copy now.
@@ -434,6 +437,8 @@ async function setup() {
     compose,
     translateReplies,
     composeAnswer,
+    writeItems,
+    images,
     openExternal,
     now: () => new Date(Date.UTC(2026, 10, 17, 0, 0, tick++)),
     media,
@@ -474,6 +479,8 @@ async function setup() {
     threads,
     replyRequest,
     translateReplies,
+    writeItems,
+    images,
     openExternal,
     client,
     answers,
@@ -687,7 +694,9 @@ describe('personas kept on the server', () => {
     expect(remote).toEqual([]);
     server.personas = 'up';
     expect(ok(await daily.state()).unsyncedPersonas).toBe(0);
-    expect(remote).toEqual([{ ...mom, name: '서버 없이 고친 이름', description: '30세' }]);
+    const { synced, ...uploaded } = mom;
+    expect(synced).toBe(false);
+    expect(remote).toEqual([{ ...uploaded, name: '서버 없이 고친 이름', description: '30세' }]);
   });
 
   it('shows a persona the server saved although its answer was lost', async () => {
@@ -727,7 +736,7 @@ describe('personas kept on the server', () => {
     // Another PC bound the same account to a different persona and this one was removed there.
     remote.splice(0, 1, { ...mine, id: randomUUID(), name: '다른 PC의 페르소나' });
     const view = ok(await daily.state());
-    expect(view.personas).toEqual([mine]);
+    expect(view.personas).toEqual([{ ...mine, synced: false }]);
     expect(view.unsyncedPersonas).toBe(2);
     expect(remote).toHaveLength(1);
   });
@@ -2837,5 +2846,52 @@ describe('attachments of daily posts (2026-11-24)', () => {
     expect(translate).not.toHaveBeenCalled();
     ok(await daily.generate({ personaId: english.id }));
     expect(generate.mock.calls[0][1]).toEqual([]);
+  });
+});
+
+describe('images of personas (2026-12-07)', () => {
+  it('writes the items of a form, one ChatGPT job at a time', async () => {
+    const { daily, persona, writeItems } = await setup();
+    const mom = await persona();
+    let release = () => {};
+    writeItems.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { outfit: '검은 코트' };
+    });
+    const writing = daily.writeImageItems({ personaId: mom.id, kind: 'image' });
+    await vi.waitFor(() => expect(writeItems).toHaveBeenCalled());
+    expect(daily.active).toBe(true);
+    expect((await daily.generate({ personaId: mom.id })).problem?.code).toBe('daily_busy');
+    expect((await daily.writeImageItems({ personaId: mom.id, kind: 'place' })).problem?.code).toBe(
+      'daily_busy',
+    );
+    release();
+    expect(await writing).toMatchObject({ status: 'ok', items: { outfit: '검은 코트' } });
+    expect(writeItems).toHaveBeenCalledWith(
+      expect.objectContaining({ id: mom.id }),
+      'image',
+      '2026-11-17',
+    );
+    for (const input of [{ personaId: mom.id }, { personaId: mom.id, kind: 'toString' }])
+      expect((await daily.writeImageItems(input)).status).toBe('error');
+    writeItems.mockRejectedValueOnce(new ViewError('daily_generation', '쓰지 못했습니다.'));
+    const failed = await daily.writeImageItems({ personaId: mom.id, kind: 'image' });
+    expect([failed.problem?.code, failed.items]).toEqual(['daily_generation', undefined]);
+    expect(daily.active).toBe(false);
+  });
+
+  it('keeps a persona while its images are made, and removes its images with it', async () => {
+    const { daily, ok, persona, images } = await setup();
+    const mom = await persona();
+    images.busy.mockReturnValueOnce(true);
+    expect((await daily.deletePersona({ personaId: mom.id })).problem?.code).toBe('daily_busy');
+    expect(images.remove).not.toHaveBeenCalled();
+    ok(await daily.deletePersona({ personaId: mom.id }));
+    expect(images.remove).toHaveBeenCalledWith(
+      expect.objectContaining({ service: 'https://service.test' }),
+      mom.id,
+    );
   });
 });

@@ -1,0 +1,161 @@
+import type { DailyPersona } from '../shared/daily';
+import type {
+  ImageFormKind,
+  ImageItems,
+  ImageStudioView,
+  PersonaImages,
+  PhotoCrop,
+} from '../shared/persona-images';
+import { fitCrop, integerCrop, type Size } from './crop-model';
+
+/** The examples the empty items show, in the order of `IMAGE_FIELDS`. */
+export const IMAGE_EXAMPLES: Record<ImageFormKind, string[][]> = {
+  person: [
+    [
+      '여성',
+      '34세',
+      '일본인',
+      '158cm',
+      '마른 체형',
+      '갸름한 얼굴, 긴 속눈썹',
+      '밝은 톤',
+      '허리까지',
+      '생머리, 일자 앞머리',
+      '검은색',
+    ],
+    [
+      '남성',
+      '29세',
+      '한국인',
+      '177cm',
+      '마른 근육형, 넓은 어깨',
+      '각진 턱, 짙은 눈썹',
+      '중간 톤',
+      '귀를 덮지 않음',
+      '가르마 없는 짧은 머리',
+      '검은색',
+    ],
+    [
+      '여성',
+      '41세',
+      '미국인',
+      '170cm',
+      '건강한 체형',
+      '주근깨, 웃을 때 눈주름',
+      '햇볕에 그을린 톤',
+      '어깨까지',
+      '자연스러운 곱슬',
+      '금발',
+    ],
+  ],
+  place: [
+    [
+      '현관문 앞',
+      '작은 원룸',
+      '닫힌 회색 현관문, 검은 손잡이',
+      '없음',
+      '흰 벽지',
+      '회색 타일',
+      '우산 1개',
+      '현관 천장 조명',
+    ],
+    [
+      '드레스룸 문 앞',
+      '새로 지은 아파트',
+      '반쯤 열린 흰 문',
+      '안쪽에 걸린 옷이 조금 보임',
+      '크림색 벽지',
+      '밝은 나무 바닥',
+      '없음',
+      '부드러운 실내 조명',
+    ],
+    [
+      '복도 끝 벽 앞',
+      '조용한 호텔',
+      '나무 벽, 벽 조명',
+      '없음',
+      '베이지 벽',
+      '무늬 카펫',
+      '없음',
+      '노란 벽 조명',
+    ],
+  ],
+  image: [
+    [
+      '회색 후드티, 검은 조거 바지',
+      '흰 운동화',
+      '검은 손목시계',
+      '없음',
+      '한 손을 주머니에 넣음',
+      '장바구니를 들고 있음',
+    ],
+    [
+      '빨간 니트, 검은 치마',
+      '검은 부츠',
+      '작은 금 귀걸이',
+      '짙은 빨강',
+      '몸을 살짝 옆으로 돌림',
+      '크리스마스 분위기',
+    ],
+    [
+      '흰 셔츠, 검은 슬랙스',
+      '검은 구두',
+      '갈색 가죽 가방',
+      '연한 베이지',
+      '가방을 어깨에 멤',
+      '출근 전 느낌',
+    ],
+  ],
+};
+
+/** What staff typed and chose for a persona's images, kept while the board is open. */
+export interface ImageDraft {
+  items: Record<ImageFormKind, ImageItems>;
+  /** The candidates pressed last. */
+  personId: string | null;
+  placeId: string | null;
+  /** The name of the place to save: of a candidate, and of the uploaded photo. */
+  placeName: string;
+  photoName: string;
+}
+export const emptyImageDraft: ImageDraft = {
+  items: { person: {}, place: {}, image: {} },
+  personId: null,
+  placeId: null,
+  placeName: '',
+  photoName: '',
+};
+export const emptyImageStudio = (personaId: string): ImageStudioView => ({
+  personaId,
+  people: [],
+  personPhoto: null,
+  places: [],
+  placePhoto: null,
+  jobs: [],
+  running: 0,
+});
+
+export type PersonaImageState =
+  | { kind: 'unsynced' | 'loading' | 'none' }
+  | { kind: 'failed'; message: string }
+  | { kind: 'ready'; face: string; places: number };
+
+/** What the head of a column in image mode shows: no person yet is not the same as not knowing. */
+export function personaImageState(
+  persona: DailyPersona,
+  saved: PersonaImages[] | null,
+  problem: string | null,
+): PersonaImageState {
+  if (persona.synced === false) return { kind: 'unsynced' };
+  if (problem) return { kind: 'failed', message: problem };
+  if (!saved) return { kind: 'loading' };
+  const images = saved.find((item) => item.personaId === persona.id);
+  return images?.person
+    ? { kind: 'ready', face: images.person.face, places: images.places.length }
+    : { kind: 'none' };
+}
+
+/** The part of an uploaded photo a place starts from: 9:16, in the middle. */
+export const placeCrop = (photo: Size): PhotoCrop => integerCrop(fitCrop(photo, 9 / 16), photo);
+export const sameCrop = (a: PhotoCrop, b: PhotoCrop) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
