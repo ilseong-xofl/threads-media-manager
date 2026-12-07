@@ -476,19 +476,29 @@ button.persona-image-arrow {
   gap: 8px;
 }
 .persona-image-place strong {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The name's line; its buttons keep their click area without making it taller. */
 .persona-image-place > div:last-child {
   display: flex;
-  gap: 6px;
+  align-items: center;
 }
-.persona-image-place button {
-  min-height: 32px;
-  padding: 4px 10px;
-  font-size: 12px;
+.persona-image-place button.daily-icon-button {
+  width: 30px;
+  height: 30px;
+  margin-block: -6px;
+}
+.persona-image-place button:last-child {
+  margin-right: -6px;
+}
+.persona-image-place .icon {
+  width: 16px;
+  height: 16px;
 }
 
 .persona-image-crop {

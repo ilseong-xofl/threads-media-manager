@@ -6,6 +6,7 @@ import {
   PLACE_NAME_LIMIT,
   type PersonaPlace,
 } from '../shared/persona-images';
+import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { ImageTextDialog, StudioPhoto } from './persona-image-parts';
 import type { PersonaImagesState } from './use-persona-images';
@@ -95,21 +96,25 @@ export function PersonaPlacesDialog({
                   <div className="persona-image-shot is-tall">
                     <StudioPhoto url={place.url} />
                   </div>
-                  <strong title={place.name}>{place.name}</strong>
                   <div>
+                    <strong title={place.name}>{place.name}</strong>
                     <button
                       type="button"
+                      className="daily-icon-button"
                       aria-label={`${place.name} 이름 바꾸기`}
+                      title="이름 바꾸기"
                       onClick={() => setAsking({ about: 'rename', place })}
                     >
-                      이름 바꾸기
+                      <Icon name="edit" />
                     </button>
                     <button
                       type="button"
+                      className="daily-icon-button"
                       aria-label={`${place.name} 삭제`}
+                      title="삭제"
                       onClick={() => setAsking({ about: 'delete', place })}
                     >
-                      삭제
+                      <Icon name="trash" />
                     </button>
                   </div>
                 </div>
