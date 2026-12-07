@@ -471,6 +471,7 @@ button.persona-image-arrow {
 }
 .persona-image-place {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   align-content: start;
   gap: 8px;
