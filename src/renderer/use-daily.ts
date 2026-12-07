@@ -10,7 +10,7 @@ import type {
   DailyView,
   SaveDailyPersonaInput,
 } from '../shared/daily';
-import type { ImageItems, ImageShot, PersonaImageMethods } from '../shared/persona-images';
+import type { PersonaImageMethods } from '../shared/persona-images';
 import { dailyNeedsTranslation } from './daily-model';
 import { useToast } from './toast';
 
@@ -25,8 +25,8 @@ export interface DailyViewState {
   translating: string | null;
   /** A Korean draft is being written in a persona's language. */
   composing: boolean;
-  /** The image whose items ChatGPT is writing (`dailyItemsKey`), until the call returns. */
-  describing: string | null;
+  /** ChatGPT is writing a caption for a draft's images. */
+  describing: boolean;
   /** The replies of the open replies window, once read. */
   replies: DailyReplyThread | null;
   /** The post whose replies this window is writing in Korean, until the call returns. */
@@ -58,9 +58,8 @@ const chatting = (state: DailyViewState) =>
   state.generating !== null ||
   state.translating !== null ||
   state.composing ||
-  state.describing !== null ||
+  state.describing ||
   state.translatingReplies !== null;
-export const dailyItemsKey = (personaId: string) => `${personaId}:image`;
 
 /**
  * Applies every mutation result's view and ignores late answers: results from before a
@@ -71,7 +70,7 @@ export function createDailyController(
     DailyMethods,
     'pickDailyMedia' | 'addDailyMedia' | 'discardDailyMedia' | 'onDailyUpload'
   > &
-    Pick<PersonaImageMethods, 'writeImageItems' | 'createImageDraft'>,
+    Pick<PersonaImageMethods, 'createImageDraft'>,
   effects: { notify(message: string, error?: boolean): void },
 ) {
   let state: DailyViewState = {
@@ -89,7 +88,7 @@ export function createDailyController(
     generating: null,
     translating: null,
     composing: false,
-    describing: null,
+    describing: false,
     replies: null,
     translatingReplies: null,
     modes: {},
@@ -121,7 +120,7 @@ export function createDailyController(
             : kind === 'compose'
               ? { composing: id !== null }
               : kind === 'describe'
-                ? { describing: id }
+                ? { describing: id !== null }
                 : {};
   async function call(
     kind: CallKind,
@@ -320,34 +319,16 @@ export function createDailyController(
       selectionId: string | null,
     ): Promise<DailyDraft | null> {
       let caption: DailyDraft | undefined;
-      const written = await call(
-        'describe',
-        async () => {
-          const result = await api.writeDailyCaption({
-            postId,
-            media,
-            ...(selectionId ? { selectionId } : {}),
-          });
-          caption = result.caption;
-          return result;
-        },
-        `${postId}:caption`,
-      );
+      const written = await call('describe', async () => {
+        const result = await api.writeDailyCaption({
+          postId,
+          media,
+          ...(selectionId ? { selectionId } : {}),
+        });
+        caption = result.caption;
+        return result;
+      });
       return written ? (caption ?? null) : null;
-    },
-    /** Every item of a post's image, or null when ChatGPT could not write them. */
-    async writeItems(personaId: string, shot: ImageShot): Promise<ImageItems | null> {
-      let items: ImageItems | undefined;
-      const written = await call(
-        'describe',
-        async () => {
-          const result = await api.writeImageItems({ personaId, shot });
-          items = result.items;
-          return result;
-        },
-        dailyItemsKey(personaId),
-      );
-      return written ? (items ?? null) : null;
     },
     /** A draft without text from images of the image window, in the order given. */
     createImageDraft(personaId: string, imageIds: string[]) {
@@ -438,7 +419,6 @@ export function useDaily(enabled: boolean) {
         deleteDailyAnswer: (input) => window.threadsMedia.deleteDailyAnswer(input),
         sendDailyAnswers: (input) => window.threadsMedia.sendDailyAnswers(input),
         cancelDailyAnswer: (input) => window.threadsMedia.cancelDailyAnswer(input),
-        writeImageItems: (input) => window.threadsMedia.writeImageItems(input),
         createImageDraft: (input) => window.threadsMedia.createImageDraft(input),
       },
       { notify: (message, error) => notifyRef.current({ message, error }) },

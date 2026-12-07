@@ -11,20 +11,17 @@ import {
   ImageSkeleton,
   MakeButtons,
 } from './persona-image-parts';
-import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
 
 /** 장소 추가: a spot the persona's images are taken at again and again (2026-12-07). */
 export function PlaceDialog({
   persona,
-  daily,
   images,
   onSaved,
   onClose,
 }: {
   persona: DailyPersona;
-  daily: DailyState;
   images: PersonaImagesState;
   onSaved(): void;
   /** [취소]: back to the window this one was opened from. */
@@ -90,13 +87,7 @@ export function PlaceDialog({
         <div className="image-studio-panes">
           <div className="image-studio-side">
             <div className="image-studio-settings">
-              <ImageItemsForm
-                kind="place"
-                label="장소 설명"
-                persona={persona}
-                daily={daily}
-                images={images}
-              />
+              <ImageItemsForm kind="place" label="장소 설명" persona={persona} images={images} />
             </div>
             <div className="image-studio-bar">
               <MakeButtons

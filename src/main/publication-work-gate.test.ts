@@ -45,10 +45,9 @@ describe('publication and local mutation barrier', () => {
     for (const channel of [IPC.ments, IPC.saveMent, IPC.deleteMent])
       expect(mobilePublicationBlocks(channel, true)).toBe(false);
   });
-  it('lets a persona’s images be made during a send, but not what ChatGPT writes for them', () => {
+  it('lets a persona’s images be made during a send: they have their own files', () => {
     for (const channel of [IPC.personaImages, IPC.makePersonCandidate, IPC.savePlace])
       expect(mobilePublicationBlocks(channel, true)).toBe(false);
-    expect(mobilePublicationBlocks(IPC.writeImageItems, true)).toBe(true);
   });
   it('lets a daily persona’s mode be kept during a send: no send touches it', () => {
     expect(mobilePublicationBlocks(IPC.setDailyPersonaMode, true)).toBe(false);

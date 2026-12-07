@@ -74,8 +74,7 @@ export const IPC = {
   makeImage: 'tmm:image:make',
   changeImagePose: 'tmm:image:pose',
   deleteImage: 'tmm:image:delete',
-  // Their drafts, and what ChatGPT writes for them one thing at a time, go the daily way.
-  writeImageItems: 'tmm:daily:image-items',
+  // Their drafts go the daily way.
   createImageDraft: 'tmm:daily:image-draft',
   ments: 'tmm:ments:list',
   saveMent: 'tmm:ments:save',

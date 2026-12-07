@@ -342,7 +342,6 @@ async function setup() {
     async (_persona, korean) => `EN reply: ${korean}`,
   );
   const openExternal = vi.fn<(url: string) => Promise<void>>(async () => {});
-  const writeItems = vi.fn(async () => ({ outfit: '흰 셔츠' }));
   const writeCaption = vi.fn<
     (persona: DailyPersona, recentPosts: string[], photos: string[]) => Promise<DailyDraft>
   >(async () => ({ text: 'cold today', translation: '오늘 춥다' }));
@@ -350,7 +349,6 @@ async function setup() {
   const images = {
     busy: vi.fn(() => false),
     remove: vi.fn(async () => {}),
-    about: vi.fn(async () => ({ avoid: ['검은 코트'], looks: '성별: 여성' })),
     chosen: vi.fn<ImageStudio['chosen']>(async (_scope, _personaId, ids) =>
       ids.map((id) => ({ path: `/studio/${id}.jpg`, name: `${id.slice(0, 4)}.jpg` })),
     ),
@@ -450,7 +448,6 @@ async function setup() {
     compose,
     translateReplies,
     composeAnswer,
-    writeItems,
     writeCaption,
     images,
     openExternal,
@@ -493,7 +490,6 @@ async function setup() {
     threads,
     replyRequest,
     translateReplies,
-    writeItems,
     writeCaption,
     images,
     openExternal,
@@ -2865,45 +2861,6 @@ describe('attachments of daily posts (2026-11-24)', () => {
 });
 
 describe('images of personas (2026-12-07)', () => {
-  it('writes the items of an image, one ChatGPT job at a time', async () => {
-    const { daily, persona, writeItems } = await setup();
-    const mom = await persona();
-    let release = () => {};
-    writeItems.mockImplementationOnce(async () => {
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return { outfit: '검은 코트' };
-    });
-    const writing = daily.writeImageItems({ personaId: mom.id, shot: 'air' });
-    await vi.waitFor(() => expect(writeItems).toHaveBeenCalled());
-    expect(daily.active).toBe(true);
-    expect((await daily.generate({ personaId: mom.id })).problem?.code).toBe('daily_busy');
-    expect((await daily.writeImageItems({ personaId: mom.id, shot: 'full' })).problem?.code).toBe(
-      'daily_busy',
-    );
-    release();
-    expect(await writing).toMatchObject({ status: 'ok', items: { outfit: '검은 코트' } });
-    expect(writeItems).toHaveBeenCalledWith(
-      expect.objectContaining({ id: mom.id }),
-      {
-        today: '2026-11-17',
-        avoid: ['검은 코트'],
-        looks: '성별: 여성',
-      },
-      'air',
-    );
-    for (const input of [{}, { shot: 'side' }, { kind: 'place', shot: 'air' }])
-      expect((await daily.writeImageItems({ personaId: mom.id, ...input })).status).toBe('error');
-    writeItems.mockRejectedValueOnce(new ViewError('daily_generation', '쓰지 못했습니다.'));
-    const failed = await daily.writeImageItems({
-      personaId: mom.id,
-      shot: 'air',
-    });
-    expect([failed.problem?.code, failed.items]).toEqual(['daily_generation', undefined]);
-    expect(daily.active).toBe(false);
-  });
-
   it('makes a draft without text from images, also while ChatGPT writes', async () => {
     const { daily, ok, persona, draft, images, media, stage, generate } = await setup();
     const mom = await persona();

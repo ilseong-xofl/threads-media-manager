@@ -393,17 +393,11 @@ export function DailyBoard({
     if (dialog?.kind === 'person') {
       const leave = dialog.again ? () => setDialog({ kind: 'places', personaId }) : closeDialog;
       dialogElement = (
-        <PersonDialog
-          {...shared}
-          daily={daily}
-          again={dialog.again}
-          onSaved={leave}
-          onClose={leave}
-        />
+        <PersonDialog {...shared} again={dialog.again} onSaved={leave} onClose={leave} />
       );
     } else if (dialog?.kind === 'place') {
       const back = () => setDialog({ kind: dialog.from, personaId });
-      dialogElement = <PlaceDialog {...shared} daily={daily} onSaved={back} onClose={back} />;
+      dialogElement = <PlaceDialog {...shared} onSaved={back} onClose={back} />;
     } else if (dialog?.kind === 'images')
       dialogElement = (
         <PostImagesDialog

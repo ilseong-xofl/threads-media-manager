@@ -45,7 +45,6 @@ function setup() {
     sendDailyAnswers: vi.fn(),
     cancelDailyAnswer: vi.fn(),
     writeDailyCaption: vi.fn(),
-    writeImageItems: vi.fn(),
     createImageDraft: vi.fn(),
   };
   const effects = { notify: vi.fn() };
@@ -510,26 +509,6 @@ describe('daily replies window', () => {
     });
     await controller.openReplyLink('post-1', '2');
     expect(effects.notify).toHaveBeenCalledWith('Threads 링크를 열 수 없습니다.', true);
-  });
-
-  it('returns the items ChatGPT wrote, holding other ChatGPT calls meanwhile', async () => {
-    const { api, controller } = setup();
-    controller.setEnabled(true);
-    const answer = deferred<DailyResult & { items?: Record<string, string> }>();
-    api.writeImageItems.mockReturnValueOnce(answer.promise);
-    const writing = controller.writeItems('persona', 'full');
-    expect(controller.getSnapshot().describing).toBe('persona:image');
-    expect(await controller.generate('persona')).toBe(false);
-    answer.resolve({ ...ok('written'), items: { outfit: '검은 코트' } });
-    expect(await writing).toEqual({ outfit: '검은 코트' });
-    expect(api.writeImageItems).toHaveBeenCalledWith({ personaId: 'persona', shot: 'full' });
-    expect(controller.getSnapshot().describing).toBeNull();
-    api.writeImageItems.mockRejectedValueOnce(new Error('gone'));
-    expect(await controller.writeItems('persona', 'air')).toBeNull();
-    expect(api.writeImageItems).toHaveBeenLastCalledWith({
-      personaId: 'persona',
-      shot: 'air',
-    });
   });
 
   it('sends the Korean of a caption with the text, and the AI mark only when it is on', async () => {

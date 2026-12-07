@@ -675,7 +675,6 @@ const daily: DailyController = new DailyController({
     dailyGenerator.translateReplies(persona, post, replies),
   writeCaption: (persona, recentPosts, photos) =>
     dailyGenerator.writeCaption(persona, recentPosts, photos, photoToJpeg),
-  writeItems: (persona, known, shot) => dailyGenerator.writeItems(persona, known, shot),
   images: imageStudio,
   openExternal: (url) => shell.openExternal(url, { activate: true }),
   media: dailyMedia,

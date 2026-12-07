@@ -707,15 +707,10 @@ describe('what the server keeps', () => {
     expect(await side()).not.toBe(first);
   });
 
-  it('reads how the saved person was described, for the form and for ChatGPT', async () => {
+  it('reads how the saved person was described, and refuses one it cannot read', async () => {
     const t = await setup();
     t.saved.personas = [{ personaId, person: person(1), places: [] }];
     expect((await t.studio.list()).personas![0].person!.description).toBe('나이: 32세');
-    const scope = { service: 'https://admin.example.test', ownerId: 'employee-a' };
-    expect(await t.studio.about(scope, personaId)).toEqual({
-      avoid: [],
-      looks: '나이: 32세',
-    });
     for (const wrong of [{ description: undefined }, { images: person(1).images.slice(1) }]) {
       t.saved.personas = [{ personaId, person: { ...person(1), ...wrong }, places: [] }];
       expect((await t.studio.list()).problem?.code).toBe('INVALID_RESPONSE');
@@ -803,10 +798,6 @@ describe('images for posts', () => {
       ].map((body) => ['images', body]),
     );
     expect((await t.view()).images).toHaveLength(6);
-    // ChatGPT is told what was worn last, once each and newest first.
-    expect(await t.studio.about(scope, personaId)).toEqual({
-      avoid: ['베이지 니트', '검은 코트'],
-    });
     for (const wrong of [
       { ...ask, items, hide: 'toString' },
       { ...ask, items, place: { id: 'somewhere' } },
@@ -880,7 +871,6 @@ describe('images for posts', () => {
       Array(2).fill('찍는 방식: 항공샷\n바닥: 보도블록\n의상: 니트'),
     );
     expect(await t.files()).toHaveLength(3);
-    expect((await t.studio.about(scope, personaId)).avoid).toEqual(['니트']);
     expect((await pose('subscription')).problem?.code).toBe('image_gone');
     expect([t.subscribe.mock.calls.length, (await t.view()).jobs]).toEqual([1, []]);
   });

@@ -13,7 +13,6 @@ import {
   RemakeButtons,
   StudioPhoto,
 } from './persona-image-parts';
-import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
 
@@ -22,14 +21,12 @@ const VIEWS: PersonView[] = ['side', 'face'];
 /** 인물 정하기: the one person every image of the persona shows (2026-12-07). */
 export function PersonDialog({
   persona,
-  daily,
   images,
   again = false,
   onSaved,
   onClose,
 }: {
   persona: DailyPersona;
-  daily: DailyState;
   images: PersonaImagesState;
   /** Opened from 인물·장소, where leaving goes back to. */
   again?: boolean;
@@ -106,13 +103,7 @@ export function PersonDialog({
         <div className="image-studio-panes">
           <div className="image-studio-side">
             <div className="image-studio-settings">
-              <ImageItemsForm
-                kind="person"
-                label="인물 설명"
-                persona={persona}
-                daily={daily}
-                images={images}
-              />
+              <ImageItemsForm kind="person" label="인물 설명" persona={persona} images={images} />
             </div>
             <div className="image-studio-bar">
               <MakeButtons

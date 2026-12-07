@@ -10,7 +10,7 @@ import {
   type PostImage,
 } from '../shared/persona-images';
 import { Icon } from './Icon';
-import { ImageItemsForm, writingItems } from './ImageItemsForm';
+import { ImageItemsForm } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { FLOORS } from './persona-image-model';
 import {
@@ -162,7 +162,6 @@ export function PostImagesDialog({
                       role="radio"
                       className="image-studio-shot"
                       aria-checked={shot === id}
-                      disabled={writingItems(daily, persona)}
                       onClick={() => images.edit(personaId, () => ({ shot: id }))}
                     >
                       <b>{IMAGE_SHOTS[id]}</b>
@@ -311,7 +310,6 @@ export function PostImagesDialog({
                 label="이미지 설명"
                 shot={shot}
                 persona={persona}
-                daily={daily}
                 images={images}
               />
             </div>
@@ -319,7 +317,7 @@ export function PostImagesDialog({
               <MakeButtons
                 images={images}
                 label="이미지 생성"
-                disabled={full || posing || writingItems(daily, persona)}
+                disabled={full || posing}
                 title={wait}
                 onMake={(via) =>
                   void run(

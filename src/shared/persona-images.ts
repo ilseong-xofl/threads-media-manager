@@ -197,9 +197,6 @@ export interface PersonaImagesResult extends ImageResult {
 export interface ImageStudioResult extends ImageResult {
   studio: ImageStudioView | null;
 }
-export interface ImageItemsResult extends DailyResult {
-  items?: ImageItems;
-}
 
 export interface PersonaImageMethods {
   /** The saved people and places of every persona of the employee, from the server. */
@@ -246,6 +243,4 @@ export interface PersonaImageMethods {
   /** Makes a draft without text from the chosen images, in their order; the others stay. */
   createImageDraft(input: PersonaInput & { imageIds: string[] }): Promise<DailyResult>;
   onImageStudio(listener: (studio: ImageStudioView) => void): () => void;
-  /** ChatGPT writes every item of a post's image for the persona. */
-  writeImageItems(input: PersonaInput & { shot: ImageShot }): Promise<ImageItemsResult>;
 }

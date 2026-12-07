@@ -116,17 +116,12 @@ interface StoredStudio {
   }[];
   /** The images for posts, kept until a post with them is sent or staff delete them (2026-12-08). */
   images: StoredImage[];
-  /** What the images made last wore, newest first. */
-  outfits: string[];
 }
 const emptyStudio = (): StoredStudio => ({
   people: [],
   places: [],
   images: [],
-  outfits: [],
 });
-/** How many recent outfits the next one is kept apart from. */
-const OUTFITS = 10;
 
 /** The folders of the people and of the places, beside those of the personas. */
 const PEOPLE = 'people';
@@ -327,12 +322,6 @@ export class ImageStudio {
   }
   private now(): Date {
     return (this.options.now ?? (() => new Date()))();
-  }
-  /** What ChatGPT keeps apart from, and goes by, as it writes the items of an image. */
-  async about(scope: DailyScope, personaId: string): Promise<{ avoid: string[]; looks?: string }> {
-    const { outfits } = await this.read(this.space(scope.ownerId, personaId));
-    const looks = this.saved.find((item) => item.personaId === personaId)?.person?.description;
-    return { avoid: outfits, ...(looks ? { looks } : {}) };
   }
   /**
    * The files of chosen images in the order given, with the names their attachments show. One whose
@@ -648,11 +637,6 @@ export class ImageStudio {
         const made = await this.make(context, job, 'images', { ...scene, items });
         await this.update(space, (studio) => {
           studio.images.push({ ...made, description });
-          if (items.outfit)
-            studio.outfits = [
-              items.outfit,
-              ...studio.outfits.filter((outfit) => outfit !== items.outfit),
-            ].slice(0, OUTFITS);
         });
       });
     });

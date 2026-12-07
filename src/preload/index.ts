@@ -93,7 +93,6 @@ const api: ThreadsMediaApi = {
     ipcRenderer.on(IMAGE_STUDIO_CHANGED, callback);
     return () => ipcRenderer.removeListener(IMAGE_STUDIO_CHANGED, callback);
   },
-  writeImageItems: (input) => ipcRenderer.invoke(IPC.writeImageItems, input),
   getMents: () => ipcRenderer.invoke(IPC.ments),
   saveMent: (input) => ipcRenderer.invoke(IPC.saveMent, input),
   deleteMent: (input) => ipcRenderer.invoke(IPC.deleteMent, input),

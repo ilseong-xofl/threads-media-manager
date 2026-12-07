@@ -59,8 +59,6 @@ const candidate = (id: string, side: string | null = null, face: string | null =
 const place = (id: string, description = '') => ({ id, url: id, description });
 const image = (id: string, mediaId?: string) => ({ id, url: id, description: '', mediaId });
 const daily = {
-  writing: false,
-  describing: null,
   view: { posts: [{ media: [{ id: 'attached' }] }] },
 } as unknown as DailyState;
 const NOW = new Date(2026, 11, 7, 20).getTime();
@@ -74,7 +72,7 @@ const images = (studio: Partial<ImageStudioView> = {}, draft: Partial<ImageDraft
     studio: () => ({ ...emptyImageStudio('persona'), ...studio }),
     draft: () => ({ ...emptyImageDraft, ...draft }),
   }) as unknown as PersonaImagesState;
-const actions = { persona, daily, onSaved: vi.fn(), onClose: vi.fn() };
+const actions = { persona, onSaved: vi.fn(), onClose: vi.fn() };
 const button = (html: string, name: string) =>
   html.match(new RegExp(`<button[^>]*>(?:<svg.*?</svg>)?${name}</button>`))?.[0] ?? null;
 
@@ -208,6 +206,7 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
       renderToStaticMarkup(
         createElement(dialog as typeof PostImagesDialog, {
           ...actions,
+          daily,
           images: state,
           onAddPlace: vi.fn(),
         }),
@@ -306,11 +305,23 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   const shown = { images: ['a', 'b', 'c'].map((id) => image(id)) };
   const render = (...args: Parameters<typeof images>) =>
     renderToStaticMarkup(
-      createElement(PostImagesDialog, { ...actions, images: images(...args), onAddPlace: vi.fn() }),
+      createElement(PostImagesDialog, {
+        ...actions,
+        daily,
+        images: images(...args),
+        onAddPlace: vi.fn(),
+      }),
     );
   const start = render();
-  for (const text of ['미카 · 이미지 생성', '직접 입력', '안방 문 앞', '장소 추가'])
+  for (const text of [
+    '미카 · 이미지 생성',
+    '직접 입력',
+    '안방 문 앞',
+    '장소 추가',
+    'aria-label="초기화"',
+  ])
     expect(start).toContain(text);
+  expect(start).not.toContain('AI 생성');
   // From head to toe and behind a phone, until staff choose otherwise.
   expect(start.match(/<button[^>]*image-studio-shot".*?<\/button>/g)).toEqual([
     expect.stringMatching(/aria-checked="true"><b>전신샷/),

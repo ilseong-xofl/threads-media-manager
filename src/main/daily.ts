@@ -33,7 +33,6 @@ import {
   dailyTopicValue,
 } from '../shared/daily';
 import type { MobilePublication } from '../shared/mobile-publications';
-import type { ImageItems, ImageItemsResult, ImageShot } from '../shared/persona-images';
 import { ViewError } from './collection';
 import type { DailyMediaLibrary, StoredDailyMedia } from './daily-media';
 import {
@@ -125,14 +124,8 @@ interface Options {
     recentPosts: string[],
     photos: string[],
   ): Promise<DailyDraft>;
-  /** Writes every item of a post's image for the persona. Throws a readable ViewError. */
-  writeItems?(
-    persona: DailyPersona,
-    known: { today: string; avoid: string[]; looks?: string },
-    shot: ImageShot,
-  ): Promise<ImageItems>;
   /** The images of personas not sent yet (2026-12-07); left out where none are made. */
-  images?: Pick<ImageStudio, 'busy' | 'remove' | 'about' | 'chosen' | 'attach' | 'trashSent'>;
+  images?: Pick<ImageStudio, 'busy' | 'remove' | 'chosen' | 'attach' | 'trashSent'>;
   /** Opens an https address in the user's browser. */
   openExternal(url: string): Promise<void>;
   now?: () => Date;
@@ -1753,43 +1746,6 @@ export class DailyController {
         return this.options.store.read(scope);
       });
       return result.status === 'ok' ? { ...result, caption } : result;
-    } finally {
-      this.describing = false;
-    }
-  }
-
-  /** Writes every item of an image for a post of the persona. Long-running like `generate`. */
-  async writeImageItems(input: unknown): Promise<ImageItemsResult> {
-    if (
-      !isObject(input) ||
-      !exactKeys(input, ['personaId', 'shot']) ||
-      !uuid(input.personaId) ||
-      (input.shot !== 'full' && input.shot !== 'air') ||
-      !this.options.writeItems ||
-      !this.options.images
-    )
-      return this.respond(invalid);
-    if (this.generating)
-      return this.respond(() => fail('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
-    const { personaId, shot } = input;
-    const { writeItems: write, images } = this.options;
-    let items: ImageItems | undefined;
-    this.describing = true;
-    try {
-      const result = await this.respond(async (context) => {
-        const scope = this.scope(context);
-        const before = await this.options.store.read(scope);
-        const persona = before.personas.find((p) => p.id === personaId);
-        if (!persona) return fail('daily_persona', '페르소나를 찾을 수 없습니다.');
-        const known = {
-          today: localDate(new Date(this.now())),
-          ...(await images.about(scope, personaId)),
-        };
-        items = await write(persona, known, shot);
-        this.assert(context);
-        return this.options.store.read(scope);
-      });
-      return result.status === 'ok' ? { ...result, items } : result;
     } finally {
       this.describing = false;
     }

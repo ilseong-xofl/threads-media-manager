@@ -6,7 +6,6 @@ import type {
   DailyRepliesResult,
   DailyResult,
 } from '../shared/daily';
-import type { ImageItemsResult } from '../shared/persona-images';
 
 interface DailyActions {
   state(): Promise<DailyResult>;
@@ -32,7 +31,6 @@ interface DailyActions {
   addMedia(input: unknown): Promise<DailyMediaResult>;
   discardMedia(input: unknown): Promise<void>;
   writeCaption(input: unknown): Promise<DailyCaptionResult>;
-  writeImageItems(input: unknown): Promise<ImageItemsResult>;
   createImageDraft(input: unknown): Promise<DailyResult>;
 }
 
@@ -62,8 +60,6 @@ export function handleDailyRequest(
       return daily.savePost(args[0]);
     case IPC.translateDailyPost:
       return daily.translatePost(args[0]);
-    case IPC.writeImageItems:
-      return daily.writeImageItems(args[0]);
     case IPC.writeDailyCaption:
       return daily.writeCaption(args[0]);
     case IPC.createImageDraft:
