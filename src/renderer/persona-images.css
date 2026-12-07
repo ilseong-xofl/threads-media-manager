@@ -303,6 +303,13 @@ button.persona-image-slide:focus-visible {
   width: 16px;
   height: 16px;
 }
+.persona-image-candidate button.daily-icon-button.is-info {
+  padding: 0;
+}
+.persona-image-candidate .is-info .icon {
+  width: 21px;
+  height: 21px;
+}
 /* In the middle of the height of the button across from it. */
 .persona-image-tag {
   position: absolute;
