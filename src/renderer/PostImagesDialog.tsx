@@ -133,12 +133,13 @@ export function PostImagesDialog({
                     type="button"
                     className="persona-image-chip"
                     aria-pressed={place === spot}
+                    title={place.name}
                     onClick={() => images.edit(personaId, () => ({ spotId: place.id }))}
                   >
                     <span>
                       <StudioPhoto url={place.url} />
                     </span>
-                    {place.name}
+                    <b>{place.name}</b>
                   </button>
                 ))}
                 <button type="button" className="persona-image-chip" onClick={onAddPlace}>
