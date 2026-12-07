@@ -220,6 +220,16 @@ export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   ways: START_WAYS,
 });
 
+/** A studio with the people of the one that arrived last: every persona shares them. */
+export function withPeople(studio: ImageStudioView, last: ImageStudioView): ImageStudioView {
+  const ofPeople = ({ kind }: ImageJob) => kind === 'person' || kind === 'view';
+  return {
+    ...studio,
+    people: last.people,
+    jobs: [...studio.jobs.filter((job) => !ofPeople(job)), ...last.jobs.filter(ofPeople)],
+  };
+}
+
 /** A shelf's images with the ones being made, where each will be; those have no image yet. */
 export function shelfSlides(
   { images, jobs }: ImageStudioView,

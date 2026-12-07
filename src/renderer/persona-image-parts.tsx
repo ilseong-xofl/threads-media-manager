@@ -92,13 +92,16 @@ export function MakeButtons({
   );
 }
 
-/** A photo of this feature; one that cannot be read says so instead of staying blank. */
+/**
+ * A photo of this feature, read once it comes into view; one that cannot be read says so instead
+ * of staying blank.
+ */
 export function StudioPhoto({ url, alt = '' }: { url: string; alt?: string }) {
   const [failed, setFailed] = useState<string | null>(null);
   return failed === url ? (
     <span className="persona-image-missing">사진을 불러오지 못했습니다.</span>
   ) : (
-    <img src={url} alt={alt} draggable={false} onError={() => setFailed(url)} />
+    <img loading="lazy" src={url} alt={alt} draggable={false} onError={() => setFailed(url)} />
   );
 }
 

@@ -89,11 +89,13 @@ export interface ImageStudioOptions extends DailyFileTools {
 }
 
 /**
- * What `studio.json` keeps for one persona. Every image is `<id>.jpg` beside it (one for a post
- * keeps its own type), its id 32 hex characters of a UUID, so the id the server gets for a file or
- * a place is the same on every try.
+ * What `studio.json` keeps: `people` in the folder the employee's personas share, everything else
+ * in the folder of one persona. Every image is `<id>.jpg` beside it (one for a post keeps its own
+ * type), its id 32 hex characters of a UUID, so the id the server gets for a file or a place is the
+ * same on every try.
  */
 interface StoredStudio {
+  /** Kept until staff delete them, also once one is saved (2026-12-07). */
   people: {
     id: string;
     /** The items it was made with, as the server keeps them. */
@@ -128,9 +130,13 @@ const emptyStudio = (): StoredStudio => ({
 /** How many recent outfits the next one is kept apart from. */
 const OUTFITS = 10;
 
-/** One persona's folder of one employee. */
+/** The folder of the people, beside those of the personas. */
+const PEOPLE = 'people';
+
+/** One persona's folder of one employee, or the shared one of the people. */
 interface Space {
   partition: string;
+  /** The persona the work is for, also in the shared folder. */
   personaId: string;
   directory: string;
 }
@@ -257,16 +263,17 @@ const safeProblem = (error: unknown) =>
 
 /**
  * The people, places and images of personas (2026-12-07). What is being chosen stays on this PC,
- * under `image-studio/<employee>/<persona>/`; what was saved is the server's, and its photos are
- * held in memory only. The employee's ChatGPT makes an image, or the server when staff ask it to;
+ * under `image-studio/<employee>/<persona>/`, and the people every persona chooses from under
+ * `image-studio/<employee>/people/`; what was saved is the server's, and its photos are held in
+ * memory only. The employee's ChatGPT makes an image, or the server when staff ask it to;
  * nothing goes from one to the other by itself.
  */
 export class ImageStudio {
   private jobs: Job[] = [];
   /** Jobs and saves under way. */
   private readonly pending = new Set<Promise<unknown>>();
-  /** The folders of the personas whose person is being saved. */
-  private readonly savingPeople = new Set<string>();
+  /** The candidates being saved as the person of a persona. */
+  private readonly savingPeople = new Set<{ id: unknown }>();
   /** Stops a save when the app closes. */
   private closing = new AbortController();
   /** The places the person is being put into, by their persona and place. */
@@ -369,7 +376,7 @@ export class ImageStudio {
     await Promise.allSettled([...this.pending]);
     this.closing = new AbortController();
   }
-  /** Deletes what a removed persona had here. */
+  /** Deletes what a removed persona had here; the people stay. */
   async remove(scope: DailyScope, personaId: string): Promise<void> {
     const { directory } = this.space(scope.ownerId, personaId);
     await this.serial(() => rm(directory, { recursive: true, force: true }));
@@ -406,7 +413,7 @@ export class ImageStudio {
     let studio: ImageStudioView | null = null;
     const result = await this.run(async (context) => {
       const space = this.space(context.ownerId, input(value, []).personaId);
-      studio = this.view(space, await this.read(space));
+      studio = this.view(space, await this.shown(space));
     });
     return { ...result, studio };
   }
@@ -418,8 +425,8 @@ export class ImageStudio {
         ...imageItems(IMAGE_FIELDS.person, typed),
         gender: PERSON_GENDER,
       };
-      const space = this.space(context.ownerId, personaId);
-      await this.job(space, via, { kind: 'person', target: null }, async (job) => {
+      const space = this.space(context.ownerId, personaId, PEOPLE);
+      await this.personJob(space, via, { kind: 'person', target: null }, async (job) => {
         const { id } = await this.make(context, job, 'person-candidates', { items });
         const description = IMAGE_FIELDS.person
           .filter((field) => items[field.key])
@@ -434,8 +441,9 @@ export class ImageStudio {
   makePersonViews(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const { personaId, via, candidateId } = makeInput(value, ['candidateId']);
-      const space = this.space(context.ownerId, personaId);
-      await this.job(space, via, { kind: 'view', target: candidateId as string }, async (job) => {
+      const space = this.space(context.ownerId, personaId, PEOPLE);
+      const kind = { kind: 'view', target: candidateId as string } as const;
+      await this.personJob(space, via, kind, async (job) => {
         for (const view of ['side', 'face'] as const)
           if (!(await this.person(space, candidateId))[view])
             await this.makeView(await this.renewed(context), job, view, '');
@@ -451,11 +459,16 @@ export class ImageStudio {
       ]);
       if (view !== 'side' && view !== 'face') return invalid();
       const wanted = line(request);
-      const space = this.space(context.ownerId, personaId);
-      await this.job(space, via, { kind: 'view', target: candidateId as string, view }, (job) =>
-        this.makeView(context, job, view, wanted),
-      );
+      const space = this.space(context.ownerId, personaId, PEOPLE);
+      const kind = { kind: 'view', target: candidateId as string, view } as const;
+      await this.personJob(space, via, kind, (job) => this.makeView(context, job, view, wanted));
     });
+  }
+  /** The people are one list, so one of them or of their angles is made at a time. */
+  private personJob(...[space, via, kind, work]: Parameters<ImageStudio['job']>): Promise<void> {
+    if (this.making(space, 'person', 'view'))
+      return fail('image_busy', '만드는 중인 인물 사진이 끝난 뒤 시도해 주세요.');
+    return this.job(space, via, kind, work);
   }
   private async makeView(
     context: ServiceBusinessContext,
@@ -486,10 +499,10 @@ export class ImageStudio {
   deletePersonCandidate(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const { personaId, candidateId } = input(value, ['candidateId']);
-      const space = this.space(context.ownerId, personaId);
+      const space = this.space(context.ownerId, personaId, PEOPLE);
       await this.update(space, (studio) => {
-        if (this.savingPeople.has(space.directory))
-          fail('image_busy', '인물을 저장하고 있어 후보를 삭제할 수 없습니다.');
+        if ([...this.savingPeople].some((person) => person.id === candidateId))
+          fail('image_busy', '이 후보를 저장하고 있어 삭제할 수 없습니다.');
         if (
           this.jobs.some(
             (job) =>
@@ -508,9 +521,10 @@ export class ImageStudio {
     return this.run((context) =>
       this.track(async () => {
         const { personaId, candidateId } = input(value, ['candidateId']);
-        const space = this.space(context.ownerId, personaId);
+        const space = this.space(context.ownerId, personaId, PEOPLE);
         this.assertMade(space, 'person', 'view');
-        this.savingPeople.add(space.directory);
+        const saving = { id: candidateId };
+        this.savingPeople.add(saving);
         try {
           const { id, description, side, face } = await this.person(space, candidateId);
           if (!side || !face) return fail('image_views', '다른 각도를 먼저 만들어 주세요.');
@@ -520,13 +534,9 @@ export class ImageStudio {
             description,
             images: uploaded.map((file, index) => ({ role: PERSON_ROLES[index], ...file })),
           });
-          await this.update(space, (studio) => {
-            studio.people = [];
-          });
         } finally {
-          this.savingPeople.delete(space.directory);
+          this.savingPeople.delete(saving);
         }
-        this.announce(space);
       }),
     );
   }
@@ -850,11 +860,17 @@ export class ImageStudio {
       }
     });
   }
-  /** A save empties the candidates, so none of these kinds may still be under way. */
+  private making(space: Space, ...kinds: ImageJob['kind'][]): boolean {
+    return this.jobs.some(
+      (job) => job.space.directory === space.directory && kinds.includes(job.kind),
+    );
+  }
+  /**
+   * A save waits for these kinds: a saved place empties its candidates, and a new angle replaces a
+   * photo that would be on its way to the server.
+   */
   private assertMade(space: Space, ...kinds: ImageJob['kind'][]): void {
-    if (
-      this.jobs.some((job) => job.space.directory === space.directory && kinds.includes(job.kind))
-    )
+    if (this.making(space, ...kinds))
       fail('image_busy', '만드는 중인 사진이 끝난 뒤 저장해 주세요.');
   }
   private running(space: Space): number {
@@ -1099,12 +1115,15 @@ export class ImageStudio {
 
   // This PC's files.
 
-  private space(ownerId: string, personaId: string): Space {
+  private space(ownerId: string, personaId: string, name?: string): Space {
     const partition = DailyMediaLibrary.partition({ service: this.options.service, ownerId });
+    return this.spaceIn(partition, personaId, name);
+  }
+  private spaceIn(partition: string, personaId: string, name = personaId): Space {
     return {
       partition,
       personaId,
-      directory: join(this.options.userData, 'image-studio', partition, personaId),
+      directory: join(this.options.userData, 'image-studio', partition, name),
     };
   }
   private file(space: Space, id: string, ext = 'jpg'): string {
@@ -1136,12 +1155,19 @@ export class ImageStudio {
     try {
       return { ...emptyStudio(), ...(JSON.parse(text) as Partial<StoredStudio>) };
     } catch {
-      // A file cut short by a power loss: these images are only candidates, so it starts over.
+      // Not readable: these images are only candidates, so it starts over.
       return emptyStudio();
     }
   }
   private read(space: Space): Promise<StoredStudio> {
     return this.serial(() => this.stored(space));
+  }
+  /** What a persona's windows show: its own studio with the people every persona shares. */
+  private shown({ partition, personaId }: Space): Promise<StoredStudio> {
+    return this.serial(async () => {
+      const { people } = await this.stored(this.spaceIn(partition, personaId, PEOPLE));
+      return { ...(await this.stored(this.spaceIn(partition, personaId))), people };
+    });
   }
   /**
    * Changes `studio.json` and deletes the images it no longer names, `made` too when what it was
@@ -1158,7 +1184,8 @@ export class ImageStudio {
       change(studio);
       const path = join(space.directory, 'studio.json');
       await mkdir(space.directory, { recursive: true, mode: 0o700 });
-      await writeFile(`${path}.tmp`, JSON.stringify(studio), { mode: 0o600 });
+      // On the disk before it takes the old one's place, so a power loss cannot cut it short.
+      await writeFile(`${path}.tmp`, JSON.stringify(studio), { mode: 0o600, flush: true });
       await rename(`${path}.tmp`, path);
       const kept = new Set(imagesOf(studio));
       for (const name of before)
@@ -1169,30 +1196,33 @@ export class ImageStudio {
     });
   }
   private announce(space: Space): void {
-    void this.read(space).then(
+    void this.shown(space).then(
       (studio) => {
         if (space.partition === this.current) this.options.onChange(this.view(space, studio));
       },
       () => {},
     );
   }
-  private view(space: Space, studio: StoredStudio): ImageStudioView {
-    const url = (id: string, ext?: string) => {
+  private view({ partition, personaId }: Space, studio: StoredStudio): ImageStudioView {
+    const own = this.spaceIn(partition, personaId);
+    const shared = this.spaceIn(partition, personaId, PEOPLE);
+    const url = (id: string, ext?: string, space = own) => {
       this.files.set(id, this.file(space, id, ext));
       return photoUrl(id);
     };
+    const personUrl = (id: string) => url(id, 'jpg', shared);
     const { placePhoto } = studio;
     const photo = ({ id, width, height }: StoredPhoto) => ({ id, url: url(id), width, height });
     const shelf = (images: StoredImage[]) =>
       images.map(({ id, ext, name }) => ({ id, url: url(id, ext), loaded: name !== undefined }));
     return {
-      personaId: space.personaId,
+      personaId,
       people: studio.people.map((person) => ({
         id: person.id,
-        url: url(person.id),
+        url: personUrl(person.id),
         views: {
-          side: person.side ? url(person.side) : null,
-          face: person.face ? url(person.face) : null,
+          side: person.side ? personUrl(person.side) : null,
+          face: person.face ? personUrl(person.face) : null,
         },
       })),
       places: studio.places.map((place) => ({
@@ -1204,7 +1234,7 @@ export class ImageStudio {
       placePhoto: placePhoto && photo(placePhoto),
       images: { ai: shelf(studio.images.ai), photo: shelf(studio.images.photo) },
       jobs: this.jobs
-        .filter((job) => job.space.directory === space.directory)
+        .filter(({ space }) => [own.directory, shared.directory].includes(space.directory))
         .map(({ id, kind, target, view, shelf: to }) => ({
           id,
           kind,
@@ -1212,7 +1242,7 @@ export class ImageStudio {
           ...(view ? { view } : {}),
           ...(to ? { shelf: to } : {}),
         })),
-      running: this.running(space),
+      running: this.running(own),
       ways: this.ways,
     };
   }

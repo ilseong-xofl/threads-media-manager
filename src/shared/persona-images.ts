@@ -179,9 +179,10 @@ export interface ImageJob {
   /** Where a post's image will go. */
   shelf?: ImageShelf;
 }
-/** The images one persona has on this PC that are not saved or used yet. */
+/** The images one persona has on this PC that are not saved or used yet, and the people. */
 export interface ImageStudioView {
   personaId: string;
+  /** The same for every persona, and so are the jobs that make them. */
   people: PersonCandidate[];
   places: PlaceCandidate[];
   placePhoto: UploadedPhoto | null;
@@ -233,7 +234,7 @@ export interface PersonaImageMethods {
   ): Promise<ImageResult>;
   /** Deletes a candidate with its angles from this PC; not while it is saved or its angles made. */
   deletePersonCandidate(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
-  /** Keeps a candidate's photos on the server and drops every candidate on this PC. */
+  /** Keeps a candidate's photos on the server as the persona's person; the candidates stay. */
   savePerson(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   makePlaceCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
   /** Puts the saved person into a place to look at. Made once for each place. */

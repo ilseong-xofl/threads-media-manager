@@ -6,7 +6,12 @@ import {
   type ImageStudioView,
   type PersonaImages,
 } from '../shared/persona-images';
-import { emptyImageDraft, emptyImageStudio, type ImageDraft } from './persona-image-model';
+import {
+  emptyImageDraft,
+  emptyImageStudio,
+  withPeople,
+  type ImageDraft,
+} from './persona-image-model';
 import { useToast } from './toast';
 
 /**
@@ -19,6 +24,8 @@ export function usePersonaImages(needed: boolean) {
   const [saved, setSaved] = useState<PersonaImages[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [studios, setStudios] = useState<Record<string, ImageStudioView>>({});
+  /** The last studio that arrived, whichever persona's: it has the people as they are now. */
+  const [last, setLast] = useState<ImageStudioView | null>(null);
   /** Images being made for the employee; the last studio that arrived knows best. */
   const [running, setRunning] = useState(0);
   /** How images can be made now, told by the last studio too; the time that passes ends a limit. */
@@ -49,6 +56,7 @@ export function usePersonaImages(needed: boolean) {
   }, [needed, refresh]);
   const show = useCallback((studio: ImageStudioView) => {
     setStudios((now) => ({ ...now, [studio.personaId]: studio }));
+    setLast(studio);
     setRunning(studio.running);
     setWays(studio.ways);
     setNow(Date.now());
@@ -94,7 +102,10 @@ export function usePersonaImages(needed: boolean) {
     open,
     run,
     of: (personaId: string) => saved?.find((item) => item.personaId === personaId) ?? null,
-    studio: (personaId: string) => studios[personaId] ?? emptyImageStudio(personaId),
+    studio: (personaId: string) => {
+      const studio = studios[personaId] ?? emptyImageStudio(personaId);
+      return last ? withPeople(studio, last) : studio;
+    },
     draft: (personaId: string) => drafts[personaId] ?? emptyImageDraft,
     edit: useCallback(
       (personaId: string, change: (draft: ImageDraft) => Partial<ImageDraft>) =>

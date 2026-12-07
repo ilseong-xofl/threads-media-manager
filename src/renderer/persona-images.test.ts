@@ -25,6 +25,7 @@ import {
   personItems,
   placeCrop,
   shelfSlides,
+  withPeople,
   type ImageDraft,
 } from './persona-image-model';
 import type { DailyState } from './use-daily';
@@ -169,6 +170,25 @@ it('asks for a choice first, and saves a person only with both angles', () => {
   // Only the one whose angles are made cannot be deleted.
   expect(making).toMatch(/aria-label="후보 1 삭제"[^>]*disabled/);
   expect(making).not.toMatch(/aria-label="후보 2 삭제"[^>]*disabled/);
+});
+
+it('takes the people and their jobs from the studio that arrived last, and nothing else', () => {
+  const job = (id: string, kind: 'person' | 'view' | 'place') => ({ id, kind, target: null });
+  const studio: ImageStudioView = {
+    ...emptyImageStudio('persona'),
+    people: [candidate('old')],
+    jobs: [job('done', 'person'), job('own', 'place')],
+  };
+  const last: ImageStudioView = {
+    ...emptyImageStudio('other'),
+    people: [candidate('a')],
+    jobs: [job('angle', 'view'), job('theirs', 'place')],
+  };
+  expect(withPeople(studio, last)).toEqual({
+    ...studio,
+    people: last.people,
+    jobs: [job('own', 'place'), job('angle', 'view')],
+  });
 });
 
 it('offers the API only after ChatGPT did not work, and says until when that is', () => {
