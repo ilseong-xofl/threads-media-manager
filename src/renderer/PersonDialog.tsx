@@ -91,7 +91,6 @@ export function PersonDialog({
     <>
       <ManagedThreadsActionDialog
         title={`${persona.name} · 인물 정하기`}
-        subtitle="이 페르소나의 모든 이미지에 나올 한 사람"
         className="persona-image-dialog"
         busy={saving}
         focusInput={false}
