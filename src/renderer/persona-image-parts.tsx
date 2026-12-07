@@ -123,14 +123,12 @@ export function ImageStrip({
   columns,
   slides,
   first,
-  multiple = false,
 }: {
   label: string;
   columns: 4 | 5;
   slides: ImageSlide[];
   /** The slide in view as the window opens. */
   first: string | null;
-  multiple?: boolean;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const known = useRef<Set<string> | null>(null);
@@ -175,7 +173,7 @@ export function ImageStrip({
       <div
         ref={strip}
         className={`persona-image-carousel is-${columns}`}
-        role={multiple ? 'group' : 'radiogroup'}
+        role="radiogroup"
         aria-label={label}
         onScroll={measure}
       >

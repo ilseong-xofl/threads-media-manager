@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DAILY_MEDIA_LIMIT, type DailyPersona } from '../shared/daily';
 import {
   FACE_HIDES,
@@ -8,13 +8,13 @@ import {
   type ImageShelf,
   type PostImage,
 } from '../shared/persona-images';
+import { Icon } from './Icon';
 import { ImageItemsForm, writingItems } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { shelfSlides } from './persona-image-model';
 import {
   ImageChoice,
   ImageSkeleton,
-  ImageStrip,
   ImageTabs,
   ImageTextDialog,
   PhotoBox,
@@ -57,6 +57,18 @@ export function PostImagesDialog({
   const shelf = studio.images[tab];
   const slides = shelfSlides(studio, tab);
   const picks = draft.picks[tab].filter((id) => shelf.some((image) => image.id === id));
+  // What was just asked for or loaded is brought into view.
+  const grid = useRef<HTMLDivElement>(null);
+  const newest = useRef({ tab, ids: slides.map((slide) => slide.id) });
+  useEffect(() => {
+    const before = newest.current;
+    newest.current = { tab, ids: slides.map((slide) => slide.id) };
+    const index = slides.findIndex(
+      ({ id, image }) => (!image || image.loaded) && !before.ids.includes(id),
+    );
+    if (before.tab === tab && index >= 0)
+      grid.current?.children[index]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [tab, slides]);
   const full = images.running >= IMAGE_JOB_LIMIT;
   const wait = full
     ? `이미지는 한 번에 ${IMAGE_JOB_LIMIT}장까지 만듭니다. 만드는 중인 이미지가 끝나면 누를 수 있습니다.`
@@ -89,170 +101,169 @@ export function PostImagesDialog({
   return (
     <ManagedThreadsActionDialog
       title={`${persona.name} · 이미지 생성`}
-      className="persona-image-dialog"
+      className="persona-image-dialog image-studio"
       busy={drafting}
       focusInput={false}
       onClose={onClose}
-      footer={
-        <div className="persona-image-footer">
-          <span>{picks.length > 0 && `고른 사진 ${picks.length}장`}</span>
-          <button type="button" disabled={drafting} onClick={onClose}>
-            닫기
-          </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={drafting || daily.busy || picks.length === 0}
-            onClick={() => void createDraft()}
-          >
-            {drafting ? '만드는 중…' : '초안 만들기'}
-          </button>
-        </div>
-      }
     >
-      <div className="persona-image-body">
-        <ImageTabs photoLabel="이미지 불러오기" tab={tab} onChange={setTab} />
-        {tab === 'ai' ? (
-          <>
-            <div>
-              <span className="persona-image-label">장소</span>
-              <div className="persona-image-chips" role="group" aria-label="장소">
+      <ImageTabs photoLabel="이미지 불러오기" tab={tab} onChange={setTab} />
+      <div className="image-studio-panes">
+        <div className="image-studio-side">
+          {tab === 'ai' ? (
+            <>
+              <div className="image-studio-settings">
+                <section>
+                  <div className="persona-image-heading is-form">
+                    <h4>장소</h4>
+                    <button type="button" onClick={onAddPlace}>
+                      <Icon name="plus" />
+                      장소 추가
+                    </button>
+                  </div>
+                  <div className="image-studio-places" role="group" aria-label="장소">
+                    <button
+                      type="button"
+                      className="image-studio-option"
+                      aria-pressed={!spot}
+                      onClick={() => images.edit(personaId, () => ({ spotId: null }))}
+                    >
+                      <span>
+                        <Icon name="edit" />
+                      </span>
+                      <b>직접 입력</b>
+                    </button>
+                    {places.map((place) => (
+                      <button
+                        key={place.id}
+                        type="button"
+                        className="image-studio-option"
+                        aria-pressed={place === spot}
+                        title={place.name}
+                        onClick={() => images.edit(personaId, () => ({ spotId: place.id }))}
+                      >
+                        <span>
+                          <StudioPhoto url={place.url} />
+                        </span>
+                        <b>{place.name}</b>
+                      </button>
+                    ))}
+                  </div>
+                  {!spot && (
+                    <input
+                      className="persona-image-text"
+                      aria-label="장소 직접 입력"
+                      value={spotText}
+                      maxLength={IMAGE_TEXT_LIMIT}
+                      autoComplete="off"
+                      placeholder="예: 커피숍 밖 테라스"
+                      onChange={(event) => {
+                        const { value } = event.target;
+                        images.edit(personaId, () => ({ spotText: value }));
+                      }}
+                    />
+                  )}
+                </section>
+                <section>
+                  <div className="persona-image-heading">
+                    <h4>얼굴 가리기</h4>
+                  </div>
+                  <div className="image-studio-hides" role="radiogroup" aria-label="얼굴 가리기">
+                    {(Object.keys(FACE_HIDES) as FaceHide[]).map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        className="image-studio-option"
+                        aria-checked={hide === id}
+                        onClick={() => images.edit(personaId, () => ({ hide: id }))}
+                      >
+                        {FACE_HIDES[id]}
+                      </button>
+                    ))}
+                  </div>
+                  {hide === 'own' && (
+                    <input
+                      className="persona-image-text"
+                      aria-label="얼굴 가리는 방법"
+                      value={hideText}
+                      maxLength={IMAGE_TEXT_LIMIT}
+                      autoComplete="off"
+                      placeholder="예: 꽃다발로 얼굴을 가림"
+                      onChange={(event) => {
+                        const { value } = event.target;
+                        images.edit(personaId, () => ({ hideText: value }));
+                      }}
+                    />
+                  )}
+                </section>
+                <ImageItemsForm
+                  kind="image"
+                  label="이미지 설명"
+                  persona={persona}
+                  daily={daily}
+                  images={images}
+                />
+              </div>
+              <div className="image-studio-bar image-studio-make">
                 <button
                   type="button"
-                  className="persona-image-chip"
-                  aria-pressed={!spot}
-                  onClick={() => images.edit(personaId, () => ({ spotId: null }))}
+                  disabled={full || writingItems(daily, persona, 'image')}
+                  title={wait}
+                  onClick={() =>
+                    void run(
+                      window.threadsMedia.makeImage({
+                        personaId,
+                        place: spot ? { id: spot.id } : { text: spotText },
+                        hide,
+                        hideText,
+                        items: draft.items.image,
+                      }),
+                    )
+                  }
                 >
-                  <span>✎</span>
-                  직접 입력
-                </button>
-                {places.map((place) => (
-                  <button
-                    key={place.id}
-                    type="button"
-                    className="persona-image-chip"
-                    aria-pressed={place === spot}
-                    title={place.name}
-                    onClick={() => images.edit(personaId, () => ({ spotId: place.id }))}
-                  >
-                    <span>
-                      <StudioPhoto url={place.url} />
-                    </span>
-                    <b>{place.name}</b>
-                  </button>
-                ))}
-                <button type="button" className="persona-image-chip" onClick={onAddPlace}>
-                  <span>＋</span>
-                  장소 추가
+                  <Icon name="sparkles" />
+                  이미지 만들기
                 </button>
               </div>
-              {!spot && (
-                <input
-                  className="persona-image-text"
-                  aria-label="장소 직접 입력"
-                  value={spotText}
-                  maxLength={IMAGE_TEXT_LIMIT}
-                  autoComplete="off"
-                  placeholder="예: 커피숍 밖 테라스"
-                  onChange={(event) => {
-                    const { value } = event.target;
-                    images.edit(personaId, () => ({ spotText: value }));
-                  }}
-                />
-              )}
-            </div>
-            <div>
-              <span className="persona-image-label">얼굴 가리기</span>
-              <div className="persona-image-chips" role="radiogroup" aria-label="얼굴 가리기">
-                {(Object.keys(FACE_HIDES) as FaceHide[]).map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    className="persona-image-pill"
-                    aria-checked={hide === id}
-                    onClick={() => images.edit(personaId, () => ({ hide: id }))}
-                  >
-                    {FACE_HIDES[id]}
-                  </button>
-                ))}
-              </div>
-              {hide === 'own' && (
-                <input
-                  className="persona-image-text"
-                  aria-label="얼굴 가리는 방법"
-                  value={hideText}
-                  maxLength={IMAGE_TEXT_LIMIT}
-                  autoComplete="off"
-                  placeholder="예: 꽃다발로 얼굴을 가림"
-                  onChange={(event) => {
-                    const { value } = event.target;
-                    images.edit(personaId, () => ({ hideText: value }));
-                  }}
-                />
-              )}
-            </div>
-            <ImageItemsForm
-              kind="image"
-              label="이미지 설명"
-              persona={persona}
-              daily={daily}
-              images={images}
-            />
-            <div>
-              <button
-                type="button"
-                className="primary"
-                disabled={full || writingItems(daily, persona, 'image')}
-                title={wait}
-                onClick={() =>
-                  void run(
-                    window.threadsMedia.makeImage({
-                      personaId,
-                      place: spot ? { id: spot.id } : { text: spotText },
-                      hide,
-                      hideText,
-                      items: draft.items.image,
-                    }),
-                  )
+            </>
+          ) : (
+            <div className="image-studio-settings">
+              <PhotoBox
+                title="＋ 이미지 불러오기"
+                busy={importing}
+                multiple
+                onPick={() =>
+                  void load(window.threadsMedia.pickImages({ personaId, name: persona.name }))
                 }
+                onDrop={(files) => void load(window.threadsMedia.addImages({ personaId, files }))}
               >
-                이미지 만들기
-              </button>
+                이미지를 여기에 끌어다 놓거나 눌러서 고르세요. 여러 장도 됩니다.
+              </PhotoBox>
             </div>
-          </>
-        ) : (
-          <PhotoBox
-            title="＋ 이미지 불러오기"
-            busy={importing}
-            multiple
-            onPick={() =>
-              void load(window.threadsMedia.pickImages({ personaId, name: persona.name }))
-            }
-            onDrop={(files) => void load(window.threadsMedia.addImages({ personaId, files }))}
-          >
-            이미지를 여기에 끌어다 놓거나 눌러서 고르세요. 여러 장도 됩니다.
-          </PhotoBox>
-        )}
-        {slides.length > 0 && (
-          <section>
-            <div className="persona-image-heading">
-              <h4>{tab === 'ai' ? '이미지' : '불러온 이미지'}</h4>
+          )}
+        </div>
+        <section className="image-studio-results">
+          <div className="persona-image-heading">
+            <h4>{tab === 'ai' ? '만든 이미지' : '불러온 이미지'}</h4>
+            {slides.length > 0 && (
               <span>
                 {slides.length}장{picks.length ? '' : ' · 게시글에 올릴 사진을 누르세요'}
               </span>
-            </div>
-            <ImageStrip
+            )}
+          </div>
+          {slides.length === 0 ? (
+            <p>{tab === 'ai' ? '만든' : '불러온'} 이미지가 여기에 쌓입니다.</p>
+          ) : (
+            <div
               key={tab}
-              label="이미지"
-              columns={5}
-              multiple
-              first={picks[0] ?? null}
-              slides={slides.map((slide, index) => ({
-                key: slide.id,
-                reveal: !slide.image || slide.image.loaded,
-                content: slide.image ? (
-                  <>
+              ref={grid}
+              className="image-studio-grid"
+              role="group"
+              aria-label="이미지"
+            >
+              {slides.map((slide, index) =>
+                slide.image ? (
+                  <div key={slide.id}>
                     <ImageChoice
                       tall
                       url={slide.image.url}
@@ -292,14 +303,28 @@ export function PostImagesDialog({
                         </button>
                       )}
                     </div>
-                  </>
+                  </div>
                 ) : (
-                  <ImageSkeleton tall />
+                  <ImageSkeleton key={slide.id} tall />
                 ),
-              }))}
-            />
-          </section>
-        )}
+              )}
+            </div>
+          )}
+          <div className="image-studio-bar persona-image-footer">
+            <span>{picks.length > 0 && `고른 사진 ${picks.length}장`}</span>
+            <button type="button" disabled={drafting} onClick={onClose}>
+              닫기
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={drafting || daily.busy || picks.length === 0}
+              onClick={() => void createDraft()}
+            >
+              {drafting ? '만드는 중…' : '초안 만들기'}
+            </button>
+          </div>
+        </section>
       </div>
       {posing && (
         <ImageTextDialog

@@ -124,64 +124,6 @@ button.persona-image-write {
   color: #303b4b;
   font-size: 13px;
 }
-.persona-image-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.persona-image-chips + .persona-image-text {
-  margin-top: 8px;
-}
-button.persona-image-chip,
-button.persona-image-pill {
-  max-width: 100%;
-  font-size: 13px;
-  font-weight: 500;
-}
-button.persona-image-chip {
-  min-height: 52px;
-  gap: 8px;
-  padding: 6px 12px 6px 6px;
-  border-radius: 12px;
-}
-.persona-image-chip > span {
-  display: grid;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  overflow: hidden;
-  place-items: center;
-  border-radius: 8px;
-  background: #f5f5f3;
-  font-size: 18px;
-}
-/* A place's name, about eight letters of it. */
-.persona-image-chip > b {
-  max-width: 100px;
-  overflow: hidden;
-  font-weight: inherit;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.persona-image-chip img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.persona-image-chip .persona-image-missing {
-  font-size: 0;
-}
-button.persona-image-pill {
-  min-height: 38px;
-  padding: 8px 14px;
-  border-radius: 999px;
-}
-button.persona-image-chip[aria-pressed='true'],
-button.persona-image-pill[aria-checked='true'] {
-  border-color: #bcd9ce;
-  background: #e6f3ed;
-  color: #2f6f5b;
-}
 .persona-image-check {
   display: flex;
   align-items: center;
@@ -500,6 +442,251 @@ button.persona-image-arrow {
   max-height: 50vh;
   margin: 0 auto;
   border-radius: 12px;
+}
+
+/*
+ * 이미지 생성 (2026-12-07): the tabs switch the whole window; below them the settings are on the
+ * left and what they made is on the right, each scrolling by itself.
+ */
+.post-modal.image-studio {
+  width: min(1120px, calc(100vw - 48px));
+  height: min(860px, calc(100vh - 48px));
+}
+.image-studio .managed-threads-action-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.image-studio .persona-image-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 0;
+  border-bottom: 1px solid #e0e3e9;
+  border-radius: 0;
+  background: #f1f3f7;
+}
+.image-studio .persona-image-tabs button[role='tab'] {
+  height: 48px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #5b6575;
+  font-size: 15px;
+  font-weight: 600;
+}
+.image-studio .persona-image-tabs button[role='tab']:hover {
+  color: #17202e;
+}
+.image-studio .persona-image-tabs button[role='tab'][aria-selected='true'] {
+  background: #fff;
+  box-shadow: inset 0 -3px #2f6f5b;
+  color: #17202e;
+}
+.image-studio-panes {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: 400px minmax(0, 1fr);
+}
+.image-studio-side {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid #e0e3e9;
+}
+.image-studio-settings {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px;
+  scrollbar-width: thin;
+}
+.image-studio-settings > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 0;
+}
+.image-studio-settings > section + section {
+  border-top: 1px solid #e6e9ef;
+}
+.image-studio-settings > button.persona-image-box.is-wide {
+  height: calc(100% - 40px);
+  margin: 20px 0;
+  gap: 8px;
+  font-size: 15px;
+  word-break: keep-all;
+}
+.image-studio .persona-image-heading.is-form {
+  min-height: 32px;
+}
+.image-studio .persona-image-heading h4,
+.image-studio .persona-image-heading label {
+  font-size: 15px;
+  font-weight: 700;
+}
+.image-studio .persona-image-heading button {
+  min-width: 98px;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.image-studio .persona-image-heading button:not(:hover, :disabled) {
+  border-color: #dce1e8;
+  background: #fff;
+  color: #303b4b;
+}
+.image-studio .persona-image-heading .icon {
+  width: 14px;
+  height: 14px;
+}
+.image-studio-places,
+.image-studio-hides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.image-studio-hides {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+button.image-studio-option {
+  min-height: 36px;
+  padding: 6px 8px;
+  border-color: #dce1e8;
+  color: #303b4b;
+  font-size: 13px;
+  font-weight: 500;
+}
+button.image-studio-option:hover:not(:disabled) {
+  border-color: #b9c0cc;
+  background: #f6f7fa;
+  color: #17202e;
+}
+button.image-studio-option[aria-pressed='true'],
+button.image-studio-option[aria-checked='true'],
+button.image-studio-option[aria-pressed='true']:hover:not(:disabled),
+button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
+  border-color: #4f9a80;
+  background: #e6f3ed;
+  box-shadow: inset 0 0 0 1px #4f9a80;
+  color: #2f6f5b;
+  font-weight: 600;
+}
+.image-studio-places .image-studio-option {
+  justify-content: flex-start;
+  min-height: 46px;
+  gap: 10px;
+  padding: 5px;
+}
+.image-studio-option > span {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 7px;
+  background: #edf0f5;
+}
+.image-studio-option > b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-studio-option .icon {
+  width: 16px;
+  height: 16px;
+}
+.image-studio-option img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.image-studio-option .persona-image-missing {
+  font-size: 0;
+}
+.image-studio .persona-image-fields {
+  display: block;
+  padding: 0 14px;
+}
+.image-studio .persona-image-fields .daily-field {
+  min-height: 32px;
+}
+.image-studio .persona-image-fields .daily-field + .daily-field {
+  border-top: 1px solid #edf0f5;
+}
+/* What each side does, on one line: images are made in green, drafts in the app's colour. */
+.image-studio .persona-image-note {
+  word-break: keep-all;
+}
+.image-studio-bar {
+  flex: none;
+  padding: 14px 20px;
+  border-top: 1px solid #e0e3e9;
+  background: #fff;
+}
+.image-studio-bar button {
+  min-height: 44px;
+}
+.image-studio-make button {
+  width: 100%;
+  border-color: #2f6f5b;
+  background: #2f6f5b;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+.image-studio-make button:hover:not(:disabled) {
+  border-color: #265c4b;
+  background: #265c4b;
+  color: #fff;
+}
+.image-studio-results {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: #f4f6f9;
+}
+.image-studio-results > .persona-image-heading {
+  padding: 20px 20px 14px;
+}
+.image-studio-results > p {
+  margin: auto;
+  color: #5b6575;
+  font-size: 14px;
+}
+.image-studio-grid {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 18px 14px;
+  overflow-y: auto;
+  padding: 0 20px 20px;
+  scrollbar-width: thin;
+}
+.image-studio-grid button.persona-image-slide {
+  background: #e6e9ef;
+}
+.image-studio-grid .persona-image-skeleton {
+  background-image: linear-gradient(90deg, #dde1e9 25%, #eceff4 50%, #dde1e9 75%);
+}
+.image-studio-grid .persona-image-actions button {
+  flex: 1;
+  white-space: nowrap;
+}
+@media (max-width: 1080px) {
+  .image-studio-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 760px) {
