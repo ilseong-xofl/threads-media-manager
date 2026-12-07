@@ -167,8 +167,6 @@ export interface PublicationRequest {
   topic?: string;
   /** Daily posts only (2026-11-30); absent in requests saved before kinds existed. */
   postKind?: 'daily' | 'ad' | 'image';
-  /** Daily posts only (2026-12-07), and only when staff turned the AI info mark on. */
-  madeWithAi?: true;
   comment: MobilePublication['comment'];
   media: MobilePublicationMedia[];
 }

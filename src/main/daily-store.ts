@@ -200,7 +200,6 @@ function validRequest(v: unknown, postId: string, media: number): v is Publicati
     validDailyBody(v.caption, media > 0) &&
     (v.topic === undefined || validDailyTopic(v.topic)) &&
     (v.postKind === undefined || validPostKind(v.postKind)) &&
-    (v.madeWithAi === undefined || v.madeWithAi === true) &&
     v.comment === null &&
     validManifest(v.media, media)
   );

@@ -284,10 +284,6 @@ export interface TranslateDailyRepliesInput {
   postId: string;
   threadsId?: string;
 }
-/** `madeWithAi` has Threads mark the post as AI info (2026-12-07); only a post with attachments. */
-export interface SendDailyPostInput extends DailyPostInput {
-  madeWithAi?: true;
-}
 /** [캡션 만들기] (2026-12-07) for a draft, from the images its window shows, saved or not yet. */
 export interface WriteDailyCaptionInput extends DailyPostInput {
   media: string[];
@@ -393,7 +389,7 @@ export interface DailyMethods {
   writeDailyCaption(input: WriteDailyCaptionInput): Promise<DailyCaptionResult>;
   deleteDailyPost(input: DailyPostInput): Promise<DailyResult>;
   /** Sends a draft to the phone, or repeats an unconfirmed send unchanged. */
-  sendDailyPost(input: SendDailyPostInput): Promise<DailyResult>;
+  sendDailyPost(input: DailyPostInput): Promise<DailyResult>;
   /** Takes a sent post back to a draft. */
   cancelDailySend(input: CancelDailySendInput): Promise<DailyResult>;
   /** Reads the replies of one published post from the server. */

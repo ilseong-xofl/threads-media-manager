@@ -60,8 +60,7 @@ type Dialog =
   | { kind: 'post'; postId: string }
   | { kind: 'write'; personaId: string }
   | { kind: 'cancel'; postId: string }
-  /** `madeWithAi` is "AI 정보 표시", off whenever the window opens (2026-12-07). */
-  | { kind: 'send'; postId: string; madeWithAi: boolean }
+  | { kind: 'send'; postId: string }
   | { kind: 'replies'; postId: string }
   | { kind: 'delete'; postId: string }
   | { kind: 'ments' }
@@ -305,20 +304,7 @@ export function DailyBoard({
             </strong>
           </p>
           {dialogPost.text && <p className="daily-send-text">{dialogPost.text}</p>}
-          {dialogPost.media.length > 0 && (
-            <>
-              <p>첨부 {dialogPost.media.length}개</p>
-              <label className="daily-send-ai">
-                <input
-                  type="checkbox"
-                  checked={dialog.madeWithAi}
-                  disabled={daily.busy}
-                  onChange={(event) => setDialog({ ...dialog, madeWithAi: event.target.checked })}
-                />
-                AI 정보 표시
-              </label>
-            </>
-          )}
+          {dialogPost.media.length > 0 && <p>첨부 {dialogPost.media.length}개</p>}
           <p>
             이 글을 휴대폰 대기로 보냅니다. 등록 기한은 7일이며, 실제 등록은 이 계정의 휴대폰에서
             합니다.
@@ -332,7 +318,7 @@ export function DailyBoard({
             type="button"
             className="primary"
             disabled={daily.busy}
-            onClick={() => void daily.send(dialogPost.id, dialog.madeWithAi).then(closeDialog)}
+            onClick={() => void daily.send(dialogPost.id).then(closeDialog)}
           >
             {upload?.postId === dialogPost.id
               ? `첨부 올리는 중 ${upload.done}/${upload.total}`
@@ -571,7 +557,7 @@ export function DailyBoard({
                   void images.refresh();
                 }}
                 onEdit={(post) => setDialog({ kind: 'post', postId: post.id })}
-                onSend={(post) => setDialog({ kind: 'send', postId: post.id, madeWithAi: false })}
+                onSend={(post) => setDialog({ kind: 'send', postId: post.id })}
                 onCancel={cancelSend}
                 onReplies={openReplies}
                 onDelete={(post) => setDialog({ kind: 'delete', postId: post.id })}

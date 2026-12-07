@@ -337,10 +337,8 @@ export function createDailyController(
     deletePost(postId: string) {
       return call('write', () => api.deleteDailyPost({ postId }));
     },
-    send(postId: string, madeWithAi = false) {
-      return call('write', () =>
-        api.sendDailyPost({ postId, ...(madeWithAi ? { madeWithAi } : {}) }),
-      );
+    send(postId: string) {
+      return call('write', () => api.sendDailyPost({ postId }));
     },
     cancel(input: CancelDailySendInput) {
       return call('write', () => api.cancelDailySend(input));

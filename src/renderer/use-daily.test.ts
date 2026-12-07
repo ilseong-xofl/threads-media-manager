@@ -525,12 +525,5 @@ describe('daily replies window', () => {
       text: 'cold',
       translation: '춥다',
     });
-    api.sendDailyPost.mockResolvedValue(ok('sent'));
-    await controller.send('post', true);
-    await controller.send('post');
-    expect(api.sendDailyPost.mock.calls).toEqual([
-      [{ postId: 'post', madeWithAi: true }],
-      [{ postId: 'post' }],
-    ]);
   });
 });

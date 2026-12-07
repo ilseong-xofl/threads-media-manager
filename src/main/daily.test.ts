@@ -3047,34 +3047,6 @@ describe('images of personas (2026-12-07)', () => {
     expect(daily.active).toBe(false);
   });
 
-  it('marks AI info only when it was turned on, and repeats it with the send', async () => {
-    const { daily, ok, persona, stage, server, creates } = await setup();
-    const mom = await persona();
-    const add = async (...names: string[]) => {
-      const { ids, selectionId } = stage(...names);
-      const files = names.length ? { media: ids, selectionId } : {};
-      const input = { personaId: mom.id, text: '글', fromKorean: false, ...files };
-      return ok(await daily.addPost(input)).posts.at(-1)!.id;
-    };
-    const [marked, plain, text] = [await add('a.png'), await add('b.png'), await add()];
-    server.offline = true;
-    await daily.send({ postId: marked, madeWithAi: true });
-    server.offline = false;
-    // [다시 보내기] repeats the saved request.
-    ok(await daily.send({ postId: marked }));
-    ok(await daily.send({ postId: plain }));
-    ok(await daily.send({ postId: text, madeWithAi: true }));
-    expect((creates() as PublicationRequest[]).map((request) => request.madeWithAi)).toEqual([
-      true,
-      true,
-      undefined,
-      undefined,
-    ]);
-    expect((await daily.send({ postId: plain, madeWithAi: false })).problem?.code).toBe(
-      'daily_input',
-    );
-  });
-
   it('keeps a persona while its images are made, and removes its images with it', async () => {
     const { daily, ok, persona, images } = await setup();
     const mom = await persona();

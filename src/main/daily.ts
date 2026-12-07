@@ -2164,14 +2164,9 @@ export class DailyController {
 
   send(input: unknown): Promise<DailyResult> {
     return this.mutate(async (context) => {
-      if (
-        !isObject(input) ||
-        !exactKeys(input, ['postId', ...(input.madeWithAi === undefined ? [] : ['madeWithAi'])]) ||
-        !uuid(input.postId) ||
-        (input.madeWithAi !== undefined && input.madeWithAi !== true)
-      )
+      if (!isObject(input) || !exactKeys(input, ['postId']) || !uuid(input.postId))
         return invalid();
-      const { postId, madeWithAi } = input;
+      const postId = input.postId;
       const scope = this.scope(context);
       const before = await this.options.store.read(scope);
       const current = before.posts.find((item) => item.id === postId);
@@ -2229,8 +2224,6 @@ export class DailyController {
             ...(current.topic ? { topic: current.topic } : {}),
             // Always sent by this version (2026-11-30); a post written before kinds is daily.
             postKind: current.postKind ?? 'daily',
-            // Left out when off; offered only with an attachment (2026-12-07).
-            ...(madeWithAi && files.length ? { madeWithAi } : {}),
             comment: null,
             media,
           };
