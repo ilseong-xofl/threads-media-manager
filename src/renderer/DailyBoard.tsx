@@ -66,7 +66,9 @@ type Dialog =
   | { kind: 'delete'; postId: string }
   | { kind: 'ments' }
   /** 인물 정하기, 인물·장소 and 이미지 생성 of a persona in image mode (2026-12-07). */
-  | { kind: 'person' | 'places' | 'images'; personaId: string }
+  | { kind: 'places' | 'images'; personaId: string }
+  /** `again`: opened from 인물·장소, and goes back there. */
+  | { kind: 'person'; personaId: string; again?: boolean }
   /** 장소 추가, and the window it goes back to. */
   | { kind: 'place'; personaId: string; from: 'places' | 'images' };
 
@@ -388,11 +390,18 @@ export function DailyBoard({
     const addPlace = (from: 'places' | 'images') => () =>
       setDialog({ kind: 'place', personaId, from });
     const shared = { persona: imagePersona, images };
-    if (dialog?.kind === 'person')
+    if (dialog?.kind === 'person') {
+      const leave = dialog.again ? () => setDialog({ kind: 'places', personaId }) : closeDialog;
       dialogElement = (
-        <PersonDialog {...shared} daily={daily} onSaved={closeDialog} onClose={closeDialog} />
+        <PersonDialog
+          {...shared}
+          daily={daily}
+          again={dialog.again}
+          onSaved={leave}
+          onClose={leave}
+        />
       );
-    else if (dialog?.kind === 'place') {
+    } else if (dialog?.kind === 'place') {
       const back = () => setDialog({ kind: dialog.from, personaId });
       dialogElement = <PlaceDialog {...shared} daily={daily} onSaved={back} onClose={back} />;
     } else if (dialog?.kind === 'images')
@@ -408,7 +417,7 @@ export function DailyBoard({
       dialogElement = (
         <PersonaPlacesDialog
           {...shared}
-          onPerson={() => setDialog({ kind: 'person', personaId })}
+          onPerson={() => setDialog({ kind: 'person', personaId, again: true })}
           onAddPlace={addPlace('places')}
           onClose={closeDialog}
         />

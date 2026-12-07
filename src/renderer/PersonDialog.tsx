@@ -27,12 +27,15 @@ export function PersonDialog({
   persona,
   daily,
   images,
+  again = false,
   onSaved,
   onClose,
 }: {
   persona: DailyPersona;
   daily: DailyState;
   images: PersonaImagesState;
+  /** Opened from 인물·장소, where leaving goes back to. */
+  again?: boolean;
   onSaved(): void;
   onClose(): void;
 }) {
@@ -97,6 +100,7 @@ export function PersonDialog({
         busy={saving || importing}
         focusInput={false}
         onClose={close}
+        onBack={again ? close : undefined}
       >
         <ImageTabs photoLabel="이미지 올리기" tab={tab} onChange={setTab} />
         <div className="image-studio-panes">

@@ -108,6 +108,13 @@ it('asks for a choice first, and saves a person only with both angles', () => {
   expect(start).toContain('미카 · 인물 정하기');
   expect(button(start, '후보 만들기')).not.toContain('disabled');
   expect(start).not.toContain('다른 각도');
+  // Only a window opened from another one has somewhere to go back to.
+  expect(start).not.toContain('뒤로 가기');
+  expect(
+    renderToStaticMarkup(
+      createElement(PersonDialog, { ...actions, images: images(), again: true }),
+    ),
+  ).toContain('aria-label="뒤로 가기"');
   expect(start).toContain('성별:</span><span>여성</span>');
   const known = { ...persona, description: '나이: 27세' };
   expect(
