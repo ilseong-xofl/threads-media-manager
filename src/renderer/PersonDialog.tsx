@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
-import { IMAGE_TEXT_LIMIT, PERSON_ROLE_LABELS, type PersonView } from '../shared/persona-images';
+import { PERSON_ROLE_LABELS, type ImageVia, type PersonView } from '../shared/persona-images';
 import { Icon } from './Icon';
 import { ImageItemsForm } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
@@ -8,7 +8,6 @@ import {
   ImageChoice,
   ImageGrid,
   ImageSkeleton,
-  ImageTextDialog,
   MakeButtons,
   StudioPhoto,
 } from './persona-image-parts';
@@ -44,7 +43,6 @@ export function PersonDialog({
   /** The candidate [삭제] asks about; it keeps its name once it is gone from the list. */
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   const [removing, setRemoving] = useState(false);
-  const [remaking, setRemaking] = useState<PersonView | null>(null);
   useEffect(() => {
     void open(personaId);
   }, [open, personaId]);
@@ -72,6 +70,12 @@ export function PersonDialog({
     );
     setRemoving(false);
     setDeleting(null);
+  }
+  /** Draws an angle that came out wrong once more. */
+  function remake(view: PersonView, via: ImageVia) {
+    if (!chosen) return;
+    const candidateId = chosen.id;
+    void make(window.threadsMedia.remakePersonView({ personaId, via, candidateId, view }));
   }
   async function save() {
     if (!chosen) return;
@@ -206,14 +210,26 @@ export function PersonDialog({
                           ) : url ? (
                             <div className="persona-image-shot">
                               <StudioPhoto url={url} alt={label} />
-                              <button
-                                type="button"
-                                aria-label={`${label} 재생성`}
-                                disabled={making || saving}
-                                onClick={() => setRemaking(view)}
-                              >
-                                재생성
-                              </button>
+                              <div className="persona-image-remake">
+                                <button
+                                  type="button"
+                                  aria-label={`${label} 재생성`}
+                                  disabled={making || saving || images.ways.until !== null}
+                                  onClick={() => remake(view, 'subscription')}
+                                >
+                                  재생성
+                                </button>
+                                {images.ways.api && (
+                                  <button
+                                    type="button"
+                                    aria-label={`${label} API 재생성`}
+                                    disabled={making || saving}
+                                    onClick={() => remake(view, 'api')}
+                                  >
+                                    API 재생성
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <div className="persona-image-slot" />
@@ -262,35 +278,6 @@ export function PersonDialog({
           </section>
         </div>
       </ManagedThreadsActionDialog>
-      {remaking && chosen?.views[remaking] && (
-        <ImageTextDialog
-          title={`${PERSON_ROLE_LABELS[remaking]} 재생성`}
-          label="어떻게 바꿀까요?"
-          placeholder="예: 머리를 귀 뒤로 넘김"
-          note="비워 두면 AI가 알아서 만듭니다."
-          action="재생성"
-          limit={IMAGE_TEXT_LIMIT}
-          photo={
-            <div className="persona-image-shot">
-              <StudioPhoto url={chosen.views[remaking]} />
-            </div>
-          }
-          images={images}
-          onSubmit={(request, via) => {
-            setRemaking(null);
-            void make(
-              window.threadsMedia.remakePersonView({
-                personaId,
-                via,
-                candidateId: chosen.id,
-                view: remaking,
-                request,
-              }),
-            );
-          }}
-          onClose={() => setRemaking(null)}
-        />
-      )}
       {deleting && (
         <ManagedThreadsActionDialog
           title="후보 삭제"

@@ -299,7 +299,15 @@ it('shows the saved photos, the places and a way to add one', () => {
       onClose: vi.fn(),
     }),
   );
-  for (const text of ['인물·장소', '정면', '옆면', '얼굴 확대', '안방 문 앞', '＋ 장소 추가'])
+  for (const text of [
+    '인물·장소',
+    '상세보기',
+    '정면',
+    '옆면',
+    '얼굴 확대',
+    '안방 문 앞',
+    '＋ 장소 추가',
+  ])
     expect(html).toContain(text);
 });
 

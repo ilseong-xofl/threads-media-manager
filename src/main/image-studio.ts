@@ -148,7 +148,7 @@ interface Job extends ImageJob {
   abort: AbortController;
 }
 /** This PC's photos that go with a request, by the name of their field. */
-type JobPhotos = Partial<Record<'photo' | 'front' | 'current', { id: string; ext?: string }>>;
+type JobPhotos = Partial<Record<'photo' | 'front', { id: string; ext?: string }>>;
 interface SavedPhoto {
   url: string;
   data?: Promise<Buffer>;
@@ -249,7 +249,7 @@ function imagePlan(
     images: raw.images.map((image: unknown) => {
       if (!isObject(image)) return unreadable();
       const { field, url } = image;
-      if (field === 'photo' || field === 'front' || field === 'current') return { field };
+      if (field === 'photo' || field === 'front') return { field };
       return typeof url === 'string' && signedS3Url(url) ? { url } : unreadable();
     }),
   };
@@ -449,22 +449,17 @@ export class ImageStudio {
       await this.personJob(space, via, kind, async (job) => {
         for (const view of ['side', 'face'] as const)
           if (!(await this.person(space, candidateId))[view])
-            await this.makeView(await this.renewed(context), job, view, '');
+            await this.makeView(await this.renewed(context), job, view);
       });
     });
   }
   remakePersonView(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, via, candidateId, view, request } = makeInput(value, [
-        'candidateId',
-        'view',
-        'request',
-      ]);
+      const { personaId, via, candidateId, view } = makeInput(value, ['candidateId', 'view']);
       if (view !== 'side' && view !== 'face') return invalid();
-      const wanted = line(request);
       const space = this.space(context.ownerId, personaId, PEOPLE);
       const kind = { kind: 'view', target: candidateId as string, view } as const;
-      await this.personJob(space, via, kind, (job) => this.makeView(context, job, view, wanted));
+      await this.personJob(space, via, kind, (job) => this.makeView(context, job, view));
     });
   }
   /** Takes a candidate off the list as the persona's person, and puts the one before it back. */
@@ -481,21 +476,15 @@ export class ImageStudio {
       return fail('image_busy', '만드는 중인 인물 사진이 끝난 뒤 시도해 주세요.');
     return this.job(space, via, kind, work);
   }
-  private async makeView(
-    context: ServiceBusinessContext,
-    job: Job,
-    view: PersonView,
-    request: string,
-  ) {
+  private async makeView(context: ServiceBusinessContext, job: Job, view: PersonView) {
     const { space, target } = job;
     const person = await this.person(space, target);
-    const current = request ? person[view] : undefined;
     const { id } = await this.make(
       context,
       job,
       'person-views',
-      { view, ...(current ? { request } : {}) },
-      { front: { id: person.id }, ...(current ? { current: { id: current } } : {}) },
+      { view },
+      { front: { id: person.id } },
     );
     await this.update(
       space,

@@ -68,7 +68,8 @@
 .persona-image-check {
   margin-left: auto;
 }
-.persona-image-heading > .persona-image-check + button {
+.persona-image-heading > .persona-image-check + button,
+.persona-image-heading > button + button {
   margin-left: 0;
 }
 .persona-image-ask label {
@@ -159,10 +160,16 @@
 .persona-image-shot.is-tall {
   aspect-ratio: 9 / 16;
 }
-.persona-image-shot > button {
+.persona-image-remake {
   position: absolute;
   right: 8px;
   bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.persona-image-remake button {
   min-height: 32px;
   padding: 4px 12px;
   font-size: 13px;

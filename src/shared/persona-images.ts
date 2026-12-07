@@ -230,9 +230,9 @@ export interface PersonaImageMethods {
   makePersonCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
   /** The angles a candidate does not have yet. */
   makePersonViews(input: MakeInput & { candidateId: string }): Promise<ImageResult>;
-  /** One angle made again. With a request only that is changed; without one it starts afresh. */
+  /** One angle drawn again the same way, for one that came out wrong. */
   remakePersonView(
-    input: MakeInput & { candidateId: string; view: PersonView; request: string },
+    input: MakeInput & { candidateId: string; view: PersonView },
   ): Promise<ImageResult>;
   /** Deletes a candidate with its angles from this PC; not while it is saved or its angles made. */
   deletePersonCandidate(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;

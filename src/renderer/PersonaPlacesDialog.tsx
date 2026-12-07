@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
-import { PERSON_ROLE_LABELS, PLACE_NAME_LIMIT, type PersonaPlace } from '../shared/persona-images';
+import {
+  describedItems,
+  IMAGE_FIELDS,
+  PERSON_ROLE_LABELS,
+  PLACE_NAME_LIMIT,
+  type PersonaPlace,
+} from '../shared/persona-images';
 import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { ImageTextDialog, StudioPhoto } from './persona-image-parts';
@@ -27,6 +33,8 @@ export function PersonaPlacesDialog({
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const described = describedItems(saved?.person?.description ?? '');
   async function change(action: Parameters<typeof images.run>[0], done: string) {
     setBusy(true);
     const changed = await images.run(action, done);
@@ -64,6 +72,9 @@ export function PersonaPlacesDialog({
           <section>
             <div className="persona-image-heading is-actions">
               <h4>인물</h4>
+              <button type="button" onClick={() => setReading(true)}>
+                상세보기
+              </button>
               <button type="button" onClick={onPerson}>
                 인물 다시 정하기
               </button>
@@ -119,6 +130,31 @@ export function PersonaPlacesDialog({
           </section>
         </div>
       </ManagedThreadsActionDialog>
+      {reading && (
+        <ManagedThreadsActionDialog
+          title="인물 설명"
+          busy={false}
+          focusInput={false}
+          onClose={() => setReading(false)}
+        >
+          <div className="daily-fields persona-image-fields">
+            {IMAGE_FIELDS.person.map(
+              ({ key, label }) =>
+                described[key] && (
+                  <div key={key} className="daily-field">
+                    <span className="daily-field-name">{label}:</span>
+                    <span>{described[key]}</span>
+                  </div>
+                ),
+            )}
+          </div>
+          <div className="threads-actions managed-threads-dialog-actions">
+            <button type="button" onClick={() => setReading(false)}>
+              닫기
+            </button>
+          </div>
+        </ManagedThreadsActionDialog>
+      )}
       {asking?.about === 'rename' && (
         <ImageTextDialog
           title="장소 이름 바꾸기"

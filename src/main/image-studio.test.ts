@@ -213,26 +213,14 @@ describe('people', () => {
     ]);
   });
 
-  it('changes an angle as asked from the shown photo, or makes it afresh, and drops the old one', async () => {
+  it('draws an angle again from the front photo alone and drops the old one', async () => {
     const t = await setup();
     await t.studio.makePersonCandidate({ personaId, via, items: {} });
     const candidateId = (await t.view()).people[0].id;
     await t.studio.makePersonViews({ personaId, via, candidateId });
     t.makeImage.mockClear();
-    const remake = (request: string) =>
-      t.studio.remakePersonView({ personaId, via, candidateId, view: 'side', request });
-    await remake(' 머리를 귀 뒤로 넘김 ');
-    await remake('');
+    await t.studio.remakePersonView({ personaId, via, candidateId, view: 'side' });
     expect(t.makeImage.mock.calls.map(sent)).toEqual([
-      [
-        'person-views',
-        {
-          view: 'side',
-          front: base64('image 1'),
-          current: base64('image 2'),
-          request: '머리를 귀 뒤로 넘김',
-        },
-      ],
       ['person-views', { view: 'side', front: base64('image 1') }],
     ]);
     expect(await t.peopleFiles()).toHaveLength(3);
@@ -374,7 +362,6 @@ describe('the two ways to make an image', () => {
         via: 'subscription',
         candidateId,
         view: 'side',
-        request: '',
       }),
     ).toMatchObject({ status: 'ok' });
     expect(t.personaImageRequest.mock.lastCall!.slice(1, 4)).toEqual([
@@ -391,7 +378,7 @@ describe('the two ways to make an image', () => {
     expect(t.makeImage).toHaveBeenCalledTimes(1);
     // What is saved on the server is kept as JPEG.
     expect((await t.peopleFiles()).map((name) => name.slice(-4))).toEqual(['.jpg', '.jpg']);
-    for (const images of [[{ url: 'https://example.com/a.jpg' }], [{ field: 'current' }], [{}]]) {
+    for (const images of [[{ url: 'https://example.com/a.jpg' }], [{ field: 'other' }], [{}]]) {
       t.plan.images = images;
       expect(await t.studio.makeImage(subscription)).toMatchObject({
         problem: { code: 'INVALID_RESPONSE' },
@@ -772,7 +759,7 @@ it('refuses malformed input before anything is sent', async () => {
     t.studio.makePersonCandidate({ personaId, items }),
     t.studio.makePersonCandidate({ personaId, via, items: { gender: 'a'.repeat(201) } }),
     t.studio.makePlaceCandidate({ personaId, via, items: { place: '거실\n주방' } }),
-    t.studio.remakePersonView({ personaId, via, candidateId: 'x', view: 'front', request: '' }),
+    t.studio.remakePersonView({ personaId, via, candidateId: 'x', view: 'front' }),
     t.studio.savePlace({ personaId, name: '현관', source: { path: '/etc/passwd' } }),
     t.studio.renamePlace({ personaId, placeId, name: '가'.repeat(41) }),
     t.studio.deletePlace({ personaId, placeId: '../person' }),

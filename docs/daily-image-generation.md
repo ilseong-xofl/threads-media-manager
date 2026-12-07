@@ -51,7 +51,7 @@
 | `POST /personas/:id/image-plans` (새로) | `{operation, input}`. `operation`은 `person-candidates` `person-views` `place-candidates` `place-previews` `images` 중 하나. `input`은 그 경로의 요청과 같고 사진 필드만 `true`다 | `{prompt, width, height, images:[{field} \| {url}]}`. `images`는 지시문의 번호 순서다. `field`는 `photo`·`front`·`current` 중 하나로 PC가 가진 사진이고, `url`은 저장된 사진의 S3 서명 링크다 |
 | `PUT /personas/:id/person` | `{description, images:[{role, id, size, sha256}]}`. `front`·`side`·`face` 3장 | `{version}` |
 | `POST …/person-candidates` | `{items}` | 이미지 |
-| `POST …/person-views` | `{view:'side'\|'face', front, current?, request?}` | 이미지 |
+| `POST …/person-views` | `{view:'side'\|'face', front}` | 이미지 |
 | `POST …/images` | `{shot:'full', place:{id}\|{text}, hide, hideText?, items}`, `{shot:'air', ground, items}`(`ground`는 빈 글이면 AI가 정한다) 또는 `{photo, pose}` | 이미지 |
 
 - 이미지를 답하는 다섯 경로는 API로 만들 때만 부른다. `image-plans`는 OpenAI 키가 없어도 되고 사용량에 적지 않는다.
@@ -107,7 +107,7 @@
 - **기준 사진은 3장(정면·옆면·얼굴 확대)이다.** 한 장으로 합치지 않고 따로, 이미지를 만들 때마다 같은 사진을 보낸다. 항공샷에는 얼굴 확대를 보내지 않는다.
   - 옆면은 화면 오른쪽을 보는 방향으로 고정한다.
   - 전에 만든 게시글 이미지는 기준 사진으로 쓰지 않는다. 사람이 조금씩 달라지는 것을 막기 위해서다.
-- **각도 사진의 [재생성]:** 누르면 원하는 것을 적는 칸이 나온다. 비워 두고 누르면 AI가 알아서 만든다.
+- **각도 사진의 [재생성]:** 잘못 그려진 각도를 다시 그리는 버튼이다. 누르면 묻지 않고 같은 지시로 그 각도만 다시 만든다(2026-12-07 사용자).
 - **버튼 문구는 끝맺은 말로 쓴다.** "다시"처럼 끝나지 않은 말은 쓰지 않는다.
 - **실제 생성 시험은 개발을 모두 마친 뒤 마지막에 한다.** 그때까지는 된다고 가정하고 만든다.
 - **후보는 한 장씩 만든다.** 마음에 들 때까지 만들어 쌓고, 한 명을 골라 [다른 각도 만들기]를 누른 뒤 [저장]으로 확정한다.
@@ -182,8 +182,7 @@
   - 어느 페르소나에서 열어도 같은 후보가 보이고, 만드는 중인 것도 함께 보인다. 인물 후보와 다른 각도는 모든 페르소나를 합쳐 한 번에 하나만 만들고, 만드는 동안에는 인물을 저장할 수 없다. 장소와 게시글 이미지는 이 때문에 막히지 않는다.
   - 누구를 골랐는지와 인물 설명 칸에 적은 것은 페르소나마다 따로다.
 - **다른 각도:** 후보 오른쪽에 옆면·얼굴 확대 두 칸이 있다. [다른 각도 만들기]를 누르면 고른 사람의 정면 사진을 참고해 두 장을 차례로 만든다. API가 켜져 있을 때만 아래에 [API 생성]이 보인다. 만든 각도는 후보마다 남는다.
-  - 장마다 [재생성]이 있다. 누르면 [포즈 변경]과 같은 모양의 모달로 어떻게 바꿀지 묻는다. 새 사진이 그 칸의 사진을 바꾼다.
-  - 적으면 지금 사진을 함께 보내 적은 것만 바꾼다. 비워 두면 정면 사진으로 새로 만든다.
+  - 장마다 [재생성]이 있다. 누르면 바로 정면 사진으로 그 각도를 다시 만들고, 새 사진이 그 칸의 사진을 바꾼다. API가 켜져 있을 때만 [API 재생성]도 보인다.
 - **저장:** 고른 사람의 다른 각도까지 있어야 누를 수 있다. 누르면 고른 사람의 사진 3장을 S3에 올린다. 저장한 사람은 후보 목록에서 빠진다.
 - **창을 닫을 때:** 후보가 PC에 남아서 다시 열면 보인다.
 - **다시 정하기:** 이미 정한 인물을 바꾸면 확인 창을 띄운다. 앞으로 만드는 이미지부터 새 인물이고, 이미 만든 글의 사진은 그대로다.
@@ -192,7 +191,7 @@
 
 열 머리의 [인물·장소]로 연다.
 
-- **인물:** 기준 사진 3장(정면·옆면·얼굴 확대)과 [인물 다시 정하기]가 있다.
+- **인물:** 기준 사진 3장(정면·옆면·얼굴 확대)과 [상세보기], [인물 다시 정하기]가 있다. [상세보기]는 저장된 인물 설명을 가운데 창으로 보여 준다. 저장된 인물을 지우는 버튼은 없다.
   - [인물 다시 정하기]로 열면 저장된 인물의 설명이 항목에 모두 채워져 있고, 성별만 빼고 고칠 수 있다. 나이는 저장된 값이 없으면 페르소나의 나이다.(2026-12-07 결정).
   - 이렇게 연 창은 제목 왼쪽에 뒤로 가기 화살표가 있다. 화살표, [취소], X, 저장 뒤 모두 [인물·장소]로 돌아간다(2026-12-07 결정. 저장 뒤는 제안).
 - **장소:** 카드마다 썸네일과 이름이 있고, 이름 줄 오른쪽에 이름 바꾸기·삭제 아이콘이 있다. [장소 추가]가 있다.
@@ -322,7 +321,7 @@ PC 로그인 전용이고 본인 페르소나만 다룬다. 큰 본문은 **PC �
 | `DELETE /personas/:id/places/:placeId` | | 204 |
 | `POST /personas/:id/image-plans` | `{operation, input}` | `{prompt, width, height, images:[{field} \| {url}]}` |
 | `POST …/person-candidates` | `{items}` | 이미지 |
-| `POST …/person-views` | `{view:'side'\|'face', front, current?, request?}` | 이미지 |
+| `POST …/person-views` | `{view:'side'\|'face', front}` | 이미지 |
 | `POST …/place-candidates` | `{items}` | 이미지 |
 | `POST …/place-previews` | `{photo}` | 이미지 |
 | `POST …/images` | `{shot:'full', place:{id}\|{text}, hide, hideText?, items}`, `{shot:'air', ground, items}` 또는 `{photo, pose}` | 이미지 |
@@ -341,7 +340,7 @@ PC 로그인 전용이고 본인 페르소나만 다룬다. 큰 본문은 **PC �
 - **`description`:** 그 후보를 만든 항목을 `성별: 여성\n나이: 32세`처럼 적은 문자열, 최대 2,500자.
 - **`hide`:** `none` `phone` `camera` `hat` `back` `own`. `hideText`(1~200자)는 `own`이고 적었을 때만 보낸다.
 - **`place`의 `text`, `ground`, `pose`:** 0~200자. 늘 보내고 비우면 `""`다.
-- **사진 필드:** `data:` 머리말 없는 JPEG base64. `image-plans`에서는 사진 대신 `true`다. `current`와 `request`(1~200자)는 [재생성]에 적었을 때만 함께 보낸다.
+- **사진 필드:** `data:` 머리말 없는 JPEG base64. `image-plans`에서는 사진 대신 `true`다.
 - **`GET /persona-images`:** `{personas: [...]}`로 감싼다. 인물·장소가 없는 페르소나는 빠질 수 있다. 장소는 만든 순서다.
 - **S3 링크:** 올리기 서명의 `headers`는 `content-type: image/jpeg`, `content-length`, `x-amz-checksum-sha256`, `if-none-match: *` 네 개다. 412는 이미 올라간 것으로 본다. 읽기 링크도 등록본과 같은 주소 검사를 통과해야 한다.
 - **장소 이름:** 앞뒤 공백을 뗀 한 줄 1~40자.
