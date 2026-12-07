@@ -642,12 +642,13 @@ const mobilePublications: MobilePublicationsController = new MobilePublicationsC
   prepareMedia: (root, ids, directory) =>
     prepareThreadsMedia(registry, root, ids, directory, webpToPng),
 });
+const photoToJpeg = launchPhotoToJpeg(runtimeRoot);
 /** The people, places and images of personas (2026-12-07). */
 const imageStudio = new ImageStudio({
   client: serviceClient,
   userData: app.getPath('userData'),
   service: serviceOrigin ?? 'unconfigured',
-  toJpeg: launchPhotoToJpeg(runtimeRoot),
+  toJpeg: photoToJpeg,
   pickPhoto: async () => {
     if (!window || !(await serviceAccess.allowed())) return null;
     const choice = await dialog.showOpenDialog(window, {
@@ -686,6 +687,8 @@ const daily: DailyController = new DailyController({
   composeAnswer: (persona, korean) => dailyGenerator.composeAnswer(persona, korean),
   translateReplies: (persona, post, replies) =>
     dailyGenerator.translateReplies(persona, post, replies),
+  writeCaption: (persona, recentPosts, photos) =>
+    dailyGenerator.writeCaption(persona, recentPosts, photos, photoToJpeg),
   writeItems: (persona, kind, known) => dailyGenerator.writeItems(persona, kind, known),
   images: imageStudio,
   openExternal: (url) => shell.openExternal(url, { activate: true }),

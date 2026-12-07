@@ -254,7 +254,19 @@ PC 로그인 전용이고 본인 페르소나만 다룬다. 큰 본문은 **PC �
 - **"이미지" 답:** `image/jpeg` 바이트, `no-store`.
 - **시간:** 서버가 Google을 기다리는 시간 75초 < 프록시 90초(배포 전 확인) < PC 100초(본문까지). PC가 끊으면 Google 요청도 취소한다.
 - **실패:** 409 `IMAGE_NOT_CONFIGURED`, 422 `IMAGE_REFUSED`(안전 필터), 429 `IMAGE_LIMIT`, 504 `IMAGE_TIMEOUT`, 502 `IMAGE_FAILED`, 503 `MIGRATION_REQUIRED`.
-- **등록본:** `postKind`에 `image`, 선택 필드 `madeWithAi: true`.
+- **등록본:** `postKind`에 `image`, 선택 필드 `madeWithAi: true`. 켰을 때만 넣는다.
+- **`items`:** 영어 키 객체. 적은 항목만 넣고 모두 비면 `{}`다. 값은 앞뒤 공백을 뗀 한 줄 1~200자.
+  - 인물: `gender` `age` `nationality` `height` `build` `face` `skin` `hairLength` `hairStyle` `hairColor`
+  - 장소: `place` `mood` `behind` `beyond` `wall` `floor` `props` `light`
+  - 이미지: `outfit` `shoes` `accessories` `nails` `pose` `extra`
+- **`description`:** 그 후보를 만든 항목을 `성별: 여성\n나이: 32세`처럼 적은 문자열, 최대 2,500자. 올린 사진으로 만든 인물은 `""`.
+- **`hide`:** `none` `phone` `camera` `hat` `back` `own`. `hideText`(1~200자)는 `own`이고 적었을 때만 보낸다.
+- **`place`의 `text`와 `pose`:** 0~200자. 늘 보내고 비우면 `""`다.
+- **사진 필드:** `data:` 머리말 없는 JPEG base64. `face`는 `view: 'profile'`일 때만, `current`와 `request`(1~200자)는 [재생성]에 적었을 때만 함께 보낸다.
+- **`GET /persona-images`:** `{personas: [...]}`로 감싼다. 인물·장소가 없는 페르소나는 빠질 수 있다. 장소는 만든 순서다.
+- **S3 링크:** 올리기 서명의 `headers`는 `content-type: image/jpeg`, `content-length`, `x-amz-checksum-sha256`, `if-none-match: *` 네 개다. 412는 이미 올라간 것으로 본다. 읽기 링크도 등록본과 같은 주소 검사를 통과해야 한다.
+- **장소 이름:** 앞뒤 공백을 뗀 한 줄 1~40자.
+- **오늘 날짜(계절):** 서버가 정한다.
 
 ### 생성 처리
 

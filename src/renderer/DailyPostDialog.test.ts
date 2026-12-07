@@ -53,6 +53,26 @@ it('keeps an image post what it is, with its topic (2026-12-07)', () => {
   expect(html).toContain('토픽');
 });
 
+it('offers a caption only for a draft with an image (2026-12-07)', () => {
+  const file = (kind: 'image' | 'video') => ({ id: kind, kind, name: kind, url: kind });
+  const html = (media: ReturnType<typeof file>[], onCaption?: () => Promise<null>) =>
+    renderToStaticMarkup(
+      createElement(DailyPostDialog, {
+        post: { text: '', translation: null, media },
+        persona,
+        busy: false,
+        mediaReady: true,
+        onCaption,
+        onSave: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+  const write = async () => null;
+  expect(html([file('video'), file('image')], write)).toContain('캡션 만들기');
+  expect(html([file('video')], write)).not.toContain('캡션 만들기');
+  expect(html([file('image')])).not.toContain('캡션 만들기');
+});
+
 it('has no 글 종류 in an answer window', () => {
   const reply: DailyReply = {
     threadsId: '1',

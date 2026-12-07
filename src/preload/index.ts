@@ -35,6 +35,7 @@ const api: ThreadsMediaApi = {
   saveDailyPost: (input) => ipcRenderer.invoke(IPC.saveDailyPost, input),
   deleteDailyPost: (input) => ipcRenderer.invoke(IPC.deleteDailyPost, input),
   sendDailyPost: (input) => ipcRenderer.invoke(IPC.sendDailyPost, input),
+  writeDailyCaption: (input) => ipcRenderer.invoke(IPC.writeDailyCaption, input),
   cancelDailySend: (input) => ipcRenderer.invoke(IPC.cancelDailySend, input),
   getDailyReplies: (input) => ipcRenderer.invoke(IPC.dailyReplies, input),
   translateDailyReplies: (input) => ipcRenderer.invoke(IPC.translateDailyReplies, input),

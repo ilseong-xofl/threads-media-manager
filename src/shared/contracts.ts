@@ -45,6 +45,7 @@ export const IPC = {
   saveDailyPost: 'tmm:daily:post-save',
   deleteDailyPost: 'tmm:daily:post-delete',
   sendDailyPost: 'tmm:daily:send',
+  writeDailyCaption: 'tmm:daily:caption',
   cancelDailySend: 'tmm:daily:cancel-send',
   dailyReplies: 'tmm:daily:replies',
   translateDailyReplies: 'tmm:daily:replies-translate',

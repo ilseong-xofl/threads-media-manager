@@ -25,6 +25,7 @@ const actions = () => ({
   pickMedia: vi.fn(),
   addMedia: vi.fn(),
   discardMedia: vi.fn(),
+  writeCaption: vi.fn(),
   writeImageItems: vi.fn(),
   createImageDraft: vi.fn(),
 });
@@ -59,6 +60,7 @@ it('rejects unknown daily operations and wrong argument counts before any work',
     [IPC.discardDailyMedia, []],
     [IPC.writeImageItems, [{}, {}]],
     [IPC.createImageDraft, []],
+    [IPC.writeDailyCaption, []],
   ] as const) {
     expect(() => handleDailyRequest(channel, [...args], daily)).toThrow();
   }
@@ -94,6 +96,7 @@ it('routes each fixed channel to its one action', () => {
     [IPC.discardDailyMedia, daily.discardMedia],
     [IPC.writeImageItems, daily.writeImageItems],
     [IPC.createImageDraft, daily.createImageDraft],
+    [IPC.writeDailyCaption, daily.writeCaption],
   ] as const) {
     handleDailyRequest(channel, [input], daily);
     expect(action).toHaveBeenCalledWith(input);

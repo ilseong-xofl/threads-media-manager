@@ -60,6 +60,19 @@
   color: #5b6575;
 }
 /* The text about to be sent, shown as it is in the confirmation. */
+.daily-send-ai {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.daily-send-ai input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .mobile-publication-dialog-body > p.daily-send-text {
   max-height: 220px;
   overflow-y: auto;
@@ -627,8 +640,21 @@ button.daily-card-translate:hover:not(:disabled) {
 /* One 16px space between the parts of a post's window (2026-11-24, the user's call): the
    attachments, the language, the topic, brand and product, the ment and the body. The form's
    grid gives 8px; each part's label adds the other 8. */
-.daily-post-dialog .daily-form > label {
+.daily-post-dialog .daily-form > label,
+.daily-post-dialog .daily-post-text > label {
   margin-top: 8px;
+}
+/* The body's label, with [캡션 만들기] on the right when there are images (2026-12-07). */
+.daily-post-text {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+.daily-post-text button.daily-generate {
+  min-width: 98px;
+  min-height: 34px;
+  font-size: 13px;
 }
 .daily-post-dialog .daily-form > .daily-ment-picker:not(:first-child) {
   margin-top: 8px;

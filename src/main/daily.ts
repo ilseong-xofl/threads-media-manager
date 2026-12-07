@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { CaptionLanguage } from '../shared/contracts';
 import {
+  DAILY_CAPTION_IMAGES,
   DAILY_DESCRIPTION_LIMIT,
   DAILY_KOREAN_DRAFT_LIMIT,
   DAILY_MEDIA_LIMIT,
@@ -11,6 +13,7 @@ import {
   type DailyAnswer,
   type DailyAnswerState,
   type DailyAutoRun,
+  type DailyCaptionResult,
   type DailyDraft,
   type DailyLinkResult,
   type DailyMediaResult,
@@ -121,6 +124,12 @@ interface Options {
     post: string,
     replies: { id: string; text: string }[],
   ): Promise<{ id: string; korean: string }[]>;
+  /** Writes the text of a post from its photos, with its Korean. Throws a readable ViewError. */
+  writeCaption?(
+    persona: DailyPersona,
+    recentPosts: string[],
+    photos: string[],
+  ): Promise<DailyDraft>;
   /** Writes every item of an image form for the persona. Throws a readable ViewError. */
   writeItems?(
     persona: DailyPersona,
@@ -155,6 +164,14 @@ interface Remote {
 }
 
 const RECENT_POSTS = 30;
+/** What the persona wrote lately, newest first. A post of only images or videos has no text to
+ * steer away from (2026-11-24). */
+const recentTexts = (partition: DailyPartition, personaId: string, except?: string) =>
+  partition.posts
+    .filter((post) => post.personaId === personaId && post.id !== except && post.text.trim())
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, RECENT_POSTS)
+    .map((post) => post.text);
 const LANGUAGES: CaptionLanguage[] = ['ko', 'ja', 'en'];
 const EMPTY: DailyView = {
   personas: [],
@@ -1653,13 +1670,11 @@ export class DailyController {
           const before = await this.options.store.read(scope);
           const persona = before.personas.find((p) => p.id === personaId);
           if (!persona) return fail('daily_persona', '페르소나를 찾을 수 없습니다.');
-          // A post of only images or videos has no text to steer away from (2026-11-24).
-          const recent = before.posts
-            .filter((post) => post.personaId === personaId && post.text.trim())
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            .slice(0, RECENT_POSTS)
-            .map((post) => post.text);
-          drafts = await this.options.generate(persona, recent, localDate(new Date(this.now())));
+          drafts = await this.options.generate(
+            persona,
+            recentTexts(before, personaId),
+            localDate(new Date(this.now())),
+          );
         } finally {
           // Every view built from here on, for success or failure, shows the work as over.
           this.generatingPersonaId = null;
@@ -1695,6 +1710,54 @@ export class DailyController {
       });
     } finally {
       this.generatingPersonaId = null;
+    }
+  }
+
+  /** Writes a caption for a draft from its window's images. Long-running like `generate`. */
+  async writeCaption(input: unknown): Promise<DailyCaptionResult> {
+    const { media, writeCaption: write } = this.options;
+    if (
+      !isObject(input) ||
+      !exactKeys(input, [
+        'postId',
+        'media',
+        ...(input.selectionId === undefined ? [] : ['selectionId']),
+      ]) ||
+      !uuid(input.postId) ||
+      !mediaInput(input.media) ||
+      !input.media?.length ||
+      input.media.length > DAILY_CAPTION_IMAGES ||
+      (input.selectionId !== undefined && !mediaId(input.selectionId)) ||
+      !media ||
+      !write
+    )
+      return this.respond(invalid);
+    if (this.generating)
+      return this.respond(() => fail('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
+    const { postId, media: ids, selectionId } = input;
+    let caption: DailyDraft | undefined;
+    this.describing = true;
+    try {
+      const result = await this.respond(async (context) => {
+        const scope = this.scope(context);
+        const before = await this.options.store.read(scope);
+        const post = before.posts.find((item) => item.id === postId);
+        const persona = before.personas.find((p) => p.id === post?.personaId);
+        if (!post || !persona) return fail('daily_post', '글을 찾을 수 없습니다.');
+        const files = this.chosen(scope, selectionId, ids, post.media ?? []);
+        const source = media.uploadSource(scope);
+        if (!source || files.some((file) => file.kind !== 'image')) return invalid();
+        caption = await write(
+          persona,
+          recentTexts(before, persona.id, postId),
+          files.map((file) => join(source.root, ...file.relativePath.split('/'))),
+        );
+        this.assert(context);
+        return this.options.store.read(scope);
+      });
+      return result.status === 'ok' ? { ...result, caption } : result;
+    } finally {
+      this.describing = false;
     }
   }
 
@@ -1902,6 +1965,7 @@ export class DailyController {
         !exactKeys(input, [
           'postId',
           'text',
+          ...(input.translation === undefined ? [] : ['translation']),
           ...(input.topic === undefined ? [] : ['topic']),
           ...(input.postKind === undefined ? [] : ['postKind']),
           ...(input.media === undefined ? [] : ['media']),
@@ -1909,6 +1973,7 @@ export class DailyController {
         ]) ||
         !uuid(input.postId) ||
         typeof input.text !== 'string' ||
+        (input.translation !== undefined && !validDailyTranslation(input.translation)) ||
         (input.topic !== undefined && typeof input.topic !== 'string') ||
         (input.postKind !== undefined && !postKindInput(input.postKind)) ||
         !mediaInput(input.media) ||
@@ -1923,6 +1988,7 @@ export class DailyController {
       if (topicProblem) fail('daily_topic', topicProblem);
       const postId = input.postId;
       const postKind = input.postKind;
+      const translation = input.translation as string | undefined;
       const ids = input.media;
       const selectionId = input.selectionId;
       const scope = this.scope(context);
@@ -1938,6 +2004,7 @@ export class DailyController {
         removed = before.filter((file) => !media.some((item) => item.id === file.id));
         // The Korean rendering described the old text; an edited post no longer has one.
         if (post.text !== text) post.translation = null;
+        if (translation !== undefined) post.translation = translation;
         post.text = text;
         if (topic !== undefined) post.topic = topic || null;
         if (postKind !== undefined) post.postKind = postKind;
@@ -2140,9 +2207,14 @@ export class DailyController {
 
   send(input: unknown): Promise<DailyResult> {
     return this.mutate(async (context) => {
-      if (!isObject(input) || !exactKeys(input, ['postId']) || !uuid(input.postId))
+      if (
+        !isObject(input) ||
+        !exactKeys(input, ['postId', ...(input.madeWithAi === undefined ? [] : ['madeWithAi'])]) ||
+        !uuid(input.postId) ||
+        (input.madeWithAi !== undefined && input.madeWithAi !== true)
+      )
         return invalid();
-      const postId = input.postId;
+      const { postId, madeWithAi } = input;
       const scope = this.scope(context);
       const before = await this.options.store.read(scope);
       const current = before.posts.find((item) => item.id === postId);
@@ -2200,6 +2272,8 @@ export class DailyController {
             ...(current.topic ? { topic: current.topic } : {}),
             // Always sent by this version (2026-11-30); a post written before kinds is daily.
             postKind: current.postKind ?? 'daily',
+            // Left out when off; offered only with an attachment (2026-12-07).
+            ...(madeWithAi && files.length ? { madeWithAi } : {}),
             comment: null,
             media,
           };

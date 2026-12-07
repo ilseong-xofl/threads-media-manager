@@ -342,6 +342,9 @@ async function setup() {
   );
   const openExternal = vi.fn<(url: string) => Promise<void>>(async () => {});
   const writeItems = vi.fn(async () => ({ outfit: '흰 셔츠' }));
+  const writeCaption = vi.fn<
+    (persona: DailyPersona, recentPosts: string[], photos: string[]) => Promise<DailyDraft>
+  >(async () => ({ text: 'cold today', translation: '오늘 춥다' }));
   /** The studio of images being chosen (2026-12-07). */
   const images = {
     busy: vi.fn(() => false),
@@ -447,6 +450,7 @@ async function setup() {
     translateReplies,
     composeAnswer,
     writeItems,
+    writeCaption,
     images,
     openExternal,
     now: () => new Date(Date.UTC(2026, 10, 17, 0, 0, tick++)),
@@ -489,6 +493,7 @@ async function setup() {
     replyRequest,
     translateReplies,
     writeItems,
+    writeCaption,
     images,
     openExternal,
     client,
@@ -2961,6 +2966,86 @@ describe('images of personas (2026-12-07)', () => {
     expect(media.add).toHaveBeenCalledTimes(2);
     expect(images.clear).not.toHaveBeenCalled();
     ok(await daily.state());
+  });
+
+  it('writes a caption from saved and just added images, kept with its Korean', async () => {
+    const { daily, ok, stage, writeCaption, translate } = await setup();
+    const mom = ok(
+      await daily.savePersona({
+        name: 'Mom',
+        accountId: 'account-a',
+        language: 'en',
+        description: '30, one son',
+      }),
+    ).personas[0];
+    const [earlier] = ok(await daily.generate({ personaId: mom.id })).posts;
+    const first = stage('a.png', 'b.mp4');
+    const base = { personaId: mom.id, fromKorean: false };
+    const post = ok(
+      await daily.addPost({
+        ...base,
+        text: 'old text',
+        media: first.ids,
+        selectionId: first.selectionId,
+      }),
+    ).posts.at(-1)!;
+    const second = stage('c.png');
+    const media = [second.ids[0], first.ids[0]];
+    const input = { postId: post.id, media, selectionId: second.selectionId };
+    const written = await daily.writeCaption(input);
+    expect(written.caption).toEqual({ text: 'cold today', translation: '오늘 춥다' });
+    // Nothing is saved before staff press [저장].
+    expect(written.view.posts.find((item) => item.id === post.id)?.text).toBe('old text');
+    const [persona, recent, photos] = writeCaption.mock.calls[0];
+    expect(persona.id).toBe(mom.id);
+    expect(recent).toContain(earlier.text);
+    expect(recent).not.toContain('old text');
+    expect(photos).toEqual(
+      [second, first].map(({ selectionId, ids }) =>
+        join('/work/daily-media/part', 'media', 'files', selectionId, `${ids[0]}.png`),
+      ),
+    );
+    const save = { postId: post.id, text: 'cold today', translation: '오늘 춥다' };
+    const saved = ok(await daily.savePost(save)).posts.find((item) => item.id === post.id);
+    expect(saved).toMatchObject({ text: 'cold today', translation: '오늘 춥다' });
+    expect(translate).not.toHaveBeenCalled();
+    for (const wrong of [
+      { postId: post.id, media: [] },
+      { postId: post.id, media: [first.ids[1]] },
+      { postId: post.id, media: ['f'.repeat(32)] },
+    ])
+      expect((await daily.writeCaption(wrong)).status).toBe('error');
+    expect((await daily.savePost({ ...save, translation: '' })).status).toBe('error');
+    expect(writeCaption).toHaveBeenCalledTimes(1);
+    expect(daily.active).toBe(false);
+  });
+
+  it('marks AI info only when it was turned on, and repeats it with the send', async () => {
+    const { daily, ok, persona, stage, server, creates } = await setup();
+    const mom = await persona();
+    const add = async (...names: string[]) => {
+      const { ids, selectionId } = stage(...names);
+      const files = names.length ? { media: ids, selectionId } : {};
+      const input = { personaId: mom.id, text: '글', fromKorean: false, ...files };
+      return ok(await daily.addPost(input)).posts.at(-1)!.id;
+    };
+    const [marked, plain, text] = [await add('a.png'), await add('b.png'), await add()];
+    server.offline = true;
+    await daily.send({ postId: marked, madeWithAi: true });
+    server.offline = false;
+    // [다시 보내기] repeats the saved request.
+    ok(await daily.send({ postId: marked }));
+    ok(await daily.send({ postId: plain }));
+    ok(await daily.send({ postId: text, madeWithAi: true }));
+    expect((creates() as PublicationRequest[]).map((request) => request.madeWithAi)).toEqual([
+      true,
+      true,
+      undefined,
+      undefined,
+    ]);
+    expect((await daily.send({ postId: plain, madeWithAi: false })).problem?.code).toBe(
+      'daily_input',
+    );
   });
 
   it('keeps a persona while its images are made, and removes its images with it', async () => {

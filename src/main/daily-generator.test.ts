@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DailyPersona } from '../shared/daily';
@@ -12,12 +12,14 @@ import { ViewError } from './collection';
 import {
   DailyGenerator,
   dailyArguments,
+  parseDailyCaption,
   parseDailyComposition,
   parseDailyPosts,
   parseDailyReplyTranslations,
   parseDailyTranslation,
   parseImageItems,
 } from './daily-generator';
+import { wording } from './persona-voice';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn(), execFile: vi.fn() }));
 
@@ -378,6 +380,44 @@ describe('daily post generation', () => {
     });
     for (const wrong of [{ ...items, wall: '' }, { ...items, wall: undefined }, { place: '거실' }])
       expect(() => parseImageItems(wrong, 'place')).toThrow(ViewError);
+  });
+  it('writes a caption from the photos of a post, made small in its own folder', async () => {
+    const toJpeg = vi.fn((source: string, destination: string) => writeFile(destination, source));
+    const answer = { text: ' cold today ', korean: ' 오늘 춥다 ' };
+    const { generator, requests } = setup(async (process, cwd) => {
+      expect(await readFile(join(cwd, 'image-2.jpg'), 'utf8')).toBe('/work/b.png');
+      await writeFile(join(cwd, 'result.json'), JSON.stringify(answer));
+      process.emit('close', 0);
+    });
+    const photos = ['/work/a.jpg', '/work/b.png'];
+    await expect(
+      generator.writeCaption({ ...persona, language: 'en' }, ['earlier'], photos, toJpeg),
+    ).resolves.toEqual({ text: 'cold today', translation: '오늘 춥다' });
+    const [request] = requests;
+    expect(
+      request.args
+        .filter((_, index) => request.args[index - 1] === '--image')
+        .map((p) => basename(p)),
+    ).toEqual(['image-1.jpg', 'image-2.jpg']);
+    expect(request.args.at(-1)).toContain(wording('en'));
+    expect(request.args.at(-1)).toContain('including any writing in the photos');
+    expect(JSON.parse(request.stdin)).toEqual({
+      persona: { name: persona.name, description: persona.description },
+      recentPosts: ['earlier'],
+    });
+    expect(parseDailyCaption({ text: '춥다' }, false)).toEqual({ text: '춥다', translation: null });
+    for (const [wrong, translated] of [
+      [{ text: 'cold' }, true],
+      [answer, false],
+      [{ text: 'a'.repeat(501) }, false],
+    ] as const)
+      expect(() => parseDailyCaption(wrong, translated)).toThrow(ViewError);
+    // A photo that cannot be read stops it before ChatGPT is asked.
+    toJpeg.mockRejectedValueOnce(new ViewError('photo_failed', '사진을 준비하지 못했습니다.'));
+    await expect(generator.writeCaption(persona, [], photos, toJpeg)).rejects.toMatchObject({
+      code: 'photo_failed',
+    });
+    expect(requests).toHaveLength(1);
   });
   it('trims and normalizes accepted posts', () => {
     expect(parseDailyPosts({ posts: [' 하나 \r\n둘 ', '둘', '셋'] })).toEqual([

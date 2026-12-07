@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CaptionLanguage } from '../shared/contracts';
 import {
+  DAILY_CAPTION_IMAGES,
   DAILY_KOREAN_DRAFT_LIMIT,
   DAILY_MEDIA_LIMIT,
   DAILY_TEXT_LIMIT,
   dailyTextLength,
+  type DailyDraft,
   type DailyMedia,
   type DailyPersona,
   type DailyPost,
@@ -13,6 +15,7 @@ import {
 } from '../shared/daily';
 import { MENT_BODY_LIMIT, mentLength, type Ment } from '../shared/ments';
 import { DailyMediaField } from './DailyMediaField';
+import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { MentPicker, type MentPlace } from './MentPicker';
 import { MentRegisterDialog } from './MentRegisterDialog';
@@ -45,6 +48,7 @@ export function DailyPostDialog({
   composing = false,
   replyTo,
   mediaReady = false,
+  onCaption,
   onSave,
   onClose,
 }: {
@@ -59,6 +63,8 @@ export function DailyPostDialog({
   busy: boolean;
   /** The Korean draft is being written in the persona's language. */
   composing?: boolean;
+  /** Writes a caption from these images of the window (2026-12-07); null when it could not. */
+  onCaption?(media: string[], selectionId: string | null): Promise<DailyDraft | null>;
   /**
    * `fromKorean`: the text is Korean and the persona posts in another language. `topic` is the
    * topic field as typed (a post only). `media` are the attachment ids in posting order, the
@@ -71,6 +77,7 @@ export function DailyPostDialog({
     media: string[],
     selectionId: string | null,
     postKind: DailyPostKind,
+    translation: string | null,
   ): Promise<boolean>;
   onClose(): void;
 }) {
@@ -106,7 +113,31 @@ export function DailyPostDialog({
     length <= limit &&
     media.length <= DAILY_MEDIA_LIMIT;
   const personaLanguage = languageNames[persona.language];
-  const working = busy || composing || importing;
+  const [captioning, setCaptioning] = useState(false);
+  const [confirmingCaption, setConfirmingCaption] = useState(false);
+  /** The caption written last; its Korean goes with the text as long as the text is the same. */
+  const [caption, setCaption] = useState<DailyDraft | null>(null);
+  const captionImages = media
+    .filter((file) => file.kind === 'image' && file.url)
+    .slice(0, DAILY_CAPTION_IMAGES)
+    .map((file) => file.id);
+  const translation = caption?.text === text.trim() ? caption.translation : null;
+  const meaning = caption ? translation : post?.translation;
+  async function writeCaption() {
+    setConfirmingCaption(false);
+    setCaptioning(true);
+    const written = await onCaption!(
+      captionImages,
+      captionImages.some((mediaId) => added.current.has(mediaId)) ? selectionId : null,
+    );
+    if (written) {
+      setCaption(written);
+      setText(written.text);
+      setPickedId(null);
+    }
+    setCaptioning(false);
+  }
+  const working = busy || composing || importing || captioning;
   const kind = replyTo ? '답글' : '글';
   // A post (not an answer) can take a saved ment as its body (2026-11-24).
   const [catalog, setCatalog] = useMentCatalog(!replyTo);
@@ -142,7 +173,7 @@ export function DailyPostDialog({
           const ids = media.map((file) => file.id);
           // A selection whose files were all left out is dropped on close, not sent.
           const used = ids.some((mediaId) => added.current.has(mediaId)) ? selectionId : null;
-          void onSave(text, fromKorean, topic, ids, used, postKind).then((saved) => {
+          void onSave(text, fromKorean, topic, ids, used, postKind, translation).then((saved) => {
             if (!saved) return;
             kept.current = used !== null;
             onClose();
@@ -203,7 +234,7 @@ export function DailyPostDialog({
               media={media}
               selectionId={selectionId}
               ready={mediaReady}
-              disabled={busy || composing}
+              disabled={busy || composing || captioning}
               onChange={setMedia}
               onAdd={(id, files) => {
                 selection.current = id;
@@ -258,7 +289,23 @@ export function DailyPostDialog({
               onPick={pick}
             />
           )}
-          <label htmlFor={`${id}-text`}>본문</label>
+          <div className="daily-post-text">
+            <label htmlFor={`${id}-text`}>본문</label>
+            {onCaption && captionImages.length > 0 && (
+              <button
+                type="button"
+                className="daily-generate"
+                disabled={working}
+                onClick={() => {
+                  if (text.trim()) setConfirmingCaption(true);
+                  else void writeCaption();
+                }}
+              >
+                <Icon name="sparkles" />
+                {captioning ? '쓰는 중…' : '캡션 만들기'}
+              </button>
+            )}
+          </div>
           <textarea
             id={`${id}-text`}
             value={text}
@@ -270,9 +317,9 @@ export function DailyPostDialog({
           <p id={`${id}-count`} className={`daily-form-count ${length > limit ? 'is-over' : ''}`}>
             {length} / {limit}
           </p>
-          {post?.translation && (
+          {meaning && (
             <>
-              <p className="daily-card-translation">{post.translation}</p>
+              <p className="daily-card-translation">{meaning}</p>
               <p className="daily-form-note">
                 {replyTo
                   ? '본문을 고쳐 저장하면 한국어 뜻은 지워집니다.'
@@ -300,6 +347,26 @@ export function DailyPostDialog({
           </button>
         </div>
       </form>
+      {confirmingCaption && (
+        <ManagedThreadsActionDialog
+          title="본문 바꾸기"
+          busy={false}
+          confirmation
+          onClose={() => setConfirmingCaption(false)}
+        >
+          <div className="managed-threads-confirm-copy">
+            <p>AI가 사진을 보고 쓴 캡션으로 본문을 바꿀까요? 지금 쓴 내용은 사라집니다.</p>
+          </div>
+          <div className="threads-actions managed-threads-dialog-actions">
+            <button type="button" onClick={() => setConfirmingCaption(false)}>
+              취소
+            </button>
+            <button type="button" className="primary" onClick={() => void writeCaption()}>
+              확인
+            </button>
+          </div>
+        </ManagedThreadsActionDialog>
+      )}
       {replacing && (
         <ManagedThreadsActionDialog
           title="본문 바꾸기"

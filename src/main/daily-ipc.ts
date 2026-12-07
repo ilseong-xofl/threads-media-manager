@@ -1,5 +1,6 @@
 import { IPC } from '../shared/contracts';
 import type {
+  DailyCaptionResult,
   DailyLinkResult,
   DailyMediaResult,
   DailyRepliesResult,
@@ -30,6 +31,7 @@ interface DailyActions {
   pickMedia(input: unknown): Promise<DailyMediaResult>;
   addMedia(input: unknown): Promise<DailyMediaResult>;
   discardMedia(input: unknown): Promise<void>;
+  writeCaption(input: unknown): Promise<DailyCaptionResult>;
   writeImageItems(input: unknown): Promise<ImageItemsResult>;
   createImageDraft(input: unknown): Promise<DailyResult>;
 }
@@ -62,6 +64,8 @@ export function handleDailyRequest(
       return daily.translatePost(args[0]);
     case IPC.writeImageItems:
       return daily.writeImageItems(args[0]);
+    case IPC.writeDailyCaption:
+      return daily.writeCaption(args[0]);
     case IPC.createImageDraft:
       return daily.createImageDraft(args[0]);
     case IPC.deleteDailyPost:

@@ -44,6 +44,7 @@ function setup() {
     deleteDailyAnswer: vi.fn(),
     sendDailyAnswers: vi.fn(),
     cancelDailyAnswer: vi.fn(),
+    writeDailyCaption: vi.fn(),
     writeImageItems: vi.fn(),
     createImageDraft: vi.fn(),
   };
@@ -524,5 +525,28 @@ describe('daily replies window', () => {
     expect(controller.getSnapshot().describing).toBeNull();
     api.writeImageItems.mockRejectedValueOnce(new Error('gone'));
     expect(await controller.writeItems('persona', 'place')).toBeNull();
+  });
+
+  it('sends the Korean of a caption with the text, and the AI mark only when it is on', async () => {
+    const { api, controller } = setup();
+    controller.setEnabled(true);
+    const caption = { text: 'cold', translation: '춥다' };
+    api.writeDailyCaption.mockResolvedValueOnce({ ...ok('written'), caption });
+    expect(await controller.writeCaption('post', ['a'], null)).toEqual(caption);
+    expect(api.writeDailyCaption).toHaveBeenCalledWith({ postId: 'post', media: ['a'] });
+    api.saveDailyPost.mockResolvedValue(ok('saved'));
+    await controller.savePost('post', 'cold', undefined, undefined, null, undefined, '춥다');
+    expect(api.saveDailyPost).toHaveBeenCalledWith({
+      postId: 'post',
+      text: 'cold',
+      translation: '춥다',
+    });
+    api.sendDailyPost.mockResolvedValue(ok('sent'));
+    await controller.send('post', true);
+    await controller.send('post');
+    expect(api.sendDailyPost.mock.calls).toEqual([
+      [{ postId: 'post', madeWithAi: true }],
+      [{ postId: 'post' }],
+    ]);
   });
 });

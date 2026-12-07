@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type {
   CancelDailySendInput,
+  DailyDraft,
   DailyMethods,
   DailyMode,
   DailyPostKind,
@@ -298,11 +299,14 @@ export function createDailyController(
       media?: string[],
       selectionId: string | null = null,
       postKind?: DailyPostKind,
+      /** What the text says in Korean, when a caption brought it. */
+      translation: string | null = null,
     ) {
       const saved = await call('write', () =>
         api.saveDailyPost({
           postId,
           text,
+          ...(translation ? { translation } : {}),
           ...(topic === undefined ? {} : { topic }),
           ...(postKind === undefined ? {} : { postKind }),
           ...(media === undefined ? {} : { media }),
@@ -314,6 +318,28 @@ export function createDailyController(
       return saved;
     },
     translate,
+    /** A caption for a draft from these images of its window; null when none was written. */
+    async writeCaption(
+      postId: string,
+      media: string[],
+      selectionId: string | null,
+    ): Promise<DailyDraft | null> {
+      let caption: DailyDraft | undefined;
+      const written = await call(
+        'describe',
+        async () => {
+          const result = await api.writeDailyCaption({
+            postId,
+            media,
+            ...(selectionId ? { selectionId } : {}),
+          });
+          caption = result.caption;
+          return result;
+        },
+        `${postId}:caption`,
+      );
+      return written ? (caption ?? null) : null;
+    },
     /** Every item of an image form, or null when ChatGPT could not write them. */
     async writeItems(personaId: string, kind: ImageFormKind): Promise<ImageItems | null> {
       let items: ImageItems | undefined;
@@ -335,8 +361,10 @@ export function createDailyController(
     deletePost(postId: string) {
       return call('write', () => api.deleteDailyPost({ postId }));
     },
-    send(postId: string) {
-      return call('write', () => api.sendDailyPost({ postId }));
+    send(postId: string, madeWithAi = false) {
+      return call('write', () =>
+        api.sendDailyPost({ postId, ...(madeWithAi ? { madeWithAi } : {}) }),
+      );
     },
     cancel(input: CancelDailySendInput) {
       return call('write', () => api.cancelDailySend(input));
@@ -405,6 +433,7 @@ export function useDaily(enabled: boolean) {
         translateDailyPost: (input) => window.threadsMedia.translateDailyPost(input),
         deleteDailyPost: (input) => window.threadsMedia.deleteDailyPost(input),
         sendDailyPost: (input) => window.threadsMedia.sendDailyPost(input),
+        writeDailyCaption: (input) => window.threadsMedia.writeDailyCaption(input),
         cancelDailySend: (input) => window.threadsMedia.cancelDailySend(input),
         getDailyReplies: (input) => window.threadsMedia.getDailyReplies(input),
         translateDailyReplies: (input) => window.threadsMedia.translateDailyReplies(input),
