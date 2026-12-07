@@ -106,8 +106,6 @@ interface StoredStudio {
     id: string;
     /** The items it was made with; empty when none was filled. */
     description: string;
-    /** The place with the person of a persona in it, by the persona's id. */
-    previews?: Record<string, string>;
   }[];
   /** The images for posts. One made here has no `name`; a loaded one keeps its file's. */
   images: Record<ImageShelf, StoredImage[]>;
@@ -131,8 +129,6 @@ const OUTFITS = 10;
 /** The folders of the people and of the places, beside those of the personas. */
 const PEOPLE = 'people';
 const PLACES = 'places';
-/** Why a preview was stopped: its person or its place is no longer the one to look at. */
-const UNWANTED = 'unwanted';
 
 /** One persona's folder of one employee, or a shared one. */
 interface Space {
@@ -267,8 +263,6 @@ export class ImageStudio {
   private readonly savingCandidates = new Set<{ id: unknown }>();
   /** Stops a save when the app closes. */
   private closing = new AbortController();
-  /** The places the person is being put into, by their persona and place. */
-  private readonly previews = new Map<string, Promise<void>>();
   private queue: Promise<unknown> = Promise.resolve();
   /** The signed-in employee's partition; nothing of another one is served or announced. */
   private current: string | null = null;
@@ -365,7 +359,6 @@ export class ImageStudio {
   async remove(scope: DailyScope, personaId: string): Promise<void> {
     const { directory } = this.space(scope.ownerId, personaId);
     await this.serial(() => rm(directory, { recursive: true, force: true }));
-    await this.dropPreviews(this.space(scope.ownerId, personaId, PLACES));
     await this.use(this.space(scope.ownerId, personaId, PEOPLE), null);
   }
 
@@ -481,27 +474,24 @@ export class ImageStudio {
       const { personaId, candidateId } = input(value, ['candidateId']);
       const space = this.space(context.ownerId, personaId, PEOPLE);
       await this.update(space, (studio) => {
-        this.assertIdle(
-          space,
-          candidateId,
-          'view',
-          '이 후보의 다른 각도를 다 만든 뒤 삭제해 주세요.',
-        );
+        this.assertNotSaving(candidateId);
+        if (
+          this.jobs.some(
+            (job) =>
+              job.space.directory === space.directory &&
+              job.kind === 'view' &&
+              job.target === candidateId,
+          )
+        )
+          fail('image_busy', '이 후보의 다른 각도를 다 만든 뒤 삭제해 주세요.');
         studio.people = studio.people.filter((person) => person.id !== candidateId);
       });
       this.announce(space);
     });
   }
-  /** A candidate being saved, or with a photo of this kind being made from it, is not deleted. */
-  private assertIdle(space: Space, id: unknown, kind: ImageJob['kind'], message: string): void {
+  private assertNotSaving(id: unknown): void {
     if ([...this.savingCandidates].some((candidate) => candidate.id === id))
       fail('image_busy', '이 후보를 저장하고 있어 삭제할 수 없습니다.');
-    if (
-      this.jobs.some(
-        (job) => job.space.directory === space.directory && job.kind === kind && job.target === id,
-      )
-    )
-      fail('image_busy', message);
   }
   /** Runs the save of a candidate, which cannot be deleted meanwhile. */
   private async saving(id: unknown, save: () => Promise<void>): Promise<void> {
@@ -530,7 +520,6 @@ export class ImageStudio {
             description,
             images: uploaded.map((file, index) => ({ role: PERSON_ROLES[index], ...file })),
           });
-          await this.dropPreviews(this.space(context.ownerId, personaId, PLACES));
           await this.use(space, id);
         });
         this.announce(space);
@@ -553,74 +542,12 @@ export class ImageStudio {
       });
     });
   }
-  previewPlace(value: unknown): Promise<ImageResult> {
-    return this.run(async (context) => {
-      const { personaId, via, candidateId } = makeInput(value, ['candidateId']);
-      const space = this.space(context.ownerId, personaId, PLACES);
-      const key = `${space.partition}\n${personaId}\n${JSON.stringify(candidateId)}`;
-      // Asked again for the same place: the image under way is the answer, also when it fails.
-      const asked = this.previews.has(key);
-      for (let running; (running = this.previews.get(key));) await running;
-      // Saved meanwhile: there is nothing left to look at.
-      if (asked && !(await this.read(space)).places.some(({ id }) => id === candidateId)) return;
-      const preview = this.makePreview(context, space, via, candidateId).finally(() =>
-        this.previews.delete(key),
-      );
-      this.previews.set(key, preview);
-      await preview;
-    });
-  }
-  private async makePreview(
-    context: ServiceBusinessContext,
-    space: Space,
-    via: ImageVia,
-    candidateId: unknown,
-  ) {
-    const { personaId } = space;
-    const { id, previews } = await this.place(space, candidateId);
-    if (previews?.[personaId]) return;
-    await this.job(space, via, { kind: 'preview', target: id }, async (job) => {
-      const { signal } = job.abort;
-      try {
-        const { id: made } = await this.make(context, job, 'place-previews', {}, { photo: { id } });
-        await this.update(
-          space,
-          (studio) => {
-            const place = studio.places.find((item) => item.id === id);
-            if (place && signal.reason !== UNWANTED)
-              place.previews = { ...place.previews, [personaId]: made };
-          },
-          made,
-        );
-      } catch (error) {
-        if (signal.reason !== UNWANTED) throw error;
-      }
-    });
-  }
-  /** Stops the previews under way that no one will look at any more, without a word. */
-  private stopPreviews({ directory }: Space, unwanted: (job: Job) => boolean): void {
-    for (const job of this.jobs)
-      if (job.kind === 'preview' && job.space.directory === directory && unwanted(job))
-        job.abort.abort(UNWANTED);
-  }
-  /** Drops the previews of a persona whose person is another one now, or that is gone. */
-  private async dropPreviews(space: Space): Promise<void> {
-    this.stopPreviews(space, (job) => job.space.personaId === space.personaId);
-    await this.update(space, ({ places }) => {
-      for (const { previews } of places) delete previews?.[space.personaId];
-    });
-  }
   deletePlaceCandidate(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const { personaId, candidateId } = input(value, ['candidateId']);
       const space = this.space(context.ownerId, personaId, PLACES);
       await this.update(space, (studio) => {
-        this.assertIdle(
-          space,
-          candidateId,
-          'preview',
-          '이 후보에 인물을 다 넣은 뒤 삭제해 주세요.',
-        );
+        this.assertNotSaving(candidateId);
         studio.places = studio.places.filter((place) => place.id !== candidateId);
       });
       this.announce(space);
@@ -644,7 +571,6 @@ export class ImageStudio {
             { name, image },
             uuidOf(id),
           );
-          this.stopPreviews(space, (job) => job.target === id);
           await this.update(space, (studio) => {
             studio.places = studio.places.filter((place) => place.id !== id);
           });
@@ -1192,7 +1118,6 @@ export class ImageStudio {
       return photoUrl(id);
     };
     const personUrl = (id: string) => url(id, 'jpg', shared);
-    const placeUrl = (id: string) => url(id, 'jpg', spots);
     const shelf = (images: StoredImage[]) =>
       images.map(({ id, ext, name }) => ({ id, url: url(id, ext), loaded: name !== undefined }));
     return {
@@ -1208,17 +1133,15 @@ export class ImageStudio {
             face: person.face ? personUrl(person.face) : null,
           },
         })),
-      places: studio.places.map(({ id, description, previews }) => {
-        const preview = previews?.[personaId];
-        return { id, url: placeUrl(id), description, preview: preview ? placeUrl(preview) : null };
-      }),
+      places: studio.places.map(({ id, description }) => ({
+        id,
+        url: url(id, 'jpg', spots),
+        description,
+      })),
       images: { ai: shelf(studio.images.ai), photo: shelf(studio.images.photo) },
       jobs: this.jobs
-        .filter(
-          ({ space, kind }) =>
-            [own.directory, shared.directory].includes(space.directory) ||
-            (space.directory === spots.directory &&
-              (kind === 'place' || space.personaId === personaId)),
+        .filter(({ space }) =>
+          [own, shared, spots].some(({ directory }) => directory === space.directory),
         )
         .map(({ id, kind, target, view, shelf: to }) => ({
           id,
@@ -1238,7 +1161,7 @@ function imagesOf({ people, places, images }: StoredStudio): string[] {
   return [
     ...[
       ...people.flatMap((person) => [person.id, person.side, person.face]),
-      ...places.flatMap((place) => [place.id, ...Object.values(place.previews ?? {})]),
+      ...places.map((place) => place.id),
     ].flatMap((id) => (id ? [`${id}.jpg`] : [])),
     ...[...images.ai, ...images.photo].map(({ id, ext }) => `${id}.${ext}`),
   ];

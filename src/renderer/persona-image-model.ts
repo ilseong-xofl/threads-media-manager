@@ -212,19 +212,13 @@ export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   ways: START_WAYS,
 });
 
-/**
- * A studio with the people and places of the one that arrived last: every persona shares them. The
- * previews stay the studio's own, for they show its persona's person.
- */
+/** A studio with the people and places of the one that arrived last: every persona shares them. */
 export function withShared(studio: ImageStudioView, last: ImageStudioView): ImageStudioView {
   const shared = ({ kind }: ImageJob) => ['person', 'view', 'place'].includes(kind);
   return {
     ...studio,
     people: last.people,
-    places: last.places.map((place) => ({
-      ...place,
-      preview: studio.places.find(({ id }) => id === place.id)?.preview ?? null,
-    })),
+    places: last.places,
     jobs: [...studio.jobs.filter((job) => !shared(job)), ...last.jobs.filter(shared)],
   };
 }

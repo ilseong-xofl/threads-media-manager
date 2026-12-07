@@ -83,13 +83,11 @@ const imageMessages: Record<string, string> = {
 };
 export type PersonaImageOperation =
   'list' | 'plan' | 'uploads' | 'person' | 'place' | 'delete-place';
-export type ImageOperation =
-  'person-candidates' | 'person-views' | 'place-candidates' | 'place-previews' | 'images';
+export type ImageOperation = 'person-candidates' | 'person-views' | 'place-candidates' | 'images';
 const IMAGE_OPERATIONS: ImageOperation[] = [
   'person-candidates',
   'person-views',
   'place-candidates',
-  'place-previews',
   'images',
 ];
 

@@ -126,8 +126,6 @@ export interface PlaceCandidate {
   url: string;
   /** The items it was made with; empty when none was filled. */
   description: string;
-  /** The same place with the persona's own person in it, only to look at; null until it is made. */
-  preview: string | null;
 }
 /** The two lists of the image window, each with its own choices: made by AI, or from files. */
 export type ImageShelf = 'ai' | 'photo';
@@ -150,9 +148,9 @@ export const FACE_HIDES: Record<FaceHide, string> = {
 /** One image being made. */
 export interface ImageJob {
   id: string;
-  kind: 'person' | 'view' | 'place' | 'preview' | 'image';
+  kind: 'person' | 'view' | 'place' | 'image';
   /**
-   * The candidate whose angle or preview is made, or the image whose pose is changed; null for
+   * The candidate whose angle is made, or the image whose pose is changed; null for
    * anything new.
    */
   target: string | null;
@@ -165,7 +163,6 @@ export interface ImageStudioView {
   personaId: string;
   /** The people and places are the same for every persona, and so are the jobs that make them. */
   people: PersonCandidate[];
-  /** Only the previews are the persona's own. */
   places: PlaceCandidate[];
   /** The images for posts, in the order shown. */
   images: Record<ImageShelf, PostImage[]>;
@@ -216,9 +213,7 @@ export interface PersonaImageMethods {
   /** Keeps a candidate's photos on the server as the persona's person; the others stay candidates. */
   savePerson(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   makePlaceCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
-  /** Puts the saved person into a place to look at. Made once for each place and person. */
-  previewPlace(input: MakeInput & { candidateId: string }): Promise<ImageResult>;
-  /** Deletes a candidate with its previews from this PC; not while it is saved or one is made. */
+  /** Deletes a candidate from this PC; not while it is saved. */
   deletePlaceCandidate(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   /** Keeps a candidate on the server as a place of the persona; the others stay candidates. */
   savePlace(input: PersonaInput & { name: string; candidateId: string }): Promise<ImageResult>;

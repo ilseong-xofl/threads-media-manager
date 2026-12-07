@@ -56,12 +56,7 @@ const candidate = (id: string, side: string | null = null, face: string | null =
   description: '성별: 여성',
   views: { side, face },
 });
-const place = (id: string, description = '', preview: string | null = null) => ({
-  id,
-  url: id,
-  description,
-  preview,
-});
+const place = (id: string, description = '') => ({ id, url: id, description });
 const daily = { writing: false, describing: null } as unknown as DailyState;
 const NOW = new Date(2026, 11, 7, 20).getTime();
 const images = (studio: Partial<ImageStudioView> = {}, draft: Partial<ImageDraft> = {}) =>
@@ -170,25 +165,25 @@ it('starts with the first candidate, and saves a person only with both angles', 
   expect(making).not.toMatch(/aria-label="후보 2 삭제"[^>]*disabled/);
 });
 
-it('takes the people, places and their jobs from the studio that arrived last, but no preview', () => {
+it('takes the people, places and their jobs from the studio that arrived last', () => {
   const job = (id: string, kind: ImageJob['kind']) => ({ id, kind, target: null });
   const studio: ImageStudioView = {
     ...emptyImageStudio('persona'),
     people: [candidate('old')],
-    places: [place('a', '', 'ours'), place('old')],
-    jobs: [job('done', 'person'), job('gone', 'place'), job('own', 'preview')],
+    places: [place('old')],
+    jobs: [job('done', 'person'), job('gone', 'place'), job('own', 'image')],
   };
   const last: ImageStudioView = {
     ...emptyImageStudio('other'),
     people: [candidate('a')],
-    places: [place('a', '', 'theirs'), place('b', '', 'theirs')],
-    jobs: [job('angle', 'view'), job('new', 'place'), job('theirs', 'preview')],
+    places: [place('a')],
+    jobs: [job('angle', 'view'), job('new', 'place'), job('theirs', 'image')],
   };
   expect(withShared(studio, last)).toEqual({
     ...studio,
     people: last.people,
-    places: [place('a', '', 'ours'), place('b')],
-    jobs: [job('own', 'preview'), job('angle', 'view'), job('new', 'place')],
+    places: last.places,
+    jobs: [job('own', 'image'), job('angle', 'view'), job('new', 'place')],
   });
 });
 
@@ -214,8 +209,6 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
       made: [on(post, '이미지 생성'), on(person, '이미지 생성'), on(person, '다른 각도 만들기')],
       api: on(post, 'API 생성'),
       angles: person.match(/API 생성/g)!.length,
-      person: button(place, 'API로 인물 포함하기') !== null,
-      check: !/type="checkbox"[^>]*disabled/.test(place),
       told: [post, person, place].map((html) => html.includes(note)),
     };
   };
@@ -225,24 +218,18 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
     made: all,
     api: false,
     angles: 1,
-    person: false,
-    check: true,
     told: none,
   });
   expect(state({ until: null, api: true })).toEqual({
     made: all,
     api: true,
     angles: 2,
-    person: true,
-    check: true,
     told: none,
   });
   expect(state({ until, api: true })).toEqual({
     made: none,
     api: true,
     angles: 2,
-    person: true,
-    check: false,
     told: all,
   });
   for (const [ways, buttons] of [
@@ -285,18 +272,11 @@ it('starts with the first place and its name, and saves one only with a name', (
     '만든 후보가 여기에 쌓입니다.',
   ])
     expect(start).toContain(text);
-  for (const text of ['AI 생성', 'role="tab"', '인물 포함', '장소 이름'])
-    expect(start).not.toContain(text);
+  for (const text of ['AI 생성', 'role="tab"', '장소 이름']) expect(start).not.toContain(text);
   expect(start).not.toMatch(/value="[^"]/);
   expect(button(start, '저장')).toContain('disabled');
   const all = render({ places });
-  for (const text of [
-    '2곳</span>',
-    '인물 포함',
-    '후보 1 정보',
-    '후보 2 삭제',
-    'value="안방 문 앞"',
-  ])
+  for (const text of ['2곳</span>', '후보 1 정보', '후보 2 삭제', 'value="안방 문 앞"'])
     expect(all).toContain(text);
   expect(all).toMatch(/aria-checked="true" aria-label="후보 1"/);
   expect(button(all, '저장')).not.toContain('disabled');
@@ -309,18 +289,10 @@ it('starts with the first place and its name, and saves one only with a name', (
     render({ places: [place('c')] }),
   ])
     expect(button(html, '저장')).toContain('disabled');
-  // Another candidate being made holds up no save, and a preview only the deletion of its place.
-  const making = render({
-    places,
-    jobs: [
-      { id: 'new', kind: 'place', target: null },
-      { id: 'preview', kind: 'preview', target: 'a' },
-    ],
-  });
+  // Another candidate being made holds up no save.
+  const making = render({ places, jobs: [{ id: 'new', kind: 'place', target: null }] });
   expect(button(making, '만드는 중…')).toContain('disabled');
   expect(button(making, '저장')).not.toContain('disabled');
-  expect(making).toMatch(/aria-label="후보 1 삭제"[^>]*disabled/);
-  expect(making).not.toMatch(/aria-label="후보 2 삭제"[^>]*disabled/);
 });
 
 it('shows the saved photos, the places and a way to add one', () => {

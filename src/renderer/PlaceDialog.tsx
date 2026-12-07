@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
-import { describedItems, PLACE_NAME_LIMIT, type ImageVia } from '../shared/persona-images';
+import { describedItems, PLACE_NAME_LIMIT } from '../shared/persona-images';
 import { ImageItemsForm } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
@@ -34,8 +34,6 @@ export function PlaceDialog({
   const { open, run, edit } = images;
   const [asked, setAsked] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** The candidate [인물 포함] is on for; any other one chosen shows without the person. */
-  const [personIn, setPersonIn] = useState<string | null>(null);
   /** The candidate [삭제] asks about; it keeps its name once it is gone from the list. */
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   /** The description [정보] shows. */
@@ -51,14 +49,11 @@ export function PlaceDialog({
       }));
   }, [open, edit, personaId]);
   const { places, jobs } = images.studio(personaId);
-  const { until, api } = images.ways;
   const { placeId, placeName, items } = images.draft(personaId);
   const placeJobs = jobs.filter((job) => job.kind === 'place');
   const making = asked || placeJobs.length > 0;
-  const composing = (id: string) => jobs.some((job) => job.kind === 'preview' && job.target === id);
   // The first one until staff press another.
   const chosen = places.find((place) => place.id === placeId) ?? places[0];
-  const withPerson = !!chosen && personIn === chosen.id;
   const total = places.length + placeJobs.length;
   const name = !chosen
     ? ''
@@ -68,12 +63,6 @@ export function PlaceDialog({
           .slice(0, PLACE_NAME_LIMIT)
           .join('');
 
-  /** Puts the person into a candidate; the box goes off again when that does not work. */
-  async function preview(candidateId: string, via: ImageVia = 'subscription') {
-    setPersonIn(candidateId);
-    const made = await run(window.threadsMedia.previewPlace({ personaId, via, candidateId }));
-    if (!made) setPersonIn((now) => (now === candidateId ? null : now));
-  }
   async function save() {
     if (!chosen) return;
     setSaving(true);
@@ -128,29 +117,6 @@ export function PlaceDialog({
               <div className="persona-image-heading">
                 <h4>장소 후보</h4>
                 {total > 0 && <span>{total}곳</span>}
-                {chosen && (
-                  <label className="persona-image-check">
-                    <input
-                      type="checkbox"
-                      checked={withPerson}
-                      disabled={saving || (until !== null && !withPerson && !chosen.preview)}
-                      onChange={(event) => {
-                        if (event.target.checked) void preview(chosen.id);
-                        else setPersonIn(null);
-                      }}
-                    />
-                    인물 포함
-                  </label>
-                )}
-                {chosen && !chosen.preview && api && (
-                  <button
-                    type="button"
-                    disabled={saving || composing(chosen.id)}
-                    onClick={() => void preview(chosen.id, 'api')}
-                  >
-                    API로 인물 포함하기
-                  </button>
-                )}
               </div>
               {total === 0 ? (
                 <p>만든 후보가 여기에 쌓입니다.</p>
@@ -162,22 +128,19 @@ export function PlaceDialog({
                     ...places.map((place, index) => {
                       const name = `후보 ${index + 1}`;
                       const on = place === chosen;
-                      const shown = on && withPerson;
                       return {
                         key: place.id,
                         content: (
                           <CandidateCard
                             tall
-                            url={(shown && place.preview) || place.url}
+                            url={place.url}
                             name={name}
-                            note={shown && !place.preview ? '인물 합성 중…' : undefined}
                             chosen={on}
                             disabled={saving}
-                            fixed={saving || composing(place.id)}
+                            fixed={saving}
                             onChoose={() => {
-                              if (on) return;
-                              edit(personaId, () => ({ placeId: place.id, placeName: null }));
-                              if (withPerson) void preview(place.id);
+                              if (!on)
+                                edit(personaId, () => ({ placeId: place.id, placeName: null }));
                             }}
                             onInfo={() => setReading(place.description)}
                             onDelete={() => setDeleting({ id: place.id, name })}

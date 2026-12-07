@@ -207,7 +207,6 @@ export function ImageGrid({
 export function ImageChoice({
   url,
   name,
-  note,
   chosen,
   order,
   tall = false,
@@ -217,8 +216,6 @@ export function ImageChoice({
   url: string;
   /** 후보 n, also read aloud; only read aloud when several can be chosen. */
   name: string;
-  /** Shown in place of the name, e.g. while the person is put in. */
-  note?: string;
   chosen: boolean;
   /** The place in the order pressed, when several can be chosen. */
   order?: number;
@@ -238,7 +235,7 @@ export function ImageChoice({
     >
       <StudioPhoto url={url} />
       {order === undefined ? (
-        <span className="persona-image-tag">{note ?? name}</span>
+        <span className="persona-image-tag">{name}</span>
       ) : (
         <span className="persona-image-tick">{chosen ? order : ''}</span>
       )}

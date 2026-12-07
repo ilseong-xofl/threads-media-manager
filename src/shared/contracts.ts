@@ -67,7 +67,6 @@ export const IPC = {
   deletePersonCandidate: 'tmm:image:person-delete',
   savePerson: 'tmm:image:person-save',
   makePlaceCandidate: 'tmm:image:place-make',
-  previewPlace: 'tmm:image:place-preview',
   deletePlaceCandidate: 'tmm:image:place-candidate-delete',
   savePlace: 'tmm:image:place-save',
   renamePlace: 'tmm:image:place-rename',

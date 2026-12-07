@@ -50,8 +50,7 @@
   min-height: 38px;
 }
 .persona-image-heading.is-form,
-.persona-image-heading.is-actions,
-.persona-image-heading:has(.persona-image-check) {
+.persona-image-heading.is-actions {
   align-items: center;
 }
 .persona-image-heading h4 {
@@ -64,11 +63,9 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.persona-image-heading > button,
-.persona-image-check {
+.persona-image-heading > button {
   margin-left: auto;
 }
-.persona-image-heading > .persona-image-check + button,
 .persona-image-heading > button + button {
   margin-left: 0;
 }
@@ -111,19 +108,6 @@
   background: #fff;
   color: #303b4b;
   font-size: 13px;
-}
-.persona-image-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  cursor: pointer;
-}
-.persona-image-check input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
 }
 
 /* Photos fill their frame, whatever their own shape; a post's images show whole. */
