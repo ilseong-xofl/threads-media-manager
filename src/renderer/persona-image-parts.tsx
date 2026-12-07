@@ -222,7 +222,7 @@ export function ImageChoice({
       {used || order === undefined ? (
         <span className="persona-image-tag">{used ? '사용 중' : name}</span>
       ) : (
-        <span className="persona-image-tick">{chosen ? order : ''}</span>
+        chosen && <span className="persona-image-tick">{order}</span>
       )}
     </button>
   );

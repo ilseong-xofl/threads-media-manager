@@ -346,9 +346,11 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   // One that was deleted no longer counts, and the others are numbered again.
   const picked = render(shown, { picks: ['gone', 'c', 'a'] });
   expect(picked).toContain('고른 사진 2장');
-  expect(picked.match(/persona-image-tick">[^<]*/g)).toEqual(
-    ['2', '', '1'].map((order) => `persona-image-tick">${order}`),
-  );
+  // Only a chosen photo has a number.
+  expect(picked.match(/persona-image-tick">[^<]*/g)).toEqual([
+    'persona-image-tick">2',
+    'persona-image-tick">1',
+  ]);
   expect(button(picked, '초안 만들기')).not.toContain('disabled');
   // One a post has comes last and cannot be chosen; one whose draft is gone can, at its old place.
   const used = render(
@@ -364,9 +366,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(used).not.toMatch(/aria-label="이미지 3 (정보|포즈 변경|삭제)"[^>]*disabled/);
   expect(used).toMatch(/aria-checked="true" aria-label="이미지 1"[^>]*><img[^>]*src="b"/);
   expect(used).toMatch(/src="b".*src="c".*aria-label="만드는 중".*src="a"/);
-  expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(
-    ['1', ''].map((order) => `persona-image-tick">${order}`),
-  );
+  expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(['persona-image-tick">1']);
   // One being made comes after those to choose from and holds up no deletion.
   const full = render({ ...shown, running: 4, jobs: [{ id: 'new', kind: 'image', target: null }] });
   expect(full).toContain('4장');
