@@ -55,8 +55,6 @@ export const IMAGE_FIELDS: Record<ImageFormKind, ImageField[]> = {
   }),
 };
 
-/** What a post's image says for anything left empty. */
-export const AI_CHOICE = 'AI가 정함';
 /** What a description can hold, in order: a post's image also says how it was taken. */
 export const DESCRIBED_FIELDS: Record<ImageFormKind, ImageField[]> = {
   ...IMAGE_FIELDS,

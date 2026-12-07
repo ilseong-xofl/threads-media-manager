@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DAILY_MEDIA_SCHEME } from '../shared/contracts';
 import {
-  AI_CHOICE,
   currentWays,
   DESCRIBED_FIELDS,
   describedItems,
@@ -658,21 +657,15 @@ export class ImageStudio {
       });
     });
   }
-  /**
-   * How an image is taken, in the words of the screen: a saved place by the name it has now, one
-   * left empty as the AI's choice.
-   */
+  /** How an image is taken, in the words of the screen; a saved place by the name it has now. */
   private sceneItems(personaId: string, scene: Scene): ImageItems {
     const shot = IMAGE_SHOTS[scene.shot];
-    if (scene.shot === 'air') return { shot, ground: scene.ground || AI_CHOICE };
+    if (scene.shot === 'air') return { shot, ground: scene.ground };
     const { place, hide, hideText } = scene;
     const places = this.saved.find((item) => item.personaId === personaId)?.places;
     return {
       shot,
-      place:
-        'id' in place
-          ? (places?.find(({ id }) => id === place.id)?.name ?? '')
-          : place.text || AI_CHOICE,
+      place: 'id' in place ? (places?.find(({ id }) => id === place.id)?.name ?? '') : place.text,
       hide: FACE_HIDES[hide] + (hideText ? ` (${hideText})` : ''),
     };
   }

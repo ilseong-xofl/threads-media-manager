@@ -107,7 +107,7 @@ it('tells no person apart from a list that is not known, and from a persona the 
   });
 });
 
-it('shows what was made with which items, and every item of an image', () => {
+it('shows what a person, a place or an image was made with, without what was left empty', () => {
   const render = (kind: ImageFormKind, description: string) =>
     renderToStaticMarkup(createElement(ImageDetailDialog, { kind, description, onClose: vi.fn() }));
   const html = render('person', '성별: 여성\n키: 158cm\n머리 색: 검은색: 윤기');
@@ -120,8 +120,7 @@ it('shows what was made with which items, and every item of an image', () => {
   const post = render('image', '찍는 방식: 전신샷\n얼굴 가리기: 직접 입력 (꽃다발)\n의상: 니트');
   for (const text of ['이미지 설명', '전신샷', '직접 입력 (꽃다발)', '<span>니트</span>'])
     expect(post).toContain(text);
-  expect(post.match(/AI가 정함/g)).toHaveLength(5);
-  expect(post).toMatch(/의상:.*신발:.*액세서리:.*매니큐어:.*포즈:.*그 밖에:/);
+  expect(post).not.toContain('포즈:');
   expect(render('place', '')).toContain('설명을 비워 두고 만든 후보입니다.');
 });
 
