@@ -15,7 +15,10 @@ import {
 } from '../shared/persona-images';
 import { fitCrop, integerCrop, type Size } from './crop-model';
 
-/** The examples the empty items show, in the order of `IMAGE_FIELDS`. */
+/**
+ * The examples the empty items show, in the order of `IMAGE_FIELDS`. The people are mothers in
+ * their thirties and forties, the personas this is for (2026-12-07).
+ */
 export const IMAGE_EXAMPLES: Record<ImageFormKind, string[][]> = {
   person: [
     [
@@ -26,17 +29,17 @@ export const IMAGE_EXAMPLES: Record<ImageFormKind, string[][]> = {
       '마른 체형',
       '갸름한 얼굴, 긴 속눈썹',
       '밝은 톤',
-      '허리까지',
-      '생머리, 일자 앞머리',
+      '가슴까지',
+      '생머리, 옆으로 넘긴 앞머리',
       '검은색',
     ],
     [
       '여성',
-      '29세',
+      '38세',
       '한국인',
       '164cm',
-      '보통 체형, 긴 다리',
-      '둥근 얼굴, 옅은 쌍꺼풀',
+      '보통 체형',
+      '둥근 얼굴, 옅은 눈가 주름',
       '중간 톤',
       '턱선까지',
       '끝이 안으로 말린 단발',
@@ -44,7 +47,7 @@ export const IMAGE_EXAMPLES: Record<ImageFormKind, string[][]> = {
     ],
     [
       '여성',
-      '41세',
+      '43세',
       '미국인',
       '170cm',
       '건강한 체형',
