@@ -1,8 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type {
   AIContentDraft,
   CaptionLanguage,
@@ -17,6 +16,7 @@ import {
   runProcess,
   threadsCaptionStyle,
 } from './caption-generator';
+import { boundedFile, generatedImage, imageExtension, withImageTool } from './generated-image';
 import { pythonCommand } from './python';
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -90,10 +90,7 @@ export function contentArguments(
   language: CaptionLanguage,
 ): string[] {
   const base = captionArguments(directory, images, language);
-  const end = base.indexOf('--');
-  const args = base.slice(0, end);
-  const feature = args.indexOf('image_generation');
-  args[feature - 1] = '--enable';
+  const args = withImageTool(base.slice(0, base.indexOf('--')));
   const references = images.map((image, index) => ({
     referenceImage: index + 1,
     path: join(directory, image),
@@ -148,33 +145,6 @@ export function parseContentOutput(raw: unknown, count: number): ContentOutput {
   };
 }
 
-function beneath(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return !!rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
-async function boundedFile(path: string, max: number): Promise<Buffer> {
-  if ((await realpath(path)) !== path) throw new Error('Symlink');
-  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.nlink !== 1 || info.size < 1 || info.size > max)
-      throw new Error('Invalid file');
-    const bytes = await file.readFile();
-    const after = await file.stat();
-    if (bytes.length !== info.size || after.size !== info.size || after.mtimeMs !== info.mtimeMs)
-      throw new Error('File changed');
-    return bytes;
-  } finally {
-    await file.close();
-  }
-}
-export function imageExtension(bytes: Buffer): 'png' | 'jpg' | 'webp' {
-  if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'png';
-  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'jpg';
-  if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP')
-    return 'webp';
-  throw new ViewError('content_image', '생성된 이미지 파일을 확인하지 못했습니다.');
-}
 async function safeDirectory(root: string, parts: string[]): Promise<string> {
   if ((await realpath(root)) !== root) throw new Error('Root changed');
   let path = root;
@@ -326,30 +296,16 @@ export class ContentGenerator {
         count,
       );
       const buffers: Buffer[] = [];
-      const generatedRoot = join(
-        process.env.CODEX_HOME || join(homedir(), '.codex'),
-        'generated_images',
-      );
-      for (const path of output.images) {
-        if (
-          (!beneath(directory, path) && !beneath(generatedRoot, path)) ||
-          images.some((name) => path === join(directory!, name))
-        )
-          throw new ViewError(
-            'content_image',
-            '이번 실행에서 생성한 이미지 경로를 확인하지 못했습니다.',
-          );
-        if ((await lstat(path)).mtimeMs < started - 2000)
-          throw new ViewError('content_image', '새로 생성된 이미지가 아닙니다.');
-        const bytes = await boundedFile(path, MAX_FILE);
-        imageExtension(bytes);
-        if (!this.validateImage(bytes))
-          throw new ViewError(
-            'content_image',
-            '생성된 이미지가 손상되었거나 크기 한도를 초과했습니다.',
-          );
-        buffers.push(bytes);
-      }
+      for (const path of output.images)
+        buffers.push(
+          await generatedImage(path, {
+            directory,
+            codexHome: process.env.CODEX_HOME || join(homedir(), '.codex'),
+            inputs: images,
+            started,
+            valid: this.validateImage,
+          }),
+        );
       this.check();
       return {
         status: 'generated',
