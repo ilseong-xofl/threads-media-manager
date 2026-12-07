@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   DESCRIBED_FIELDS,
   describedItems,
@@ -6,7 +6,10 @@ import {
   type ImageVia,
 } from '../shared/persona-images';
 import { Icon } from './Icon';
-import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
+import {
+  cancelManagedThreadsDialog,
+  ManagedThreadsActionDialog,
+} from './ManagedThreadsActionDialog';
 import { limitTime } from './persona-image-model';
 import type { PersonaImagesState } from './use-persona-images';
 
@@ -231,6 +234,7 @@ export function ImageChoice({
 export function CandidateCard({
   fixed,
   onInfo,
+  onZoom,
   onDelete,
   children,
   ...choice
@@ -238,6 +242,8 @@ export function CandidateCard({
   /** It cannot be deleted now. */
   fixed: boolean;
   onInfo(): void;
+  /** Shows it large, from a button in the corner. */
+  onZoom?(): void;
   onDelete(): void;
   /** More to press on the photo. */
   children?: ReactNode;
@@ -254,6 +260,17 @@ export function CandidateCard({
       >
         <Icon name="notice" />
       </button>
+      {onZoom && (
+        <button
+          type="button"
+          className="daily-icon-button is-info is-zoom"
+          aria-label={`${choice.name} 확대`}
+          title="확대"
+          onClick={onZoom}
+        >
+          <Icon name="zoom" />
+        </button>
+      )}
       {children}
       <button
         type="button"
@@ -266,6 +283,38 @@ export function CandidateCard({
         <Icon name="trash" />
       </button>
     </div>
+  );
+}
+/** A photo as large as the window allows; a press anywhere or Esc closes it. */
+export function ImageZoomDialog({
+  url,
+  name,
+  onClose,
+}: {
+  url: string;
+  name: string;
+  onClose(): void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  // Closed while still in the page, so that the focus goes back to the button pressed.
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="persona-image-zoom"
+      aria-label={`${name} 확대`}
+      onCancel={(event) => cancelManagedThreadsDialog(event, false, onClose)}
+      onClick={onClose}
+    >
+      <StudioPhoto url={url} alt={name} />
+      <button type="button" className="icon-button" aria-label="닫기" title="닫기">
+        <Icon name="close" />
+      </button>
+    </dialog>
   );
 }
 /** Asks before a candidate or an image is deleted. */

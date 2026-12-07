@@ -232,6 +232,9 @@ button.persona-image-slide.is-used {
   top: 12px;
   bottom: auto;
 }
+.persona-image-candidate button.is-info:has(+ .is-zoom) {
+  right: 48px;
+}
 .persona-image-candidate button.daily-icon-button,
 .persona-image-remake button {
   min-width: 30px;
@@ -242,7 +245,7 @@ button.persona-image-slide.is-used {
   padding: 0 7px;
   border: 0;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.5);
   color: #303b4b;
   font-size: 12px;
 }
@@ -264,6 +267,34 @@ button.persona-image-slide.is-used {
 .persona-image-candidate .is-info .icon {
   width: 18px;
   height: 18px;
+}
+/* Over everything, with the photo as large as it fits. */
+.persona-image-zoom {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  padding: 16px;
+  border: 0;
+  background: transparent;
+  cursor: zoom-out;
+}
+.persona-image-zoom::backdrop {
+  background: rgba(15, 20, 30, 0.82);
+}
+.persona-image-zoom img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.persona-image-zoom .persona-image-missing {
+  color: #fff;
+}
+.persona-image-zoom .icon-button {
+  position: absolute;
+  top: 20px;
+  right: 20px;
 }
 /* In the middle of the height of the button across from it. */
 .persona-image-tag {

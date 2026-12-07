@@ -339,7 +339,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   for (const text of ['장소', '안방 문 앞', '얼굴 가리기']) expect(floor).not.toContain(text);
   const all = render(shown);
   expect(all).toContain('3장 · 게시글에 올릴 사진을 누르세요');
-  for (const name of ['정보', '포즈 변경', '삭제'])
+  for (const name of ['정보', '확대', '포즈 변경', '삭제'])
     expect(all).toMatch(new RegExp(`aria-label="이미지 3 ${name}"`));
   for (const text of ['API 포즈 변경', '저장', '불러오기', 'role="tab"'])
     expect(all).not.toContain(text);
@@ -363,7 +363,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(used).toContain('고른 사진 1장');
   expect(used).toMatch(/aria-checked="false" aria-label="이미지 3 사용 중"[^>]*disabled/);
   expect(used).toContain('persona-image-tag">사용 중</span>');
-  expect(used).not.toMatch(/aria-label="이미지 3 (정보|포즈 변경|삭제)"[^>]*disabled/);
+  expect(used).not.toMatch(/aria-label="이미지 3 (정보|확대|포즈 변경|삭제)"[^>]*disabled/);
   expect(used).toMatch(/aria-checked="true" aria-label="이미지 1"[^>]*><img[^>]*src="b"/);
   expect(used).toMatch(/src="b".*src="c".*aria-label="만드는 중".*src="a"/);
   expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(['persona-image-tick">1']);
@@ -390,7 +390,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
     expect(posing).toMatch(new RegExp(`aria-label="이미지 ${name}"[^>]*disabled`));
   for (const name of ['이미지 생성', 'API 생성'])
     expect(button(posing, name)).toContain('disabled');
-  expect(posing).not.toMatch(/aria-label="이미지 1( 정보)?"[^>]*disabled/);
+  expect(posing).not.toMatch(/aria-label="이미지 1( 정보| 확대)?"[^>]*disabled/);
   expect(button(posing, '초안 만들기')).not.toContain('disabled');
   const limited = render({ ...shown, ways: { until: NOW + 1, api: true } });
   expect(limited).toMatch(/aria-label="이미지 1 포즈 변경"[^>]*disabled/);

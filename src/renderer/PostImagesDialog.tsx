@@ -19,6 +19,7 @@ import {
   ImageDetailDialog,
   ImageGrid,
   ImageSkeleton,
+  ImageZoomDialog,
   MakeButtons,
   RemakeButtons,
   StudioPhoto,
@@ -59,6 +60,8 @@ export function PostImagesDialog({
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   /** The description [정보] shows. */
   const [reading, setReading] = useState<string | null>(null);
+  /** The photo [확대] shows. */
+  const [zoomed, setZoomed] = useState<{ url: string; name: string } | null>(null);
   useEffect(() => {
     void open(personaId);
   }, [open, personaId]);
@@ -119,6 +122,7 @@ export function PostImagesDialog({
           fixed={drafting || posing}
           onChoose={() => choose(id)}
           onInfo={() => setReading(description)}
+          onZoom={() => setZoomed({ url, name })}
           onDelete={() => setDeleting({ id, name })}
         >
           <RemakeButtons
@@ -389,6 +393,7 @@ export function PostImagesDialog({
       {reading !== null && (
         <ImageDetailDialog kind="image" description={reading} onClose={() => setReading(null)} />
       )}
+      {zoomed && <ImageZoomDialog {...zoomed} onClose={() => setZoomed(null)} />}
       {deleting && (
         <CandidateDeleteDialog
           title="이미지 삭제"

@@ -8,6 +8,7 @@ type IconName =
   | 'download'
   | 'upload'
   | 'search'
+  | 'zoom'
   | 'left'
   | 'right'
   | 'close'
@@ -49,6 +50,7 @@ const paths: Record<IconName, string> = {
   upload: 'M12 16V3m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
   search: 'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
+  zoom: 'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM10 6.5v7M6.5 10h7',
   left: 'm14 5-7 7 7 7',
   right: 'm10 5 7 7-7 7',
   close: 'm6 6 12 12M6 18 18 6',
