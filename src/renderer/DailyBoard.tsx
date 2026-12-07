@@ -849,7 +849,7 @@ function PersonaColumn({
             <>
               <button
                 type="button"
-                className={`daily-generate ${images.kind === 'none' ? 'is-first' : ''}`}
+                className={`daily-generate ${images.kind === 'none' ? 'is-first' : 'is-plain'}`}
                 disabled={images.kind === 'loading'}
                 onClick={
                   images.kind === 'none'
@@ -875,7 +875,7 @@ function PersonaColumn({
               </button>
               <button
                 type="button"
-                className="daily-generate"
+                className="daily-generate is-image"
                 disabled={images.kind !== 'ready'}
                 title={
                   images.kind === 'none' ? '인물을 정하면 이미지를 만들 수 있습니다.' : undefined

@@ -330,6 +330,27 @@ button.daily-generate.is-first:hover:not(:disabled) {
   background: #4f51c5;
   color: #fff;
 }
+/* Image mode (2026-12-07): making images in the mode's green, the person and places in grey. */
+button.daily-generate.is-image {
+  border-color: #bcd9ce;
+  background: #e6f3ed;
+  color: #2f6f5b;
+}
+button.daily-generate.is-image:hover:not(:disabled) {
+  border-color: #9cc6b6;
+  background: #d5eae1;
+  color: #265c4b;
+}
+button.daily-generate.is-plain {
+  border-color: #cdd2db;
+  background: #e9ebf0;
+  color: #333c4a;
+}
+button.daily-generate.is-plain:hover:not(:disabled) {
+  border-color: #b9c0cc;
+  background: #dfe2e9;
+  color: #17202e;
+}
 button.daily-generate:disabled {
   border-color: #e0e3e9;
   background: #f0f1f5;
