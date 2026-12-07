@@ -89,7 +89,6 @@ export function PostImagesDialog({
   return (
     <ManagedThreadsActionDialog
       title={`${persona.name} · 이미지 생성`}
-      subtitle="게시글에 올릴 사진"
       className="persona-image-dialog"
       busy={drafting}
       focusInput={false}

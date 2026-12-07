@@ -45,7 +45,6 @@ export function PersonaPlacesDialog({
     <>
       <ManagedThreadsActionDialog
         title={`${persona.name} · 인물·장소`}
-        subtitle={`인물 1명 · 장소 ${places.length}곳`}
         className="persona-image-dialog"
         busy={busy}
         focusInput={false}
