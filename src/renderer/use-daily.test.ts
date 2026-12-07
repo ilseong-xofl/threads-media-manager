@@ -517,18 +517,17 @@ describe('daily replies window', () => {
     controller.setEnabled(true);
     const answer = deferred<DailyResult & { items?: Record<string, string> }>();
     api.writeImageItems.mockReturnValueOnce(answer.promise);
-    const writing = controller.writeItems('persona', 'place');
-    expect(controller.getSnapshot().describing).toBe('persona:place');
+    const writing = controller.writeItems('persona', 'full');
+    expect(controller.getSnapshot().describing).toBe('persona:image');
     expect(await controller.generate('persona')).toBe(false);
-    answer.resolve({ ...ok('written'), items: { place: '현관문 앞' } });
-    expect(await writing).toEqual({ place: '현관문 앞' });
-    expect(api.writeImageItems).toHaveBeenCalledWith({ personaId: 'persona', kind: 'place' });
+    answer.resolve({ ...ok('written'), items: { outfit: '검은 코트' } });
+    expect(await writing).toEqual({ outfit: '검은 코트' });
+    expect(api.writeImageItems).toHaveBeenCalledWith({ personaId: 'persona', shot: 'full' });
     expect(controller.getSnapshot().describing).toBeNull();
     api.writeImageItems.mockRejectedValueOnce(new Error('gone'));
-    expect(await controller.writeItems('persona', 'image', 'air')).toBeNull();
+    expect(await controller.writeItems('persona', 'air')).toBeNull();
     expect(api.writeImageItems).toHaveBeenLastCalledWith({
       personaId: 'persona',
-      kind: 'image',
       shot: 'air',
     });
   });

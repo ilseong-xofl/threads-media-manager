@@ -9,13 +9,11 @@ import {
   type ImageShot,
   type ImageStudioView,
   type PersonaImages,
-  type PhotoCrop,
   type PostImage,
 } from '../shared/persona-images';
 import asphalt from './assets/floor-asphalt.jpg';
 import crosswalk from './assets/floor-crosswalk.jpg';
 import paving from './assets/floor-paving.jpg';
-import { fitCrop, integerCrop, type Size } from './crop-model';
 
 /**
  * The examples the empty items show, in the order of `IMAGE_FIELDS`. The people are mothers in
@@ -175,9 +173,8 @@ export interface ImageDraft {
   /** The candidates pressed last. */
   personId: string | null;
   placeId: string | null;
-  /** The name of the place to save: of a candidate, and of the uploaded photo. */
-  placeName: string;
-  photoName: string;
+  /** The name typed for a candidate; until then, and for any other, it is its '장소' item. */
+  placeName: { id: string; name: string } | null;
   /** How an image for a post is taken. What was chosen for the other way stays. */
   shot: ImageShot;
   /** `full`: at a saved place, or at the typed one, and how the face is hidden. */
@@ -195,8 +192,7 @@ export const emptyImageDraft: ImageDraft = {
   items: { person: {}, place: {}, image: {} },
   personId: null,
   placeId: null,
-  placeName: '',
-  photoName: '',
+  placeName: null,
   shot: 'full',
   spotId: null,
   spotText: '',
@@ -210,20 +206,26 @@ export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   personaId,
   people: [],
   places: [],
-  placePhoto: null,
   images: { ai: [], photo: [] },
   jobs: [],
   running: 0,
   ways: START_WAYS,
 });
 
-/** A studio with the people of the one that arrived last: every persona shares them. */
-export function withPeople(studio: ImageStudioView, last: ImageStudioView): ImageStudioView {
-  const ofPeople = ({ kind }: ImageJob) => kind === 'person' || kind === 'view';
+/**
+ * A studio with the people and places of the one that arrived last: every persona shares them. The
+ * previews stay the studio's own, for they show its persona's person.
+ */
+export function withShared(studio: ImageStudioView, last: ImageStudioView): ImageStudioView {
+  const shared = ({ kind }: ImageJob) => ['person', 'view', 'place'].includes(kind);
   return {
     ...studio,
     people: last.people,
-    jobs: [...studio.jobs.filter((job) => !ofPeople(job)), ...last.jobs.filter(ofPeople)],
+    places: last.places.map((place) => ({
+      ...place,
+      preview: studio.places.find(({ id }) => id === place.id)?.preview ?? null,
+    })),
+    jobs: [...studio.jobs.filter((job) => !shared(job)), ...last.jobs.filter(shared)],
   };
 }
 
@@ -263,8 +265,3 @@ export function personaImageState(
   const person = saved.find((item) => item.personaId === persona.id)?.person;
   return { kind: person ? 'ready' : 'none' };
 }
-
-/** The part of an uploaded photo a place starts from: 9:16, in the middle. */
-export const placeCrop = (photo: Size): PhotoCrop => integerCrop(fitCrop(photo, 9 / 16), photo);
-export const sameCrop = (a: PhotoCrop, b: PhotoCrop) =>
-  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;

@@ -11,7 +11,6 @@ import type {
   SaveDailyPersonaInput,
 } from '../shared/daily';
 import type {
-  WrittenFormKind,
   ImageItems,
   ImageShelf,
   ImageShot,
@@ -31,7 +30,7 @@ export interface DailyViewState {
   translating: string | null;
   /** A Korean draft is being written in a persona's language. */
   composing: boolean;
-  /** The image form whose items ChatGPT is writing (`dailyItemsKey`), until the call returns. */
+  /** The image whose items ChatGPT is writing (`dailyItemsKey`), until the call returns. */
   describing: string | null;
   /** The replies of the open replies window, once read. */
   replies: DailyReplyThread | null;
@@ -66,7 +65,7 @@ const chatting = (state: DailyViewState) =>
   state.composing ||
   state.describing !== null ||
   state.translatingReplies !== null;
-export const dailyItemsKey = (personaId: string, kind: WrittenFormKind) => `${personaId}:${kind}`;
+export const dailyItemsKey = (personaId: string) => `${personaId}:image`;
 
 /**
  * Applies every mutation result's view and ignores late answers: results from before a
@@ -341,21 +340,17 @@ export function createDailyController(
       );
       return written ? (caption ?? null) : null;
     },
-    /** Every item of an image form, or null when ChatGPT could not write them. */
-    async writeItems(
-      personaId: string,
-      kind: WrittenFormKind,
-      shot?: ImageShot,
-    ): Promise<ImageItems | null> {
+    /** Every item of a post's image, or null when ChatGPT could not write them. */
+    async writeItems(personaId: string, shot: ImageShot): Promise<ImageItems | null> {
       let items: ImageItems | undefined;
       const written = await call(
         'describe',
         async () => {
-          const result = await api.writeImageItems({ personaId, kind, ...(shot ? { shot } : {}) });
+          const result = await api.writeImageItems({ personaId, shot });
           items = result.items;
           return result;
         },
-        dailyItemsKey(personaId, kind),
+        dailyItemsKey(personaId),
       );
       return written ? (items ?? null) : null;
     },

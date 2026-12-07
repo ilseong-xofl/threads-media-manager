@@ -33,12 +33,7 @@ import {
   dailyTopicValue,
 } from '../shared/daily';
 import type { MobilePublication } from '../shared/mobile-publications';
-import type {
-  ImageItems,
-  ImageItemsResult,
-  ImageShot,
-  WrittenFormKind,
-} from '../shared/persona-images';
+import type { ImageItems, ImageItemsResult, ImageShot } from '../shared/persona-images';
 import { ViewError } from './collection';
 import type { DailyMediaLibrary, StoredDailyMedia } from './daily-media';
 import {
@@ -130,12 +125,11 @@ interface Options {
     recentPosts: string[],
     photos: string[],
   ): Promise<DailyDraft>;
-  /** Writes every item of an image form for the persona. Throws a readable ViewError. */
+  /** Writes every item of a post's image for the persona. Throws a readable ViewError. */
   writeItems?(
     persona: DailyPersona,
-    kind: WrittenFormKind,
     known: { today: string; avoid: string[]; looks?: string },
-    shot?: ImageShot,
+    shot: ImageShot,
   ): Promise<ImageItems>;
   /** The images of personas not in a post yet (2026-12-07); left out where none are made. */
   images?: Pick<ImageStudio, 'busy' | 'remove' | 'about' | 'chosen' | 'clear'>;
@@ -1764,22 +1758,20 @@ export class DailyController {
     }
   }
 
-  /** Writes every item of one of the persona's image forms. Long-running like `generate`. */
+  /** Writes every item of an image for a post of the persona. Long-running like `generate`. */
   async writeImageItems(input: unknown): Promise<ImageItemsResult> {
     if (
       !isObject(input) ||
-      !exactKeys(input, ['personaId', 'kind', ...(input.kind === 'image' ? ['shot'] : [])]) ||
+      !exactKeys(input, ['personaId', 'shot']) ||
       !uuid(input.personaId) ||
-      (input.kind === 'image' && input.shot !== 'full' && input.shot !== 'air') ||
-      (input.kind !== 'place' && input.kind !== 'image') ||
+      (input.shot !== 'full' && input.shot !== 'air') ||
       !this.options.writeItems ||
       !this.options.images
     )
       return this.respond(invalid);
     if (this.generating)
       return this.respond(() => fail('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
-    const { personaId, kind } = input;
-    const shot = input.shot as ImageShot | undefined;
+    const { personaId, shot } = input;
     const { writeItems: write, images } = this.options;
     let items: ImageItems | undefined;
     this.describing = true;
@@ -1791,9 +1783,9 @@ export class DailyController {
         if (!persona) return fail('daily_persona', '페르소나를 찾을 수 없습니다.');
         const known = {
           today: localDate(new Date(this.now())),
-          ...(await images.about(scope, personaId, kind)),
+          ...(await images.about(scope, personaId)),
         };
-        items = await write(persona, kind, known, shot);
+        items = await write(persona, known, shot);
         this.assert(context);
         return this.options.store.read(scope);
       });

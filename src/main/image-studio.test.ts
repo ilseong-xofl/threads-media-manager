@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ImageStudioView, PhotoCrop, PersonRole } from '../shared/persona-images';
+import type { ImageStudioView, PersonRole } from '../shared/persona-images';
 import { ViewError } from './collection';
 import { DailyMediaLibrary, stageDailyFile } from './daily-media';
 import { ImageStudio, imageFolderName } from './image-studio';
@@ -83,13 +83,9 @@ async function setup() {
     personaImageRequest,
     makeImage,
   };
-  const toJpeg = vi.fn(async (source: string, destination: string, crop?: PhotoCrop) => {
-    await copyFile(source, destination);
-    return crop ? { width: crop.width, height: crop.height } : { width: 640, height: 480 };
-  });
+  const toJpeg = vi.fn((source: string, destination: string) => copyFile(source, destination));
   const upload = vi.fn<typeof uploadPublicationFile>(async () => {});
   const views: ImageStudioView[] = [];
-  const pickPhoto = vi.fn<() => Promise<string | null>>(async () => null);
   const download = vi.fn<typeof fetch>(async () => new Response('saved photo'));
   const clock = { now: new Date(2026, 11, 7, 9, 5, 3) };
   const work: { folder: string | null } = { folder: join(userData, 'work') };
@@ -101,7 +97,6 @@ async function setup() {
     service: 'https://admin.example.test',
     subscription: { make: subscribe },
     toJpeg,
-    pickPhoto,
     pickImages,
     workFolder: () => work.folder,
     now: () => clock.now,
@@ -149,7 +144,6 @@ async function setup() {
     toJpeg,
     upload,
     views,
-    pickPhoto,
     pickImages,
     work,
     userData,
@@ -332,10 +326,12 @@ describe('people', () => {
       problem: { code: 'image_busy' },
     });
     expect(await t.studio.makePlaceCandidate(person)).toMatchObject({ status: 'ok' });
-    const source = { candidateId: (await t.view(other)).places[0].id };
-    expect(await t.studio.savePlace({ personaId: other, name: '안방', source })).toMatchObject({
-      status: 'ok',
-    });
+    const candidateId = (await t.view(other)).places[0].id;
+    expect(await t.studio.savePlace({ personaId: other, name: '안방', candidateId })).toMatchObject(
+      {
+        status: 'ok',
+      },
+    );
     // Only the persona it is made for waits with its deletion.
     expect([t.studio.busy(personaId), t.studio.busy(other)]).toEqual([true, false]);
     release();
@@ -510,33 +506,87 @@ describe('the two ways to make an image', () => {
 });
 
 describe('places', () => {
-  it('puts the person into a candidate once and saves the place without the person', async () => {
+  const ids = async (t: Awaited<ReturnType<typeof setup>>, of = personaId) =>
+    (await t.view(of)).places.map(({ id }) => id);
+  const placeFiles = (t: Awaited<ReturnType<typeof setup>>) => t.files(undefined, 'places');
+  const other = randomUUID();
+
+  it('puts the person into a candidate once, and a save takes only that candidate off the list', async () => {
     const t = await setup();
-    await t.studio.makePlaceCandidate({ personaId, via, items: { place: '안방 문 앞' } });
-    const [{ id: candidateId, place }] = (await t.view()).places;
-    expect(place).toBe('안방 문 앞');
-    const source = { candidateId };
-    await t.studio.previewPlace({ personaId, via, candidateId });
-    await t.studio.previewPlace({ personaId, via, candidateId });
+    const items = { place: ' 안방 문 앞 ', wall: '흰 벽', floor: '' };
+    await t.studio.makePlaceCandidate({ personaId, via, items });
+    await t.studio.makePlaceCandidate({ personaId, via, items: {} });
+    const [{ id: candidateId, description }, second] = (await t.view()).places;
+    expect([description, second.description]).toEqual(['장소: 안방 문 앞\n벽: 흰 벽', '']);
+    for (const id of [personaId, personaId, other])
+      await t.studio.previewPlace({ personaId: id, via, candidateId });
     expect(t.makeImage.mock.calls.map(sent)).toEqual([
-      ['place-candidates', { items: { place: '안방 문 앞' } }],
+      ['place-candidates', { items: { place: '안방 문 앞', wall: '흰 벽' } }],
+      ['place-candidates', { items: {} }],
+      ['place-previews', { photo: base64('image 1') }],
       ['place-previews', { photo: base64('image 1') }],
     ]);
-    expect(await t.studio.savePlace({ personaId, name: ' ', source })).toMatchObject({
+    expect(await t.studio.savePlace({ personaId, name: ' ', candidateId })).toMatchObject({
       problem: { code: 'image_input' },
     });
-    await t.studio.savePlace({ personaId, name: ' 안방 ', source });
+    await t.studio.savePlace({ personaId, name: ' 안방 ', candidateId });
     const body = t.personaImageRequest.mock.lastCall!;
     expect(body[3]).toMatchObject({ name: '안방', image: { size: 7 } });
     expect(body[4]!.replaceAll('-', '')).toBe(candidateId);
-    expect(await t.files()).toEqual([]);
+    expect(await ids(t)).toEqual([second.id]);
+    expect(await placeFiles(t)).toEqual([`${second.id}.jpg`]);
   });
 
-  it('asks once for the person in a place, and saves no place while a candidate is made', async () => {
+  it('shows the same candidates to every persona, each with its own person only', async () => {
     const t = await setup();
     await t.studio.makePlaceCandidate({ personaId, via, items: {} });
-    const [{ id: candidateId }] = (await t.view()).places;
-    const source = { candidateId };
+    const [candidateId] = await ids(t);
+    expect(await ids(t, other)).toEqual([candidateId]);
+    const shown = async (of: string) => {
+      const { preview } = (await t.view(of)).places[0];
+      return preview && (await (await t.studio.respond(new Request(preview)))!.text());
+    };
+    await t.studio.previewPlace({ personaId, via, candidateId });
+    expect([await shown(personaId), await shown(other)]).toEqual(['image 2', null]);
+    await t.studio.previewPlace({ personaId: other, via, candidateId });
+    expect([await shown(personaId), await shown(other)]).toEqual(['image 2', 'image 3']);
+    await t.studio.remove({ service: 'https://admin.example.test', ownerId: 'employee-a' }, other);
+    expect([await shown(personaId), await shown(other)]).toEqual(['image 2', null]);
+    expect(await placeFiles(t)).toHaveLength(2);
+  });
+
+  it('drops the previews of a persona that takes another person, also one under way', async () => {
+    const t = await setup();
+    await t.studio.makePersonCandidate({ personaId, via, items: {} });
+    const person = (await t.view()).people[0].id;
+    await t.studio.makePersonViews({ personaId, via, candidateId: person });
+    for (let count = 0; count < 2; count += 1)
+      await t.studio.makePlaceCandidate({ personaId, via, items: {} });
+    const [first, second] = await ids(t);
+    for (const id of [personaId, other])
+      await t.studio.previewPlace({ personaId: id, via, candidateId: first });
+    const { wait, release } = hold();
+    t.makeImage.mockImplementationOnce(async () => {
+      await wait;
+      return Buffer.from('the person before');
+    });
+    const making = t.studio.previewPlace({ personaId, via, candidateId: second });
+    await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(8));
+    expect(await t.studio.savePerson({ personaId, candidateId: person })).toMatchObject({
+      status: 'ok',
+    });
+    expect(t.makeImage.mock.lastCall![4].aborted).toBe(true);
+    release();
+    expect(await making).toMatchObject({ status: 'ok' });
+    expect((await t.view()).places.map(({ preview }) => preview)).toEqual([null, null]);
+    expect((await t.view(other)).places[0].preview).not.toBeNull();
+    expect(await placeFiles(t)).toHaveLength(3);
+  });
+
+  it('asks once for the person in a place, makes one candidate at a time and saves meanwhile', async () => {
+    const t = await setup();
+    await t.studio.makePlaceCandidate({ personaId, via, items: {} });
+    const [candidateId] = await ids(t);
     const { wait, release } = hold();
     t.makeImage.mockImplementation(async () => {
       await wait;
@@ -545,45 +595,51 @@ describe('places', () => {
     const previews = [1, 2].map(() => t.studio.previewPlace({ personaId, via, candidateId }));
     const making = t.studio.makePlaceCandidate({ personaId, via, items: {} });
     await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(3));
-    expect(await t.studio.savePlace({ personaId, name: '안방', source })).toMatchObject({
+    // The candidate being made shows everywhere; the preview is its persona's own.
+    expect((await t.view(other)).jobs).toMatchObject([{ kind: 'place' }]);
+    expect((await t.view()).jobs).toHaveLength(2);
+    expect(await t.studio.makePlaceCandidate({ personaId: other, via, items: {} })).toMatchObject({
       problem: { code: 'image_busy' },
+    });
+    expect(await t.studio.savePlace({ personaId, name: '안방', candidateId })).toMatchObject({
+      status: 'ok',
     });
     release();
     expect(await Promise.all([...previews, making])).toMatchObject(Array(3).fill({ status: 'ok' }));
     expect(t.makeImage).toHaveBeenCalledTimes(3);
-    expect(t.personaImageRequest).not.toHaveBeenCalled();
+    const left = await ids(t);
+    expect([left.length, left.includes(candidateId)]).toEqual([1, false]);
+    expect(await placeFiles(t)).toEqual([`${left[0]}.jpg`]);
   });
 
-  it('takes one photo, says why another cannot be used and keeps the first until it is removed', async () => {
+  it('deletes a candidate with its previews, but not while it is saved or another persona looks at it', async () => {
     const t = await setup();
-    expect(await t.studio.pickPhoto({ personaId })).toMatchObject({ status: 'cancelled' });
-    t.pickPhoto.mockResolvedValueOnce(t.photo);
-    await t.studio.pickPhoto({ personaId });
-    const before = (await t.view()).placePhoto;
-    expect(before).toMatchObject({ width: 640, height: 480 });
-    t.toJpeg.mockRejectedValueOnce(new ViewError('photo_heic', 'JPG나 PNG로 올려 주세요.'));
-    expect(await t.studio.addPhoto({ personaId, path: '/a.heic' })).toEqual({
-      status: 'error',
-      problem: { code: 'photo_heic', message: 'JPG나 PNG로 올려 주세요.' },
+    await t.studio.makePlaceCandidate({ personaId, via, items: {} });
+    const [candidateId] = await ids(t);
+    const remove = () => t.studio.deletePlaceCandidate({ personaId, candidateId });
+    const preview = hold();
+    t.makeImage.mockImplementationOnce(async () => {
+      await preview.wait;
+      return Buffer.from('preview');
     });
-    expect((await t.view()).placePhoto).toEqual(before);
-    await t.studio.removePhoto({ personaId });
-    expect((await t.view()).placePhoto).toBeNull();
-    expect(await t.files()).toEqual([]);
-  });
-
-  it('cuts an uploaded photo once for each part, so the same save goes out again', async () => {
-    const t = await setup();
-    await t.studio.addPhoto({ personaId, path: t.photo });
-    const crop = { x: 185, y: 0, width: 270, height: 480 };
-    t.personaImageRequest.mockRejectedValueOnce(
-      new ServiceApiError('끊김', 'SERVICE_UNAVAILABLE', 503),
-    );
-    const save = () => t.studio.savePlace({ personaId, name: '현관', source: { crop } });
-    expect(await save()).toMatchObject({ status: 'error' });
-    expect(await save()).toMatchObject({ status: 'ok' });
-    expect(t.toJpeg).toHaveBeenCalledTimes(2);
-    expect(await t.files()).toEqual([]);
+    const making = t.studio.previewPlace({ personaId: other, via, candidateId });
+    await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(2));
+    expect(await remove()).toMatchObject({ problem: { code: 'image_busy' } });
+    preview.release();
+    await making;
+    const save = hold();
+    t.upload.mockImplementationOnce(async () => {
+      await save.wait;
+      throw new ServiceApiError('실패', 'PUBLICATION_UPLOAD_FAILED', 400);
+    });
+    const saving = t.studio.savePlace({ personaId, name: '안방', candidateId });
+    await vi.waitFor(() => expect(t.upload).toHaveBeenCalled());
+    expect(await remove()).toMatchObject({ problem: { code: 'image_busy' } });
+    save.release();
+    expect(await saving).toMatchObject({ problem: { code: 'image_upload' } });
+    expect(await placeFiles(t)).toHaveLength(2);
+    expect(await remove()).toMatchObject({ status: 'ok' });
+    expect([await ids(t), await placeFiles(t)]).toEqual([[], []]);
   });
 });
 
@@ -596,7 +652,8 @@ describe('work under way', () => {
       return Buffer.from('image');
     });
     const other = randomUUID();
-    const make = (id: string) => t.studio.makePlaceCandidate({ personaId: id, via, items: {} });
+    const make = (id: string) =>
+      t.studio.makeImage({ personaId: id, via, shot: 'air', ground: '', items: {} });
     const running = [make(personaId), make(personaId), make(personaId), make(other)];
     await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(4));
     expect(await make(personaId)).toMatchObject({ problem: { code: 'image_busy' } });
@@ -604,7 +661,7 @@ describe('work under way', () => {
     expect([t.studio.active, t.studio.busy(other)]).toEqual([true, true]);
     release();
     await Promise.all(running);
-    expect((await t.view()).places).toHaveLength(3);
+    expect((await t.view()).images.ai).toHaveLength(3);
     expect([t.studio.active, t.studio.busy(other)]).toEqual([false, false]);
   });
 
@@ -674,17 +731,20 @@ describe('work under way', () => {
     expect(t.studio.active).toBe(false);
   });
 
-  it('deletes the folder of a removed persona and keeps the people', async () => {
+  it('deletes the folder of a removed persona and keeps the people and places', async () => {
     const t = await setup();
     await t.studio.makePersonCandidate({ personaId, via, items: {} });
     await t.studio.makePlaceCandidate({ personaId, via, items: {} });
+    await t.studio.addImages({ personaId, paths: [t.photo] });
     await t.studio.remove(
       { service: 'https://admin.example.test', ownerId: 'employee-a' },
       personaId,
     );
     expect(await t.files()).toEqual([]);
-    const [{ url }] = (await t.view(randomUUID())).people;
-    expect(await (await t.studio.respond(new Request(url)))!.text()).toBe('image 1');
+    const { people, places } = await t.view(randomUUID());
+    for (const [index, { url }] of [...people, ...places].entries())
+      expect(await (await t.studio.respond(new Request(url)))!.text()).toBe(`image ${index + 1}`);
+    expect([people.length, places.length]).toEqual([1, 1]);
   });
 });
 
@@ -719,7 +779,7 @@ describe('what the server keeps', () => {
     t.saved.personas = [{ personaId, person: person(1), places: [] }];
     expect((await t.studio.list()).personas![0].person!.description).toBe('나이: 32세');
     const scope = { service: 'https://admin.example.test', ownerId: 'employee-a' };
-    expect(await t.studio.about(scope, personaId, 'image')).toEqual({
+    expect(await t.studio.about(scope, personaId)).toEqual({
       avoid: [],
       looks: '나이: 32세',
     });
@@ -760,11 +820,10 @@ it('refuses malformed input before anything is sent', async () => {
     t.studio.makePersonCandidate({ personaId, via, items: { gender: 'a'.repeat(201) } }),
     t.studio.makePlaceCandidate({ personaId, via, items: { place: '거실\n주방' } }),
     t.studio.remakePersonView({ personaId, via, candidateId: 'x', view: 'front' }),
-    t.studio.savePlace({ personaId, name: '현관', source: { path: '/etc/passwd' } }),
+    t.studio.savePlace({ personaId, name: '현관', candidateId: 'x', path: '/etc/passwd' }),
     t.studio.renamePlace({ personaId, placeId, name: '가'.repeat(41) }),
     t.studio.deletePlace({ personaId, placeId: '../person' }),
     t.studio.makePersonCandidate({ personaId, via, photo: true }),
-    t.studio.addPhoto({ personaId, path: '' }),
   ])
     expect(await call).toMatchObject({ status: 'error', problem: { code: 'image_input' } });
   expect(t.makeImage).not.toHaveBeenCalled();
@@ -810,7 +869,7 @@ describe('images for posts', () => {
     );
     expect((await t.view()).images.ai).toHaveLength(6);
     // ChatGPT is told what was worn last, once each and newest first.
-    expect(await t.studio.about(scope, personaId, 'image')).toEqual({
+    expect(await t.studio.about(scope, personaId)).toEqual({
       avoid: ['베이지 니트', '검은 코트'],
     });
     for (const wrong of [

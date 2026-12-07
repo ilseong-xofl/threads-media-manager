@@ -6,6 +6,7 @@ import {
   currentWays,
   IMAGE_FIELDS,
   START_WAYS,
+  type ImageJob,
   type ImageStudioView,
   type ImageWays,
   type PersonaImages,
@@ -14,7 +15,7 @@ import { PersonDialog } from './PersonDialog';
 import { PersonaPlacesDialog } from './PersonaPlacesDialog';
 import { PlaceDialog } from './PlaceDialog';
 import { PostImagesDialog } from './PostImagesDialog';
-import { ImageTextDialog, PersonDetailDialog } from './persona-image-parts';
+import { ImageDetailDialog, ImageTextDialog } from './persona-image-parts';
 import {
   AIR_EXAMPLES,
   emptyImageDraft,
@@ -22,9 +23,8 @@ import {
   IMAGE_EXAMPLES,
   limitTime,
   personaImageState,
-  placeCrop,
   shelfSlides,
-  withPeople,
+  withShared,
   type ImageDraft,
 } from './persona-image-model';
 import type { DailyState } from './use-daily';
@@ -55,6 +55,12 @@ const candidate = (id: string, side: string | null = null, face: string | null =
   url: id,
   description: '성별: 여성',
   views: { side, face },
+});
+const place = (id: string, description = '', preview: string | null = null) => ({
+  id,
+  url: id,
+  description,
+  preview,
 });
 const daily = { writing: false, describing: null } as unknown as DailyState;
 const NOW = new Date(2026, 11, 7, 20).getTime();
@@ -101,27 +107,17 @@ it('tells no person apart from a list that is not known, and from a persona the 
   });
 });
 
-it('starts a place from the middle 9:16 of a photo, or from all of one that is 9:16', () => {
-  expect(placeCrop({ width: 640, height: 480 })).toEqual({ x: 185, y: 0, width: 270, height: 480 });
-  expect(placeCrop({ width: 450, height: 1000 })).toEqual({
-    x: 0,
-    y: 100,
-    width: 450,
-    height: 800,
-  });
-  expect(placeCrop({ width: 1152, height: 2048 })).toMatchObject({ width: 1152, height: 2048 });
-});
-
-it('shows what a person was made with, without what was left empty', () => {
-  const html = renderToStaticMarkup(
-    createElement(PersonDetailDialog, {
-      description: '성별: 여성\n키: 158cm\n머리 색: 검은색: 윤기',
-      onClose: vi.fn(),
-    }),
-  );
+it('shows what a person or a place was made with, without what was left empty', () => {
+  const render = (kind: 'person' | 'place', description: string) =>
+    renderToStaticMarkup(createElement(ImageDetailDialog, { kind, description, onClose: vi.fn() }));
+  const html = render('person', '성별: 여성\n키: 158cm\n머리 색: 검은색: 윤기');
   for (const text of ['인물 설명', '<span>158cm</span>', '<span>검은색: 윤기</span>'])
     expect(html).toContain(text);
   expect(html).not.toContain('나이:');
+  const spot = render('place', '바로 뒤: 회색 현관문');
+  for (const text of ['장소 설명', '바로 뒤:', '<span>회색 현관문</span>'])
+    expect(spot).toContain(text);
+  expect(render('place', '')).toContain('설명을 비워 두고 만든 후보입니다.');
 });
 
 it('starts with the first candidate, and saves a person only with both angles', () => {
@@ -174,22 +170,25 @@ it('starts with the first candidate, and saves a person only with both angles', 
   expect(making).not.toMatch(/aria-label="후보 2 삭제"[^>]*disabled/);
 });
 
-it('takes the people and their jobs from the studio that arrived last, and nothing else', () => {
-  const job = (id: string, kind: 'person' | 'view' | 'place') => ({ id, kind, target: null });
+it('takes the people, places and their jobs from the studio that arrived last, but no preview', () => {
+  const job = (id: string, kind: ImageJob['kind']) => ({ id, kind, target: null });
   const studio: ImageStudioView = {
     ...emptyImageStudio('persona'),
     people: [candidate('old')],
-    jobs: [job('done', 'person'), job('own', 'place')],
+    places: [place('a', '', 'ours'), place('old')],
+    jobs: [job('done', 'person'), job('gone', 'place'), job('own', 'preview')],
   };
   const last: ImageStudioView = {
     ...emptyImageStudio('other'),
     people: [candidate('a')],
-    jobs: [job('angle', 'view'), job('theirs', 'place')],
+    places: [place('a', '', 'theirs'), place('b', '', 'theirs')],
+    jobs: [job('angle', 'view'), job('new', 'place'), job('theirs', 'preview')],
   };
-  expect(withPeople(studio, last)).toEqual({
+  expect(withShared(studio, last)).toEqual({
     ...studio,
     people: last.people,
-    jobs: [job('own', 'place'), job('angle', 'view')],
+    places: [place('a', '', 'ours'), place('b')],
+    jobs: [job('own', 'preview'), job('angle', 'view'), job('new', 'place')],
   });
 });
 
@@ -198,7 +197,7 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
     '내 구독으로 만들 수 있는 만큼 다 만들었습니다. 오후 9:40부터 다시 만들 수 있습니다.';
   const until = new Date(2026, 11, 7, 21, 40).getTime();
   const people = [candidate('a')];
-  const places = [{ id: 'p', url: 'p', place: '', preview: null }];
+  const places = [place('p')];
   const state = (ways: ImageWays) => {
     const state = images({ ways, people, places }, { personId: 'a', placeId: 'p' });
     const [post, person, place] = [PostImagesDialog, PersonDialog, PlaceDialog].map((dialog) =>
@@ -272,18 +271,56 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
   }
 });
 
-it('names a place before it is saved, and offers the person only on a chosen one', () => {
-  const places = [{ id: 'a', url: 'a', place: '안방 문 앞', preview: null }];
+it('starts with the first place and its name, and saves one only with a name', () => {
+  const places = [
+    place('a', '장소: 안방 문 앞\n벽: 흰 벽'),
+    place('b', `장소: ${'가'.repeat(50)}`),
+  ];
   const render = (...args: Parameters<typeof images>) =>
     renderToStaticMarkup(createElement(PlaceDialog, { ...actions, images: images(...args) }));
-  expect(render({ places })).toContain('aria-label="뒤로 가기"');
-  expect(render({ places })).not.toContain('인물 포함');
-  const chosen = render({ places }, { placeId: 'a' });
-  expect(chosen).toContain('인물 포함');
-  expect(button(chosen, '저장')).toContain('disabled');
-  expect(button(render({ places }, { placeId: 'a', placeName: '안방' }), '저장')).not.toContain(
-    'disabled',
-  );
+  const start = render();
+  for (const text of [
+    'aria-label="뒤로 가기"',
+    'aria-label="초기화"',
+    '만든 후보가 여기에 쌓입니다.',
+  ])
+    expect(start).toContain(text);
+  for (const text of ['AI 생성', 'role="tab"', '인물 포함', '장소 이름'])
+    expect(start).not.toContain(text);
+  expect(start).not.toMatch(/value="[^"]/);
+  expect(button(start, '저장')).toContain('disabled');
+  const all = render({ places });
+  for (const text of [
+    '2곳</span>',
+    '인물 포함',
+    '후보 1 정보',
+    '후보 2 삭제',
+    'value="안방 문 앞"',
+  ])
+    expect(all).toContain(text);
+  expect(all).toMatch(/aria-checked="true" aria-label="후보 1"/);
+  expect(button(all, '저장')).not.toContain('disabled');
+  // Once the chosen one was deleted, neither it nor the name typed for it counts.
+  expect(render({ places }, { placeId: 'gone', placeName: { id: 'gone', name: '집' } })).toBe(all);
+  expect(render({ places }, { placeId: 'b' })).toContain(`value="${'가'.repeat(40)}"`);
+  expect(render({ places }, { placeName: { id: 'a', name: '집' } })).toContain('value="집"');
+  for (const html of [
+    render({ places }, { placeName: { id: 'a', name: ' ' } }),
+    render({ places: [place('c')] }),
+  ])
+    expect(button(html, '저장')).toContain('disabled');
+  // Another candidate being made holds up no save, and a preview only the deletion of its place.
+  const making = render({
+    places,
+    jobs: [
+      { id: 'new', kind: 'place', target: null },
+      { id: 'preview', kind: 'preview', target: 'a' },
+    ],
+  });
+  expect(button(making, '만드는 중…')).toContain('disabled');
+  expect(button(making, '저장')).not.toContain('disabled');
+  expect(making).toMatch(/aria-label="후보 1 삭제"[^>]*disabled/);
+  expect(making).not.toMatch(/aria-label="후보 2 삭제"[^>]*disabled/);
 });
 
 it('shows the saved photos, the places and a way to add one', () => {

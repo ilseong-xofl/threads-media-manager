@@ -12,12 +12,10 @@ export interface ImageActions {
   savePerson: Action;
   makePlaceCandidate: Action;
   previewPlace: Action;
+  deletePlaceCandidate: Action;
   savePlace: Action;
   renamePlace: Action;
   deletePlace: Action;
-  pickPhoto: Action;
-  addPhoto: Action;
-  removePhoto: Action;
   makeImage: Action;
   changePose: Action;
   saveImage: Action;
@@ -53,18 +51,14 @@ export function handleImageRequest(
       return images.makePlaceCandidate(args[0]);
     case IPC.previewPlace:
       return images.previewPlace(args[0]);
+    case IPC.deletePlaceCandidate:
+      return images.deletePlaceCandidate(args[0]);
     case IPC.savePlace:
       return images.savePlace(args[0]);
     case IPC.renamePlace:
       return images.renamePlace(args[0]);
     case IPC.deletePlace:
       return images.deletePlace(args[0]);
-    case IPC.pickImagePhoto:
-      return images.pickPhoto(args[0]);
-    case IPC.addImagePhoto:
-      return images.addPhoto(args[0]);
-    case IPC.removeImagePhoto:
-      return images.removePhoto(args[0]);
     case IPC.makeImage:
       return images.makeImage(args[0]);
     case IPC.changeImagePose:

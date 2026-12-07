@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn one photo into the JPEG the image service takes: upright, small, optionally cropped."""
+"""Turn one photo into the JPEG the image service takes: upright and small."""
 from __future__ import annotations
 
 import io
@@ -36,27 +36,21 @@ def bad_request():
 
 
 def request_parts(data):
-    if not isinstance(data, dict) or not {"source", "destination"} <= set(data) <= {"source", "destination", "crop"}:
+    if not isinstance(data, dict) or set(data) != {"source", "destination"}:
         raise bad_request()
-    source, destination, crop = data["source"], data["destination"], data.get("crop")
+    source, destination = data["source"], data["destination"]
     if (not isinstance(source, str) or not isinstance(destination, str) or
             "\x00" in source or "\x00" in destination):
         raise bad_request()
     source, destination = Path(source), Path(destination)
     if not source.is_absolute() or not destination.is_absolute() or destination.suffix != ".jpg":
         raise bad_request()
-    if crop is not None:
-        if not isinstance(crop, dict) or set(crop) != {"x", "y", "width", "height"}:
-            raise bad_request()
-        crop = tuple(crop[key] for key in ("x", "y", "width", "height"))
-        if any(type(value) is not int for value in crop) or min(crop[:2]) < 0 or min(crop[2:]) < 1:
-            raise bad_request()
     info = source.stat()
     if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
         raise PhotoError("photo_invalid", "열 수 없는 사진입니다. 다른 사진을 올려 주세요.")
     if info.st_size > SOURCE_BYTES:
         raise PhotoError("photo_limit", "사진이 너무 큽니다. 64MB 이하로 올려 주세요.")
-    return source, destination, crop
+    return source, destination
 
 
 def is_heic(source):
@@ -99,25 +93,19 @@ def encode(image):
             output = io.BytesIO()
             image.save(output, format="JPEG", quality=quality)
             if output.tell() <= OUTPUT_BYTES:
-                return image, output.getvalue()
+                return output.getvalue()
         image = image.resize((max(1, image.width * 3 // 4), max(1, image.height * 3 // 4)), Image.Resampling.LANCZOS)
 
 
 def prepare_request(data):
-    source, destination, crop = request_parts(data)
+    source, destination = request_parts(data)
     if is_heic(source):
         raise PhotoError("photo_heic", "HEIC 사진은 쓸 수 없습니다. JPG나 PNG로 올려 주세요.")
     image = open_photo(source)
-    if crop:
-        x, y, width, height = crop
-        if x + width > image.width or y + height > image.height:
-            raise bad_request()
-        image = image.crop((x, y, x + width, y + height))
     image.thumbnail((MAX_SIDE, MAX_SIDE), Image.Resampling.LANCZOS)
-    image, raw = encode(image)
+    raw = encode(image)
     with destination.open("xb") as output:
         output.write(raw)
-    return {"width": image.width, "height": image.height}
 
 
 def main():
@@ -126,7 +114,8 @@ def main():
         raw = sys.stdin.buffer.read(INPUT_LIMIT + 1)
         if not raw or len(raw) > INPUT_LIMIT:
             raise bad_request()
-        result = {"ok": True, **prepare_request(json.loads(raw))}
+        prepare_request(json.loads(raw))
+        result = {"ok": True}
     except PhotoError as exc:
         result = {"ok": False, "error": {"code": exc.code, "message": str(exc)}}
     except Exception:

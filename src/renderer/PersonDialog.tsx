@@ -5,11 +5,12 @@ import { Icon } from './Icon';
 import { ImageItemsForm } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
-  ImageChoice,
+  CandidateCard,
+  CandidateDeleteDialog,
+  ImageDetailDialog,
   ImageGrid,
   ImageSkeleton,
   MakeButtons,
-  PersonDetailDialog,
   StudioPhoto,
 } from './persona-image-parts';
 import type { DailyState } from './use-daily';
@@ -42,7 +43,6 @@ export function PersonDialog({
   const [confirming, setConfirming] = useState(false);
   /** The candidate [삭제] asks about; it keeps its name once it is gone from the list. */
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
-  const [removing, setRemoving] = useState(false);
   /** The description [정보] shows. */
   const [reading, setReading] = useState<string | null>(null);
   useEffect(() => {
@@ -71,15 +71,6 @@ export function PersonDialog({
     setAsked(true);
     await run(action);
     setAsked(false);
-  }
-  async function remove(candidateId: string) {
-    setRemoving(true);
-    await run(
-      window.threadsMedia.deletePersonCandidate({ personaId, candidateId }),
-      '후보를 삭제했습니다.',
-    );
-    setRemoving(false);
-    setDeleting(null);
   }
   /** Draws an angle that came out wrong once more. */
   function remake(view: PersonView, via: ImageVia) {
@@ -150,41 +141,24 @@ export function PersonDialog({
                     columns={2}
                     first={chosen?.id ?? null}
                     slides={[
-                      ...people.map((person) => ({
-                        key: person.id,
-                        content: (
-                          <div className="persona-image-candidate">
-                            <ImageChoice
+                      ...people.map((person) => {
+                        const name = `후보 ${number(person.id)}`;
+                        return {
+                          key: person.id,
+                          content: (
+                            <CandidateCard
                               url={person.url}
-                              name={`후보 ${number(person.id)}`}
+                              name={name}
                               chosen={person === chosen}
                               disabled={saving || (!!viewJob && person !== chosen)}
+                              fixed={saving || viewJob?.target === person.id}
                               onChoose={() => edit(personaId, () => ({ personId: person.id }))}
+                              onInfo={() => setReading(person.description)}
+                              onDelete={() => setDeleting({ id: person.id, name })}
                             />
-                            <button
-                              type="button"
-                              className="daily-icon-button is-info"
-                              aria-label={`후보 ${number(person.id)} 정보`}
-                              title="정보"
-                              onClick={() => setReading(person.description)}
-                            >
-                              <Icon name="notice" />
-                            </button>
-                            <button
-                              type="button"
-                              className="daily-icon-button"
-                              aria-label={`후보 ${number(person.id)} 삭제`}
-                              title="삭제"
-                              disabled={saving || viewJob?.target === person.id}
-                              onClick={() =>
-                                setDeleting({ id: person.id, name: `후보 ${number(person.id)}` })
-                              }
-                            >
-                              <Icon name="trash" />
-                            </button>
-                          </div>
-                        ),
-                      })),
+                          ),
+                        };
+                      }),
                       ...personJobs.map((job) => ({
                         key: job.id,
                         reveal: true,
@@ -285,34 +259,19 @@ export function PersonDialog({
         </div>
       </ManagedThreadsActionDialog>
       {reading !== null && (
-        <PersonDetailDialog description={reading} onClose={() => setReading(null)} />
+        <ImageDetailDialog kind="person" description={reading} onClose={() => setReading(null)} />
       )}
       {deleting && (
-        <ManagedThreadsActionDialog
-          title="후보 삭제"
-          busy={removing}
-          confirmation
+        <CandidateDeleteDialog
+          name={deleting.name}
+          onDelete={() =>
+            run(
+              window.threadsMedia.deletePersonCandidate({ personaId, candidateId: deleting.id }),
+              '후보를 삭제했습니다.',
+            )
+          }
           onClose={() => setDeleting(null)}
-        >
-          <div className="managed-threads-confirm-copy">
-            <p>
-              <strong>{deleting.name}</strong>의 사진을 모두 삭제합니다.
-            </p>
-          </div>
-          <div className="threads-actions managed-threads-dialog-actions">
-            <button type="button" disabled={removing} onClick={() => setDeleting(null)}>
-              취소
-            </button>
-            <button
-              type="button"
-              className="managed-threads-danger-primary"
-              disabled={removing}
-              onClick={() => void remove(deleting.id)}
-            >
-              {removing ? '삭제하는 중…' : '삭제'}
-            </button>
-          </div>
-        </ManagedThreadsActionDialog>
+        />
       )}
       {confirming && (
         <ManagedThreadsActionDialog

@@ -102,7 +102,7 @@ export function PostImagesDialog({
       focusInput={false}
       onClose={onClose}
     >
-      <ImageTabs photoLabel="이미지 불러오기" tab={tab} onChange={setTab} />
+      <ImageTabs tab={tab} onChange={setTab} />
       <div className="image-studio-panes">
         <div className="image-studio-side">
           {tab === 'ai' ? (
@@ -120,7 +120,7 @@ export function PostImagesDialog({
                         role="radio"
                         className="image-studio-shot"
                         aria-checked={shot === id}
-                        disabled={writingItems(daily, persona, 'image')}
+                        disabled={writingItems(daily, persona)}
                         onClick={() => images.edit(personaId, () => ({ shot: id }))}
                       >
                         <b>{SHOTS[id].name}</b>
@@ -281,7 +281,7 @@ export function PostImagesDialog({
                 <MakeButtons
                   images={images}
                   label="이미지 생성"
-                  disabled={full || writingItems(daily, persona, 'image')}
+                  disabled={full || writingItems(daily, persona)}
                   title={wait}
                   onMake={(via) =>
                     void run(
@@ -308,7 +308,6 @@ export function PostImagesDialog({
               <PhotoBox
                 title="＋ 이미지 불러오기"
                 busy={importing}
-                multiple
                 onPick={() =>
                   void load(window.threadsMedia.pickImages({ personaId, name: persona.name }))
                 }

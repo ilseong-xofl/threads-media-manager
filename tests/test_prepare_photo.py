@@ -25,8 +25,8 @@ class PreparePhotoTests(unittest.TestCase):
         self.source = self.directory / "사진.jpg"
         self.destination = self.directory / "out.jpg"
 
-    def prepare(self, **extra):
-        return photo.prepare_request({"source": str(self.source), "destination": str(self.destination), **extra})
+    def prepare(self):
+        photo.prepare_request({"source": str(self.source), "destination": str(self.destination)})
 
     def prepared(self):
         raw = self.destination.read_bytes()
@@ -35,9 +35,9 @@ class PreparePhotoTests(unittest.TestCase):
         self.assertEqual((image.format, image.mode), ("JPEG", "RGB"))
         return image
 
-    def refused(self, code, **extra):
+    def refused(self, code):
         with self.assertRaises(photo.PhotoError) as caught:
-            self.prepare(**extra)
+            self.prepare()
         self.assertEqual(caught.exception.code, code)
         self.assertFalse(self.destination.exists())
         return str(caught.exception)
@@ -49,7 +49,7 @@ class PreparePhotoTests(unittest.TestCase):
         exif[0x0112] = 6
         exif[0x010F] = "PhoneMaker"
         image.save(self.source, format="JPEG", quality=95, exif=exif.tobytes())
-        self.assertEqual(self.prepare(), {"width": 40, "height": 80})
+        self.prepare()
         result = self.prepared()
         self.assertEqual(result.size, (40, 80))
         self.assertNotIn("exif", result.info)
@@ -58,26 +58,13 @@ class PreparePhotoTests(unittest.TestCase):
 
     def test_large_photo_is_reduced_to_the_side_limit(self):
         Image.new("RGB", (4000, 3000), "green").save(self.source, format="JPEG")
-        self.assertEqual(self.prepare(), {"width": 2048, "height": 1536})
+        self.prepare()
         self.assertEqual(self.prepared().size, (2048, 1536))
 
     def test_a_photo_full_of_detail_still_fits_the_byte_limit(self):
         Image.frombytes("RGB", (2000, 2000), os.urandom(2000 * 2000 * 3)).save(self.source, format="PNG")
         self.prepare()
         self.prepared()
-
-    def test_crop_keeps_only_the_chosen_part(self):
-        image = Image.new("RGB", (640, 480), "red")
-        image.paste("blue", (320, 0, 640, 480))
-        image.save(self.source, format="PNG")
-        self.assertEqual(self.prepare(crop={"x": 370, "y": 0, "width": 270, "height": 480}), {"width": 270, "height": 480})
-        self.assertGreater(self.prepared().getpixel((5, 240))[2], 200)
-
-    def test_crop_outside_the_photo_is_refused(self):
-        Image.new("RGB", (64, 48)).save(self.source, format="PNG")
-        for crop in ({"x": 40, "y": 0, "width": 25, "height": 48}, {"x": -1, "y": 0, "width": 9, "height": 9},
-                     {"x": 0, "y": 0, "width": 0, "height": 9}, {"x": 0.5, "y": 0, "width": 9, "height": 9}, {"x": 0}):
-            self.refused("photo_request", crop=crop)
 
     def test_transparent_parts_become_white(self):
         Image.new("RGBA", (40, 40), (0, 0, 0, 0)).save(self.source, format="PNG")
@@ -104,7 +91,7 @@ class PreparePhotoTests(unittest.TestCase):
         request = json.dumps({"source": str(self.source), "destination": str(self.destination)}).encode()
         run = lambda: subprocess.run([sys.executable, "-I", "-B", str(WORKER)], input=request, capture_output=True)
         first = run()
-        self.assertEqual((first.returncode, json.loads(first.stdout)), (0, {"ok": True, "width": 30, "height": 20}))
+        self.assertEqual((first.returncode, json.loads(first.stdout)), (0, {"ok": True}))
         before = self.destination.read_bytes()
         second = run()
         self.assertEqual((second.returncode, json.loads(second.stdout)["error"]["code"]), (1, "photo_failed"))

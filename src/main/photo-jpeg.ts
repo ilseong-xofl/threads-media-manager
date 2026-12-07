@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
-import type { PhotoCrop } from '../shared/persona-images';
 import { ViewError } from './collection';
 import { pythonCommand } from './python';
 
@@ -9,24 +8,14 @@ const failed = () =>
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
-export interface PhotoSize {
-  width: number;
-  height: number;
-}
-function parseResult(raw: string): PhotoSize {
+function assertResult(raw: string): void {
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
     throw failed();
   }
-  if (
-    object(value) &&
-    value.ok === true &&
-    Number.isSafeInteger(value.width) &&
-    Number.isSafeInteger(value.height)
-  )
-    return { width: value.width as number, height: value.height as number };
+  if (object(value) && value.ok === true) return;
   if (
     object(value) &&
     object(value.error) &&
@@ -41,11 +30,11 @@ function parseResult(raw: string): PhotoSize {
 
 /**
  * Writes `source` as the JPEG the image service takes (2026-12-07): upright, at most 2048 pixels
- * and 1.5MB, optionally only `crop` of it. Runs the app's bundled Pillow (`prepare_photo.py`).
+ * and 1.5MB. Runs the app's bundled Pillow (`prepare_photo.py`).
  */
 export function launchPhotoToJpeg(projectRoot: string) {
-  return (source: string, destination: string, crop?: PhotoCrop) =>
-    new Promise<PhotoSize>((resolve, reject) => {
+  return (source: string, destination: string) =>
+    new Promise<void>((resolve, reject) => {
       const { command, prefix } = pythonCommand(projectRoot);
       const child = execFile(
         command,
@@ -54,13 +43,14 @@ export function launchPhotoToJpeg(projectRoot: string) {
         (_error, stdout) => {
           // A run that failed or was stopped never printed a result that is ok.
           try {
-            resolve(parseResult(stdout));
+            assertResult(stdout);
+            resolve();
           } catch (reason) {
             reject(reason);
           }
         },
       );
       child.stdin?.on('error', () => {});
-      child.stdin?.end(JSON.stringify({ source, destination, ...(crop ? { crop } : {}) }));
+      child.stdin?.end(JSON.stringify({ source, destination }));
     });
 }

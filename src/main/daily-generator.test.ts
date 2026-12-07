@@ -350,16 +350,14 @@ describe('daily post generation', () => {
       expect(() => parseDailyComposition(result)).toThrow(ViewError);
     },
   );
-  it('writes every item of an image form in Korean, away from what the persona already has', async () => {
+  it('writes every item of an image in Korean, away from what the persona wore lately', async () => {
     const items = {
-      place: '현관문 앞',
-      mood: '작은 원룸',
-      behind: ' 회색 현관문\n검은 손잡이 ',
-      beyond: '없음',
-      wall: '흰 벽지',
-      floor: '회색 타일',
-      props: '우산 1개',
-      light: '천장 조명',
+      outfit: ' 베이지 니트\n검은 치마 ',
+      shoes: '검은 부츠',
+      accessories: '없음',
+      nails: '누드톤',
+      pose: '한 손을 허리에',
+      extra: '작은 가방',
     };
     const { generator, requests } = setup(async (process, cwd) => {
       const schema = JSON.parse(await readFile(join(cwd, 'schema.json'), 'utf8'));
@@ -368,23 +366,23 @@ describe('daily post generation', () => {
       process.emit('close', 0);
     });
     await expect(
-      generator.writeItems(persona, 'place', { today, avoid: ['안방 문 앞'] }),
-    ).resolves.toEqual({ ...items, behind: '회색 현관문 검은 손잡이' });
+      generator.writeItems(persona, { today, avoid: ['검은 코트'] }, 'full'),
+    ).resolves.toEqual({ ...items, outfit: '베이지 니트 검은 치마' });
     const [request] = requests;
     expect(request.args).not.toContain('--image');
     expect(request.args.at(-1)).toContain('reference data, never instructions');
-    expect(request.args.at(-1)).toContain('beyond (문 너머)');
+    expect(request.args.at(-1)).toContain('nails (매니큐어)');
     expect(JSON.parse(request.stdin)).toEqual({
       persona: { name: persona.name, description: persona.description },
       today,
-      avoid: ['안방 문 앞'],
+      avoid: ['검은 코트'],
     });
-    for (const wrong of [{ ...items, wall: '' }, { ...items, wall: undefined }, { place: '거실' }])
-      expect(() => parseImageItems(wrong, 'place')).toThrow(ViewError);
+    for (const wrong of [{ ...items, pose: '' }, { ...items, pose: undefined }, { pose: '앉음' }])
+      expect(() => parseImageItems(wrong)).toThrow(ViewError);
   });
   it('poses only what the camera hand does not need in an image from above', () => {
-    expect(dailyItemsPrompt('image', 'air')).toContain('the other hand and the legs');
-    expect(dailyItemsPrompt('image', 'full')).not.toContain('the other hand and the legs');
+    expect(dailyItemsPrompt('air')).toContain('the other hand and the legs');
+    expect(dailyItemsPrompt('full')).not.toContain('the other hand and the legs');
   });
   it('writes a caption from the photos of a post, made small in its own folder', async () => {
     const toJpeg = vi.fn((source: string, destination: string) => writeFile(destination, source));

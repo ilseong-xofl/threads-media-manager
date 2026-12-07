@@ -654,16 +654,6 @@ const imageStudio: ImageStudio = new ImageStudio({
   userData: app.getPath('userData'),
   service: serviceOrigin ?? 'unconfigured',
   toJpeg: photoToJpeg,
-  pickPhoto: async () => {
-    if (!window || !(await serviceAccess.allowed())) return null;
-    const choice = await dialog.showOpenDialog(window, {
-      title: '사진 선택',
-      buttonLabel: '사진 선택',
-      filters: [{ name: '사진', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
-      properties: ['openFile', 'dontAddToRecent'],
-    });
-    return choice.canceled || !(await serviceAccess.allowed()) ? null : choice.filePaths[0];
-  },
   workFolder: () => controller.root,
   pickImages: async (folder) => {
     if (!window || !(await serviceAccess.allowed())) return null;
@@ -694,7 +684,7 @@ const daily: DailyController = new DailyController({
     dailyGenerator.translateReplies(persona, post, replies),
   writeCaption: (persona, recentPosts, photos) =>
     dailyGenerator.writeCaption(persona, recentPosts, photos, photoToJpeg),
-  writeItems: (persona, kind, known, shot) => dailyGenerator.writeItems(persona, kind, known, shot),
+  writeItems: (persona, known, shot) => dailyGenerator.writeItems(persona, known, shot),
   images: imageStudio,
   openExternal: (url) => shell.openExternal(url, { activate: true }),
   media: dailyMedia,

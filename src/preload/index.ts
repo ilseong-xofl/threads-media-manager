@@ -81,26 +81,10 @@ const api: ThreadsMediaApi = {
   savePerson: (input) => ipcRenderer.invoke(IPC.savePerson, input),
   makePlaceCandidate: (input) => ipcRenderer.invoke(IPC.makePlaceCandidate, input),
   previewPlace: (input) => ipcRenderer.invoke(IPC.previewPlace, input),
+  deletePlaceCandidate: (input) => ipcRenderer.invoke(IPC.deletePlaceCandidate, input),
   savePlace: (input) => ipcRenderer.invoke(IPC.savePlace, input),
   renamePlace: (input) => ipcRenderer.invoke(IPC.renamePlace, input),
   deletePlace: (input) => ipcRenderer.invoke(IPC.deletePlace, input),
-  pickImagePhoto: (input) => ipcRenderer.invoke(IPC.pickImagePhoto, input),
-  removeImagePhoto: (input) => ipcRenderer.invoke(IPC.removeImagePhoto, input),
-  addImagePhoto: async ({ file, ...input }) => {
-    try {
-      const path = webUtils.getPathForFile(file);
-      if (!path) throw new Error('No native file');
-      return await ipcRenderer.invoke(IPC.addImagePhoto, { ...input, path });
-    } catch {
-      return {
-        status: 'error',
-        problem: {
-          code: 'image_drop',
-          message: '내 컴퓨터에 저장된 사진 1장을 끌어다 놓으세요.',
-        },
-      };
-    }
-  },
   makeImage: (input) => ipcRenderer.invoke(IPC.makeImage, input),
   changeImagePose: (input) => ipcRenderer.invoke(IPC.changeImagePose, input),
   saveImage: (input) => ipcRenderer.invoke(IPC.saveImage, input),

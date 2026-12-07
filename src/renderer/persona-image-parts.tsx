@@ -1,21 +1,18 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { describedItems, IMAGE_FIELDS, type ImageVia } from '../shared/persona-images';
+import {
+  describedItems,
+  IMAGE_FIELDS,
+  type ImageShelf,
+  type ImageVia,
+} from '../shared/persona-images';
+import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { limitTime } from './persona-image-model';
 import { useToast } from './toast';
 import type { PersonaImagesState } from './use-persona-images';
 
-export type ImageTab = 'ai' | 'photo';
-/** The two ways of a window: made by AI, or from files. */
-export function ImageTabs({
-  photoLabel,
-  tab,
-  onChange,
-}: {
-  photoLabel: string;
-  tab: ImageTab;
-  onChange(tab: ImageTab): void;
-}) {
+/** The two lists of the image window: made by AI, or from files. */
+export function ImageTabs({ tab, onChange }: { tab: ImageShelf; onChange(tab: ImageShelf): void }) {
   return (
     <div className="image-studio-tabs" role="tablist">
       {(['ai', 'photo'] as const).map((id) => (
@@ -26,7 +23,7 @@ export function ImageTabs({
           aria-selected={tab === id}
           onClick={() => onChange(id)}
         >
-          {id === 'ai' ? 'AI로 만들기' : photoLabel}
+          {id === 'ai' ? 'AI로 만들기' : '이미지 불러오기'}
         </button>
       ))}
     </div>
@@ -105,19 +102,17 @@ export function StudioPhoto({ url, alt = '' }: { url: string; alt?: string }) {
   );
 }
 
-/** The dashed box a photo is dropped on, or chosen with a press. */
+/** The dashed box images are dropped on, or chosen with a press. */
 export function PhotoBox({
   title,
   children,
   busy,
-  multiple = false,
   onPick,
   onDrop,
 }: {
   title: string;
   children: ReactNode;
   busy: boolean;
-  multiple?: boolean;
   onPick(): void;
   onDrop(files: File[]): void;
 }) {
@@ -148,13 +143,8 @@ export function PhotoBox({
         event.preventDefault();
         setOver(false);
         const files = Array.from(event.dataTransfer.files);
-        if (files.length === 0 || (!multiple && files.length > 1))
-          notify({
-            error: true,
-            message: multiple
-              ? '내 컴퓨터에 저장된 이미지를 끌어다 놓으세요.'
-              : '내 컴퓨터에 저장된 사진 1장을 끌어다 놓으세요.',
-          });
+        if (files.length === 0)
+          notify({ error: true, message: '내 컴퓨터에 저장된 이미지를 끌어다 놓으세요.' });
         else onDrop(files);
       }}
     >
@@ -255,6 +245,81 @@ export function ImageChoice({
     </button>
   );
 }
+/** A person or a place to choose, with what it was made with and a way to delete it. */
+export function CandidateCard({
+  fixed,
+  onInfo,
+  onDelete,
+  ...choice
+}: Omit<Parameters<typeof ImageChoice>[0], 'order'> & {
+  /** It cannot be deleted now. */
+  fixed: boolean;
+  onInfo(): void;
+  onDelete(): void;
+}) {
+  return (
+    <div className="persona-image-candidate">
+      <ImageChoice {...choice} />
+      <button
+        type="button"
+        className="daily-icon-button is-info"
+        aria-label={`${choice.name} 정보`}
+        title="정보"
+        onClick={onInfo}
+      >
+        <Icon name="notice" />
+      </button>
+      <button
+        type="button"
+        className="daily-icon-button"
+        aria-label={`${choice.name} 삭제`}
+        title="삭제"
+        disabled={fixed}
+        onClick={onDelete}
+      >
+        <Icon name="trash" />
+      </button>
+    </div>
+  );
+}
+/** Asks before a candidate is deleted. */
+export function CandidateDeleteDialog({
+  name,
+  onDelete,
+  onClose,
+}: {
+  name: string;
+  /** Deletes it; the window closes after, whether that worked or not. */
+  onDelete(): Promise<unknown>;
+  onClose(): void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <ManagedThreadsActionDialog title="후보 삭제" busy={busy} confirmation onClose={onClose}>
+      <div className="managed-threads-confirm-copy">
+        <p>
+          <strong>{name}</strong>의 사진을 모두 삭제합니다.
+        </p>
+      </div>
+      <div className="threads-actions managed-threads-dialog-actions">
+        <button type="button" disabled={busy} onClick={onClose}>
+          취소
+        </button>
+        <button
+          type="button"
+          className="managed-threads-danger-primary"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void onDelete().then(onClose);
+          }}
+        >
+          {busy ? '삭제하는 중…' : '삭제'}
+        </button>
+      </div>
+    </ManagedThreadsActionDialog>
+  );
+}
 export const ImageSkeleton = ({ tall = false }: { tall?: boolean }) => (
   <div
     className={`persona-image-skeleton${tall ? ' is-tall' : ''}`}
@@ -263,28 +328,39 @@ export const ImageSkeleton = ({ tall = false }: { tall?: boolean }) => (
   />
 );
 
-/** What a person was made with: the saved one's and a candidate's. */
-export function PersonDetailDialog({
+/** What a person or a place was made with: a candidate's, and the saved person's. */
+export function ImageDetailDialog({
+  kind,
   description,
   onClose,
 }: {
+  kind: 'person' | 'place';
   description: string;
   onClose(): void;
 }) {
-  const items = describedItems(description);
+  const items = describedItems(kind, description);
   return (
-    <ManagedThreadsActionDialog title="인물 설명" busy={false} focusInput={false} onClose={onClose}>
-      <div className="daily-fields persona-image-fields">
-        {IMAGE_FIELDS.person.map(
-          ({ key, label }) =>
-            items[key] && (
-              <div key={key} className="daily-field">
-                <span className="daily-field-name">{label}:</span>
-                <span>{items[key]}</span>
-              </div>
-            ),
-        )}
-      </div>
+    <ManagedThreadsActionDialog
+      title={kind === 'person' ? '인물 설명' : '장소 설명'}
+      busy={false}
+      focusInput={false}
+      onClose={onClose}
+    >
+      {description ? (
+        <div className="daily-fields persona-image-fields">
+          {IMAGE_FIELDS[kind].map(
+            ({ key, label }) =>
+              items[key] && (
+                <div key={key} className="daily-field">
+                  <span className="daily-field-name">{label}:</span>
+                  <span>{items[key]}</span>
+                </div>
+              ),
+          )}
+        </div>
+      ) : (
+        <p>설명을 비워 두고 만든 후보입니다.</p>
+      )}
       <div className="threads-actions managed-threads-dialog-actions">
         <button type="button" onClick={onClose}>
           닫기

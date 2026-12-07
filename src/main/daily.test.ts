@@ -2864,7 +2864,7 @@ describe('attachments of daily posts (2026-11-24)', () => {
 });
 
 describe('images of personas (2026-12-07)', () => {
-  it('writes the items of a form, one ChatGPT job at a time', async () => {
+  it('writes the items of an image, one ChatGPT job at a time', async () => {
     const { daily, persona, writeItems } = await setup();
     const mom = await persona();
     let release = () => {};
@@ -2874,18 +2874,17 @@ describe('images of personas (2026-12-07)', () => {
       });
       return { outfit: '검은 코트' };
     });
-    const writing = daily.writeImageItems({ personaId: mom.id, kind: 'image', shot: 'air' });
+    const writing = daily.writeImageItems({ personaId: mom.id, shot: 'air' });
     await vi.waitFor(() => expect(writeItems).toHaveBeenCalled());
     expect(daily.active).toBe(true);
     expect((await daily.generate({ personaId: mom.id })).problem?.code).toBe('daily_busy');
-    expect((await daily.writeImageItems({ personaId: mom.id, kind: 'place' })).problem?.code).toBe(
+    expect((await daily.writeImageItems({ personaId: mom.id, shot: 'full' })).problem?.code).toBe(
       'daily_busy',
     );
     release();
     expect(await writing).toMatchObject({ status: 'ok', items: { outfit: '검은 코트' } });
     expect(writeItems).toHaveBeenCalledWith(
       expect.objectContaining({ id: mom.id }),
-      'image',
       {
         today: '2026-11-17',
         avoid: ['검은 코트'],
@@ -2893,18 +2892,11 @@ describe('images of personas (2026-12-07)', () => {
       },
       'air',
     );
-    for (const input of [
-      { kind: 'image' },
-      { kind: 'toString' },
-      { kind: 'image', shot: 'side' },
-      { kind: 'place', shot: 'air' },
-      { kind: 'person' },
-    ])
+    for (const input of [{}, { shot: 'side' }, { kind: 'place', shot: 'air' }])
       expect((await daily.writeImageItems({ personaId: mom.id, ...input })).status).toBe('error');
     writeItems.mockRejectedValueOnce(new ViewError('daily_generation', '쓰지 못했습니다.'));
     const failed = await daily.writeImageItems({
       personaId: mom.id,
-      kind: 'image',
       shot: 'air',
     });
     expect([failed.problem?.code, failed.items]).toEqual(['daily_generation', undefined]);

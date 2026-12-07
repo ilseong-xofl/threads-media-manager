@@ -3,7 +3,7 @@ import type { DailyPersona } from '../shared/daily';
 import { PERSON_ROLE_LABELS, PLACE_NAME_LIMIT, type PersonaPlace } from '../shared/persona-images';
 import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
-import { ImageTextDialog, PersonDetailDialog, StudioPhoto } from './persona-image-parts';
+import { ImageDetailDialog, ImageTextDialog, StudioPhoto } from './persona-image-parts';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
 
@@ -124,7 +124,8 @@ export function PersonaPlacesDialog({
         </div>
       </ManagedThreadsActionDialog>
       {reading && saved?.person && (
-        <PersonDetailDialog
+        <ImageDetailDialog
+          kind="person"
           description={saved.person.description}
           onClose={() => setReading(false)}
         />
