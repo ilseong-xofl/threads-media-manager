@@ -162,17 +162,10 @@
 }
 .persona-image-remake {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
+  right: 9px;
+  bottom: 9px;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
   gap: 6px;
-}
-.persona-image-remake button {
-  min-height: 32px;
-  padding: 4px 12px;
-  font-size: 13px;
 }
 .persona-image-slot,
 button.persona-image-box {
@@ -279,41 +272,49 @@ button.persona-image-slide:focus-visible {
   position: absolute;
   right: 12px;
   bottom: 12px;
-  width: 30px;
+}
+.persona-image-candidate button.daily-icon-button.is-info {
+  top: 12px;
+  bottom: auto;
+}
+.persona-image-candidate button.daily-icon-button,
+.persona-image-remake button {
+  min-width: 30px;
+  width: auto;
   height: 30px;
+  min-height: 0;
+  gap: 4px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.88);
+  color: #303b4b;
+  font-size: 12px;
+}
+.persona-image-candidate button.daily-icon-button:not(.is-info) {
   color: #dc2626;
 }
-.persona-image-candidate button.daily-icon-button:hover:not(:disabled) {
+.persona-image-candidate button.daily-icon-button:hover:not(:disabled),
+.persona-image-remake button:hover:not(:disabled) {
   background: #fff;
 }
-.persona-image-candidate .icon {
+.persona-image-candidate .icon,
+.persona-image-remake .icon {
   width: 16px;
   height: 16px;
 }
-.persona-image-tag,
-button.persona-image-info {
+/* In the middle of the height of the button across from it. */
+.persona-image-tag {
   position: absolute;
-  top: 9px;
+  top: 12px;
   left: 9px;
-  min-height: 0;
   padding: 3px 10px;
-  border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.88);
   color: #17202e;
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
-}
-/* Level with the tag, which is inside the photo's border of 3px. */
-button.persona-image-info {
-  top: 12px;
-  right: 12px;
-  left: auto;
-}
-button.persona-image-info:hover {
-  background: #fff;
 }
 .persona-image-skeleton {
   aspect-ratio: 3 / 4;
@@ -512,6 +513,15 @@ button.persona-image-info:hover {
   min-height: 32px;
   padding: 4px 12px;
   font-size: 13px;
+}
+.image-studio .persona-image-heading button.persona-image-reset {
+  width: 32px;
+  min-width: 0;
+  padding: 0;
+}
+.image-studio .persona-image-heading .persona-image-reset .icon {
+  width: 16px;
+  height: 16px;
 }
 .image-studio .persona-image-heading button:not(:hover, :disabled) {
   border-color: #dce1e8;

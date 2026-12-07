@@ -141,7 +141,7 @@ it('starts with the first candidate, and saves a person only with both angles', 
   expect(start).toContain('성별:</span><span>여성</span>');
   expect(start).toContain('얼굴:');
   // Neither the persona nor its saved person fills the form.
-  expect(start).toContain('초기화');
+  expect(start).toContain('aria-label="초기화"');
   expect(start).not.toMatch(/value="[^"]/);
   const people = [candidate('a'), candidate('b', 'side', 'face'), candidate('c', 'side')];
   const all = render({ people });

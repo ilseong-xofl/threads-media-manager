@@ -163,11 +163,12 @@ export function PersonDialog({
                             />
                             <button
                               type="button"
-                              className="persona-image-info"
+                              className="daily-icon-button is-info"
                               aria-label={`후보 ${number(person.id)} 정보`}
+                              title="정보"
                               onClick={() => setReading(person.description)}
                             >
-                              정보
+                              <Icon name="notice" />
                             </button>
                             <button
                               type="button"
@@ -216,19 +217,22 @@ export function PersonDialog({
                                 <button
                                   type="button"
                                   aria-label={`${label} 재생성`}
+                                  title="재생성"
                                   disabled={making || saving || images.ways.until !== null}
                                   onClick={() => remake(view, 'subscription')}
                                 >
-                                  재생성
+                                  <Icon name="reset" />
                                 </button>
                                 {images.ways.api && (
                                   <button
                                     type="button"
                                     aria-label={`${label} API 재생성`}
+                                    title="API 재생성"
                                     disabled={making || saving}
                                     onClick={() => remake(view, 'api')}
                                   >
-                                    API 재생성
+                                    <Icon name="reset" />
+                                    API
                                   </button>
                                 )}
                               </div>

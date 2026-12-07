@@ -69,8 +69,14 @@ export function ImageItemsForm({
           {label}
         </label>
         {kind === 'person' ? (
-          <button type="button" onClick={() => change({})}>
-            초기화
+          <button
+            type="button"
+            className="persona-image-reset"
+            aria-label="초기화"
+            title="초기화"
+            onClick={() => change({})}
+          >
+            <Icon name="reset" />
           </button>
         ) : (
           <button
