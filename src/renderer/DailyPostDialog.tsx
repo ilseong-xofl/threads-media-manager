@@ -161,7 +161,7 @@ export function DailyPostDialog({
     <ManagedThreadsActionDialog
       title={replyTo ? (post ? '답글 수정' : '답글 쓰기') : post ? '초안 수정' : '수동 작성'}
       // Files being copied do not hold the dialog: closing it stops and drops them.
-      busy={busy || composing}
+      busy={busy || composing || captioning}
       onClose={onClose}
       className={replyTo ? undefined : 'daily-post-dialog'}
     >
@@ -341,7 +341,7 @@ export function DailyPostDialog({
               멘트 등록
             </button>
           )}
-          <button type="button" disabled={busy || composing} onClick={onClose}>
+          <button type="button" disabled={busy || composing || captioning} onClick={onClose}>
             취소
           </button>
           <button type="submit" className="primary" disabled={working || !valid}>

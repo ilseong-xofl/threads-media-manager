@@ -547,6 +547,8 @@ export class DailyController {
   private translatingPostId: string | null = null;
   private translatingRepliesPostId: string | null = null;
   private composing = false;
+  /** A draft is being made from images, from copying them to emptying their shelf. */
+  private drafting = false;
   /** The items of an image form are being written (2026-12-07). */
   private describing = false;
   private readonly remote = new Map<string, Remote>();
@@ -577,7 +579,7 @@ export class DailyController {
   constructor(private readonly options: Options) {}
   /** A send, cancel, save or sync is talking to the server or the file, or a mode is written. */
   get busy(): boolean {
-    return this.mutating || this.syncing !== null || this.modeWrites > 0;
+    return this.mutating || this.drafting || this.syncing !== null || this.modeWrites > 0;
   }
   /** ChatGPT is writing: posts, a Korean rendering, or a post from a Korean draft. */
   get generating(): boolean {
@@ -590,7 +592,7 @@ export class DailyController {
     );
   }
   get active(): boolean {
-    return this.mutating || this.generating;
+    return this.mutating || this.drafting || this.generating;
   }
   private now(): string {
     return (this.options.now?.() ?? new Date()).toISOString();
@@ -1818,47 +1820,52 @@ export class DailyController {
       return this.respond(invalid);
     const { personaId, shelf, imageIds } = input;
     // A post being written in another language still needs its own attachments.
-    if (this.composing || this.mutating)
+    if (this.composing || this.mutating || this.drafting)
       return this.respond(() => fail('daily_busy', '진행 중인 작업이 끝난 뒤 시도하세요.'));
-    let scope: DailyScope | undefined;
-    let selectionId: string | null = null;
-    let ids: string[] = [];
-    let shown: string[] = [];
-    const staged = await this.respond(async (context) => {
-      scope = this.scope(context);
-      const chosen = await images.chosen(scope, personaId, shelf, imageIds);
-      const { files } = chosen;
-      shown = chosen.shown;
-      const result = await media.add(
-        scope,
-        { room: DAILY_MEDIA_LIMIT, paths: files.map((file) => file.path) },
-        files.map((file) => file.name),
-      );
-      if (!result.selectionId)
-        return fail(
-          result.problem?.code ?? 'daily_media_failed',
-          result.problem?.message ?? '사진을 첨부하지 못했습니다. 잠시 후 시도해 주세요.',
+    this.drafting = true;
+    try {
+      let scope: DailyScope | undefined;
+      let selectionId: string | null = null;
+      let ids: string[] = [];
+      let shown: string[] = [];
+      const staged = await this.respond(async (context) => {
+        scope = this.scope(context);
+        const chosen = await images.chosen(scope, personaId, shelf, imageIds);
+        const { files } = chosen;
+        shown = chosen.shown;
+        const result = await media.add(
+          scope,
+          { room: DAILY_MEDIA_LIMIT, paths: files.map((file) => file.path) },
+          files.map((file) => file.name),
         );
-      selectionId = result.selectionId;
-      ids = result.media.map((file) => file.id);
-      this.assert(context);
-      return this.options.store.read(scope);
-    });
-    const result =
-      staged.status === 'ok'
-        ? await this.addPost({
-            personaId,
-            text: '',
-            fromKorean: false,
-            postKind: 'image',
-            media: ids,
-            selectionId,
-          })
-        : staged;
-    if (scope && result.status === 'ok')
-      await images.clear(scope, personaId, shelf, shown).catch(() => {});
-    else if (scope && selectionId) await media.discard(scope, { selectionId });
-    return result;
+        if (!result.selectionId)
+          return fail(
+            result.problem?.code ?? 'daily_media_failed',
+            result.problem?.message ?? '사진을 첨부하지 못했습니다. 잠시 후 시도해 주세요.',
+          );
+        selectionId = result.selectionId;
+        ids = result.media.map((file) => file.id);
+        this.assert(context);
+        return this.options.store.read(scope);
+      });
+      const result =
+        staged.status === 'ok'
+          ? await this.addPost({
+              personaId,
+              text: '',
+              fromKorean: false,
+              postKind: 'image',
+              media: ids,
+              selectionId,
+            })
+          : staged;
+      if (scope && result.status === 'ok')
+        await images.clear(scope, personaId, shelf, shown).catch(() => {});
+      else if (scope && selectionId) await media.discard(scope, { selectionId });
+      return result;
+    } finally {
+      this.drafting = false;
+    }
   }
 
   /**

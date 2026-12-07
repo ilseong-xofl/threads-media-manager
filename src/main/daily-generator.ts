@@ -12,6 +12,7 @@ import {
 import {
   IMAGE_FIELDS,
   IMAGE_TEXT_LIMIT,
+  personaItems,
   type ImageFormKind,
   type ImageItems,
 } from '../shared/persona-images';
@@ -126,11 +127,11 @@ export function dailyCaptionPrompt(language: CaptionLanguage): string {
 // 2026-12-07: what an image of the persona shows, as the short Korean items staff can change.
 const ITEM_SUBJECTS: Record<ImageFormKind, string> = {
   person:
-    'Describe how the fictional persona in stdin JSON looks: one ordinary, believable person with a body, face and hair of their own, not a model or a celebrity. Gender, age and nationality come from the persona; decide the rest so that it fits their age, work and home. Give only what never changes about a person: no clothes, shoes, accessories, make-up or nail polish. height is in cm.',
+    'Describe how the fictional persona in stdin JSON looks: the persona is a woman, one ordinary, believable person with a body, face and hair of her own, not a model or a celebrity. Age and nationality come from the persona; decide the rest so that it fits her age, work and home. Give only what never changes about a person: no clothes, shoes, accessories, make-up or nail polish. height is in cm.',
   place:
     'Describe one fixed spot where the fictional persona in stdin JSON takes the same full-body photo again and again: a narrow spot with room for one person standing close in front of it, such as the front of a door, a closet or the end of a hallway, never a wide room or a view. It fits where and how the persona lives. avoid lists the places the persona already has: choose a clearly different spot. place is a short name for the spot, mood the kind of home or building, behind what is right behind the person, beyond what shows past an open door, props the things standing there and light the lighting. No people, writing or brand names.',
   image:
-    'Describe what the fictional persona in stdin JSON wears and does in one everyday photo. looks, when given, is how that person looks. today is the current date: dress them for that time of year where the persona lives, minding the hemisphere, and for their age, work and taste. avoid lists the outfits of their recent photos: choose a clearly different one. outfit names every piece with its color. extra is one small thing that gives the photo life, such as something in a hand. Do not describe the place, the camera, a phone or a hidden face, and name no brands.',
+    'Describe what the fictional persona in stdin JSON, a woman, wears and does in one everyday photo. looks, when given, is how that person looks. today is the current date: dress them for that time of year where the persona lives, minding the hemisphere, and for their age, work and taste. avoid lists the outfits of their recent photos: choose a clearly different one. outfit names every piece with its color. extra is one small thing that gives the photo life, such as something in a hand. Do not describe the place, the camera, a phone or a hidden face, and name no brands.',
 };
 export function dailyItemsPrompt(kind: ImageFormKind): string {
   return [
@@ -571,7 +572,11 @@ export class DailyGenerator {
         additionalProperties: false,
       },
       stdin: { persona: { name: persona.name, description: persona.description }, ...known },
-      parse: (result) => parseImageItems(result, kind),
+      parse: (result) => ({
+        ...parseImageItems(result, kind),
+        // Not left to the model (2026-12-07).
+        ...(kind === 'person' ? personaItems(persona.description) : {}),
+      }),
     });
   }
   /** One job at a time, whichever kind. */

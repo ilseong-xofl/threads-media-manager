@@ -4,10 +4,11 @@ import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promis
 import { basename, join } from 'node:path';
 import { DAILY_MEDIA_SCHEME } from '../shared/contracts';
 import {
+  FACE_HIDES,
   IMAGE_FIELDS,
   IMAGE_JOB_LIMIT,
   IMAGE_TEXT_LIMIT,
-  FACE_HIDES,
+  PERSON_GENDER,
   PERSON_ROLES,
   PLACE_NAME_LIMIT,
   type ImageFormKind,
@@ -206,6 +207,8 @@ export class ImageStudio {
   private readonly pending = new Set<Promise<unknown>>();
   /** Stops a save when the app closes. */
   private closing = new AbortController();
+  /** The places the person is being put into, by their persona and place. */
+  private readonly previews = new Map<string, Promise<void>>();
   private queue: Promise<unknown> = Promise.resolve();
   /** The signed-in employee's partition; nothing of another one is served or announced. */
   private current: string | null = null;
@@ -331,7 +334,9 @@ export class ImageStudio {
     return this.run(async (context) => {
       const fromPhoto = isObject(value) && value.photo === true;
       const { personaId, items } = input(value, [fromPhoto ? 'photo' : 'items']);
-      const described = fromPhoto ? {} : imageItems('person', items);
+      const described: ImageItems = fromPhoto
+        ? {}
+        : { ...imageItems('person', items), gender: PERSON_GENDER };
       const space = this.space(context.ownerId, personaId);
       await this.job(space, { kind: 'person', target: null }, async (job) => {
         const photo = (await this.read(space)).personPhoto;
@@ -413,14 +418,7 @@ export class ImageStudio {
       this.track(async () => {
         const { personaId, candidateId } = input(value, ['candidateId']);
         const space = this.space(context.ownerId, personaId);
-        if (
-          this.jobs.some(
-            (job) =>
-              job.space.directory === space.directory &&
-              (job.kind === 'person' || job.kind === 'view'),
-          )
-        )
-          fail('image_busy', '만드는 중인 사진이 끝난 뒤 저장해 주세요.');
+        this.assertMade(space, 'person', 'view');
         const person = await this.person(space, candidateId);
         const { id: front, face, profile } = person;
         if (!face || !profile) return fail('image_views', '다른 각도를 먼저 만들어 주세요.');
@@ -456,23 +454,33 @@ export class ImageStudio {
     return this.run(async (context) => {
       const { personaId, source } = input(value, ['source']);
       const space = this.space(context.ownerId, personaId);
-      const { id, candidateId, preview } = await this.placeSource(space, source);
-      if (preview) return;
-      await this.job(space, { kind: 'preview', target: candidateId }, async (job) => {
-        const made = await this.make(context, job, 'place-previews', {
-          photo: candidateId ? await this.encoded(space, id) : await this.prepared(space, id),
-        });
-        await this.update(
-          space,
-          (studio) => {
-            const place = candidateId
-              ? studio.places.find((item) => item.id === id)
-              : studio.placePhoto?.cut;
-            if (place?.id === id) place.preview = made;
-          },
-          made,
-        );
+      const key = `${space.directory}\n${JSON.stringify(source)}`;
+      // Asked again for the same place: the image under way is the answer, also when it fails.
+      for (let running; (running = this.previews.get(key));) await running;
+      const preview = this.makePreview(context, space, source).finally(() =>
+        this.previews.delete(key),
+      );
+      this.previews.set(key, preview);
+      await preview;
+    });
+  }
+  private async makePreview(context: ServiceBusinessContext, space: Space, source: unknown) {
+    const { id, candidateId, preview } = await this.placeSource(space, source);
+    if (preview) return;
+    await this.job(space, { kind: 'preview', target: candidateId }, async (job) => {
+      const made = await this.make(context, job, 'place-previews', {
+        photo: candidateId ? await this.encoded(space, id) : await this.prepared(space, id),
       });
+      await this.update(
+        space,
+        (studio) => {
+          const place = candidateId
+            ? studio.places.find((item) => item.id === id)
+            : studio.placePhoto?.cut;
+          if (place?.id === id) place.preview = made;
+        },
+        made,
+      );
     });
   }
   savePlace(value: unknown): Promise<ImageResult> {
@@ -482,6 +490,7 @@ export class ImageStudio {
         const name = line(typed, PLACE_NAME_LIMIT);
         if (!name) return invalid();
         const space = this.space(context.ownerId, personaId);
+        this.assertMade(space, 'place');
         const { id } = await this.placeSource(space, source);
         const [image] = await this.uploadAll(context, space, [id]);
         await this.options.client.personaImageRequest(
@@ -736,6 +745,13 @@ export class ImageStudio {
         this.announce(space);
       }
     });
+  }
+  /** A save empties the candidates, so none of these kinds may still be under way. */
+  private assertMade(space: Space, ...kinds: ImageJob['kind'][]): void {
+    if (
+      this.jobs.some((job) => job.space.directory === space.directory && kinds.includes(job.kind))
+    )
+      fail('image_busy', '만드는 중인 사진이 끝난 뒤 저장해 주세요.');
   }
   private running(space: Space): number {
     return this.jobs.filter((job) => job.space.partition === space.partition).length;

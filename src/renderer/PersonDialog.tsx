@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
-import { IMAGE_TEXT_LIMIT, PERSON_ROLE_LABELS, type PersonView } from '../shared/persona-images';
+import {
+  IMAGE_TEXT_LIMIT,
+  PERSON_ROLE_LABELS,
+  personaItems,
+  type PersonView,
+} from '../shared/persona-images';
 import { ImageItemsForm, writingItems } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
@@ -161,7 +166,13 @@ export function PersonDialog({
                 void make(
                   window.threadsMedia.makePersonCandidate(
                     tab === 'ai'
-                      ? { personaId, items: images.draft(personaId).items.person }
+                      ? {
+                          personaId,
+                          items: {
+                            ...personaItems(persona.description),
+                            ...images.draft(personaId).items.person,
+                          },
+                        }
                       : { personaId, photo: true },
                   ),
                 )

@@ -2918,7 +2918,12 @@ describe('images of personas (2026-12-07)', () => {
     const writing = daily.generate({ personaId: mom.id });
     await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
     const imageIds = ['b'.repeat(32), 'a'.repeat(32)];
-    const view = ok(await daily.createImageDraft({ personaId: mom.id, shelf: 'ai', imageIds }));
+    const input = { personaId: mom.id, shelf: 'ai', imageIds };
+    const drafting = daily.createImageDraft(input);
+    expect(daily.busy).toBe(true);
+    expect((await daily.createImageDraft(input)).problem?.code).toBe('daily_busy');
+    const view = ok(await drafting);
+    expect(daily.busy).toBe(false);
     const made = view.posts.filter((post) => post.postKind === 'image');
     expect(made).toMatchObject([
       { state: 'draft', text: '', media: staged.ids.map((id) => ({ id })) },

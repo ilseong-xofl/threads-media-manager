@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DailyPersona } from '../shared/daily';
+import { IMAGE_FIELDS } from '../shared/persona-images';
 import { captionArguments } from './caption-generator';
 import type { CodexExecution } from './codex-connection';
 import { ViewError } from './collection';
@@ -380,6 +381,21 @@ describe('daily post generation', () => {
     });
     for (const wrong of [{ ...items, wall: '' }, { ...items, wall: undefined }, { place: '거실' }])
       expect(() => parseImageItems(wrong, 'place')).toThrow(ViewError);
+  });
+  it('takes the gender and the age of a person from the persona, not from the answer', async () => {
+    const written = Object.fromEntries(IMAGE_FIELDS.person.map(({ key }) => [key, '남성']));
+    const { generator } = setup(async (process, cwd) => {
+      await writeFile(join(cwd, 'result.json'), JSON.stringify(written));
+      process.emit('close', 0);
+    });
+    const write = (description: string) =>
+      generator.writeItems({ ...persona, description }, 'person', { today, avoid: [] });
+    expect(await write('나이: 27세\n직업: 회사원')).toEqual({
+      ...written,
+      gender: '여성',
+      age: '27세',
+    });
+    expect(await write('직업: 회사원')).toEqual({ ...written, gender: '여성' });
   });
   it('writes a caption from the photos of a post, made small in its own folder', async () => {
     const toJpeg = vi.fn((source: string, destination: string) => writeFile(destination, source));

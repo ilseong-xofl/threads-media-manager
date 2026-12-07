@@ -55,6 +55,15 @@ export const IMAGE_FIELDS: Record<ImageFormKind, ImageField[]> = {
   }),
 };
 
+/** The person of every persona is a woman (2026-12-07, the user's call). */
+export const PERSON_GENDER = '여성';
+/** The items of a person the persona already decides: the gender, and its own 나이 if it has one. */
+export function personaItems(description: string): ImageItems {
+  const line = description.split('\n').find((item) => item.startsWith('나이:'));
+  const age = line?.slice('나이:'.length).trim();
+  return { gender: PERSON_GENDER, ...(age ? { age } : {}) };
+}
+
 /** The saved person's photos; the role names are the server's. */
 export type PersonRole = 'front' | 'face' | 'profile';
 export const PERSON_ROLES: PersonRole[] = ['front', 'face', 'profile'];

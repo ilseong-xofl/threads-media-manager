@@ -145,10 +145,14 @@ export function PlaceDialog({
   const source: PlaceSource | null =
     tab === 'ai' ? (chosen ? { candidateId: chosen.id } : null) : crop ? { crop } : null;
 
+  /** The place asked for last; only its failure takes the box off again. */
+  const lastPreview = useRef<Partial<Record<'ai' | 'photo', PlaceSource>>>({});
   /** Puts the person into a place; the box goes off again when that does not work. */
   async function preview(of: 'ai' | 'photo', place: PlaceSource) {
+    lastPreview.current[of] = place;
     setWithPerson((now) => ({ ...now, [of]: true }));
-    if (!(await run(window.threadsMedia.previewPlace({ personaId, source: place }))))
+    const made = await run(window.threadsMedia.previewPlace({ personaId, source: place }));
+    if (!made && lastPreview.current[of] === place)
       setWithPerson((now) => ({ ...now, [of]: false }));
   }
   const include = (of: 'ai' | 'photo') => (
@@ -229,7 +233,8 @@ export function PlaceDialog({
           <button
             type="button"
             className="primary"
-            disabled={saving || !source || !name.trim() || (tab === 'ai' ? making : importing)}
+            disabled={saving || making || !source || !name.trim() || (tab === 'photo' && importing)}
+            title={making ? '장소 후보를 만드는 중입니다. 끝나면 저장할 수 있습니다.' : undefined}
             onClick={() => void save()}
           >
             {saving ? '저장 중…' : '저장'}

@@ -141,7 +141,7 @@ const hold = () => {
 describe('people', () => {
   it('makes a person from the filled items, then the face and the profile from its photos', async () => {
     const t = await setup();
-    const items = { gender: ' 여성 ', age: '32세', hairColor: '  ' };
+    const items = { age: ' 32세 ', hairColor: '  ' };
     expect(await t.studio.makePersonCandidate({ personaId, items })).toEqual({
       status: 'ok',
       problem: null,
@@ -289,6 +289,28 @@ describe('places', () => {
     expect(body[3]).toMatchObject({ name: '안방', image: { size: 7 } });
     expect(body[4]!.replaceAll('-', '')).toBe(candidateId);
     expect(await t.files()).toEqual([]);
+  });
+
+  it('asks once for the person in a place, and saves no place while a candidate is made', async () => {
+    const t = await setup();
+    await t.studio.makePlaceCandidate({ personaId, items: {} });
+    const [{ id: candidateId }] = (await t.view()).places;
+    const source = { candidateId };
+    const { wait, release } = hold();
+    t.makeImage.mockImplementation(async () => {
+      await wait;
+      return Buffer.from('image');
+    });
+    const previews = [1, 2].map(() => t.studio.previewPlace({ personaId, source }));
+    const making = t.studio.makePlaceCandidate({ personaId, items: {} });
+    await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(3));
+    expect(await t.studio.savePlace({ personaId, name: '안방', source })).toMatchObject({
+      problem: { code: 'image_busy' },
+    });
+    release();
+    expect(await Promise.all([...previews, making])).toMatchObject(Array(3).fill({ status: 'ok' }));
+    expect(t.makeImage).toHaveBeenCalledTimes(3);
+    expect(t.personaImageRequest).not.toHaveBeenCalled();
   });
 
   it('cuts an uploaded photo once for each part, so the same save goes out again', async () => {
