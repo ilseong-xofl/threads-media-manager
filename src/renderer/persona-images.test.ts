@@ -121,8 +121,7 @@ it('fills the person form with the saved description, and the rest from the pers
     height: '158cm',
     hairColor: '검은색: 윤기',
   });
-  // A person made from an uploaded photo has no description.
-  expect(described('')).toEqual({ gender: '여성', age: '27세' });
+  expect(described('성별: 여성')).toEqual({ gender: '여성', age: '27세' });
   expect(personItems(persona, null)).toEqual({ gender: '여성' });
 });
 
@@ -131,8 +130,8 @@ it('asks for a choice first, and saves a person only with both angles', () => {
     renderToStaticMarkup(createElement(PersonDialog, { ...actions, images: images(...args) }));
   const start = render();
   expect(start).toContain('미카 · 인물 정하기');
-  expect(button(start, '후보 만들기')).not.toContain('disabled');
-  expect(start).not.toContain('다른 각도');
+  expect(button(start, '이미지 생성')).not.toContain('disabled');
+  for (const text of ['다른 각도', 'AI 생성', 'role="tab"']) expect(start).not.toContain(text);
   // Only a window opened from another one has somewhere to go back to.
   expect(start).not.toContain('뒤로 가기');
   expect(
@@ -153,6 +152,8 @@ it('asks for a choice first, and saves a person only with both angles', () => {
   for (const text of ['3명 · 마음에 드는 사람을 누르세요', '옆면</span>', '얼굴 확대</span>'])
     expect(all).toContain(text);
   expect(button(render({ people }, { personId: 'b' }), '저장')).not.toContain('disabled');
+  // A candidate that was deleted is no longer chosen.
+  expect(render({ people }, { personId: 'gone' })).toBe(all);
   // One angle could not be made: it is asked for again with the same button.
   const half = render({ people }, { personId: 'c' });
   expect(button(half, '저장')).toContain('disabled');
@@ -165,6 +166,9 @@ it('asks for a choice first, and saves a person only with both angles', () => {
   expect(making.match(/aria-label="만드는 중"/g)).toHaveLength(2);
   expect(making).toMatch(/aria-checked="true" aria-label="후보 1"/);
   expect(making).toMatch(/aria-label="후보 2"[^>]*disabled/);
+  // Only the one whose angles are made cannot be deleted.
+  expect(making).toMatch(/aria-label="후보 1 삭제"[^>]*disabled/);
+  expect(making).not.toMatch(/aria-label="후보 2 삭제"[^>]*disabled/);
 });
 
 it('offers the API only after ChatGPT did not work, and says until when that is', () => {
@@ -186,9 +190,9 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
     );
     const on = (html: string, name: string) => !button(html, name)!.includes('disabled');
     return {
-      made: [on(post, '이미지 만들기'), on(person, '후보 만들기'), on(person, '다른 각도 만들기')],
-      api: on(post, 'API로 만들기'),
-      angles: person.match(/API로 만들기/g)!.length,
+      made: [on(post, '이미지 생성'), on(person, '이미지 생성'), on(person, '다른 각도 만들기')],
+      api: on(post, 'API 생성'),
+      angles: person.match(/API 생성/g)!.length,
       person: button(place, 'API로 인물 포함하기') !== null,
       check: !/type="checkbox"[^>]*disabled/.test(place),
       told: [post, person, place].map((html) => html.includes(note)),
@@ -230,7 +234,7 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
         title: '포즈 변경',
         label: '',
         placeholder: '',
-        action: '이미지 만들기',
+        action: '이미지 생성',
         limit: 200,
         images: images({ ways }),
         onSubmit: vi.fn(),
@@ -238,7 +242,7 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
       }),
     );
     expect(
-      ['API로 만들기', '이미지 만들기'].map(
+      ['API 생성', '이미지 생성'].map(
         (name) => button(html, name) && !button(html, name)!.includes('disabled'),
       ),
     ).toEqual(buttons);
@@ -304,7 +308,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(start).toMatch(
     /aria-checked="true">휴대폰<.*>카메라<.*>모자<.*>뒷모습<.*>가리지 않기<.*>직접 입력</,
   );
-  expect(button(start, '이미지 만들기')).not.toContain('disabled');
+  expect(button(start, '이미지 생성')).not.toContain('disabled');
   expect(button(start, '초안 만들기')).toContain('disabled');
   // From above there is a ground instead of a place, and no face to hide.
   const floor = render({}, { shot: 'air' });
@@ -321,7 +325,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   );
   expect(button(picked, '초안 만들기')).not.toContain('disabled');
   const full = render({ ...shown, running: 4 });
-  expect(button(full, '이미지 만들기')).toContain('disabled');
+  expect(button(full, '이미지 생성')).toContain('disabled');
   expect(button(full, '포즈 변경')).toContain('disabled');
   expect(button(full, '저장')).not.toContain('disabled');
 });

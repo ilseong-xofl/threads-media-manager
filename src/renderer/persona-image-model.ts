@@ -212,7 +212,6 @@ export const emptyImageDraft: ImageDraft = {
 export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   personaId,
   people: [],
-  personPhoto: null,
   places: [],
   placePhoto: null,
   images: { ai: [], photo: [] },

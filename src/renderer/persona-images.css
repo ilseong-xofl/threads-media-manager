@@ -258,6 +258,26 @@ button.persona-image-slide:focus-visible {
 .is-chosen .persona-image-tick {
   background: var(--accent);
 }
+/* Over the photo, level with its tick, and not part of the button that chooses it. */
+.persona-image-candidate {
+  position: relative;
+}
+.persona-image-candidate button.daily-icon-button {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 30px;
+  height: 30px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #dc2626;
+}
+.persona-image-candidate button.daily-icon-button:hover:not(:disabled) {
+  background: #fff;
+}
+.persona-image-candidate .icon {
+  width: 16px;
+  height: 16px;
+}
 .persona-image-tag {
   position: absolute;
   right: 8px;
@@ -372,7 +392,7 @@ button.persona-image-slide:focus-visible {
 }
 
 /*
- * 인물 정하기, 장소 추가 and 이미지 생성 (2026-12-07): the tabs switch the whole window; below them the settings are on the
+ * 인물 정하기, 장소 추가 and 이미지 생성 (2026-12-07): tabs, where there are any, switch the whole window; the settings are on the
  * left and what they made is on the right, each scrolling by itself.
  */
 .post-modal.image-studio {
@@ -455,10 +475,6 @@ button.persona-image-slide:focus-visible {
 /* A form alone has room to spare. */
 .image-studio-settings > section:only-child .daily-field {
   min-height: 38px;
-}
-.image-studio-source {
-  width: 240px;
-  justify-self: center;
 }
 .image-studio .persona-image-heading h4,
 .image-studio .persona-image-heading.is-form label {
@@ -598,7 +614,7 @@ button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
 /* The two ways to make an image, with the note about the limit above both. */
 .image-studio-ways {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 /* Below the angles, in sight also when they are scrolled. */

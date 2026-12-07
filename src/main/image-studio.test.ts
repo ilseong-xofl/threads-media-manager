@@ -234,40 +234,39 @@ describe('people', () => {
     expect(await t.files()).toHaveLength(3);
   });
 
-  it('makes a person from an uploaded photo alone', async () => {
+  it('deletes a candidate with its angles, but not while those are made or a person is saved', async () => {
     const t = await setup();
-    expect(await t.studio.pickPhoto({ personaId, use: 'person' })).toMatchObject({
-      status: 'cancelled',
+    await t.studio.makePersonCandidate({ personaId, via, items: {} });
+    await t.studio.makePersonCandidate({ personaId, via, items: {} });
+    const [first, second] = (await t.view()).people.map((person) => person.id);
+    const remove = (candidateId: string) =>
+      t.studio.deletePersonCandidate({ personaId, candidateId });
+    const angles = hold();
+    t.makeImage.mockImplementationOnce(async () => {
+      await angles.wait;
+      return Buffer.from('side');
     });
-    t.pickPhoto.mockResolvedValueOnce(t.photo);
-    await t.studio.pickPhoto({ personaId, use: 'person' });
-    expect((await t.view()).personPhoto).toMatchObject({ width: 640, height: 480 });
-    await t.studio.makePersonCandidate({ personaId, via, photo: true });
-    expect(sent(t.makeImage.mock.calls[0])).toEqual([
-      'person-candidates',
-      { photo: base64('photo') },
-    ]);
-  });
-
-  it('says why a photo cannot be used and keeps the one there was', async () => {
-    const t = await setup();
-    await t.studio.addPhoto({ personaId, use: 'person', path: t.photo });
-    const before = (await t.view()).personPhoto;
-    t.toJpeg.mockRejectedValueOnce(new ViewError('photo_heic', 'JPG나 PNG로 올려 주세요.'));
-    expect(await t.studio.addPhoto({ personaId, use: 'person', path: '/a.heic' })).toEqual({
-      status: 'error',
-      problem: { code: 'photo_heic', message: 'JPG나 PNG로 올려 주세요.' },
+    const making = t.studio.makePersonViews({ personaId, via, candidateId: first });
+    await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(3));
+    expect(await remove(first)).toMatchObject({ problem: { code: 'image_busy' } });
+    expect(await remove(second)).toMatchObject({ status: 'ok' });
+    angles.release();
+    expect(await making).toMatchObject({ status: 'ok' });
+    expect((await t.view()).people.map((person) => person.id)).toEqual([first]);
+    expect(await t.files()).toHaveLength(3);
+    const save = hold();
+    t.upload.mockImplementationOnce(async () => {
+      await save.wait;
+      throw new ServiceApiError('실패', 'PUBLICATION_UPLOAD_FAILED', 400);
     });
-    expect((await t.view()).personPhoto).toEqual(before);
-  });
-
-  it('removes an uploaded photo and keeps the candidate made from it', async () => {
-    const t = await setup();
-    await t.studio.addPhoto({ personaId, use: 'person', path: t.photo });
-    await t.studio.makePersonCandidate({ personaId, via, photo: true });
-    await t.studio.removePhoto({ personaId, use: 'person' });
-    expect(await t.view()).toMatchObject({ personPhoto: null, people: [{}] });
-    expect(await t.files()).toHaveLength(1);
+    const saving = t.studio.savePerson({ personaId, candidateId: first });
+    await vi.waitFor(() => expect(t.upload).toHaveBeenCalled());
+    expect(await remove(first)).toMatchObject({ problem: { code: 'image_busy' } });
+    save.release();
+    await saving;
+    expect(await remove(first)).toMatchObject({ status: 'ok' });
+    expect((await t.view()).people).toEqual([]);
+    expect(await t.files()).toEqual([]);
   });
 
   it('saves the three photos and only then drops every candidate; a repeated save sends the same', async () => {
@@ -517,9 +516,27 @@ describe('places', () => {
     expect(t.personaImageRequest).not.toHaveBeenCalled();
   });
 
+  it('takes one photo, says why another cannot be used and keeps the first until it is removed', async () => {
+    const t = await setup();
+    expect(await t.studio.pickPhoto({ personaId })).toMatchObject({ status: 'cancelled' });
+    t.pickPhoto.mockResolvedValueOnce(t.photo);
+    await t.studio.pickPhoto({ personaId });
+    const before = (await t.view()).placePhoto;
+    expect(before).toMatchObject({ width: 640, height: 480 });
+    t.toJpeg.mockRejectedValueOnce(new ViewError('photo_heic', 'JPG나 PNG로 올려 주세요.'));
+    expect(await t.studio.addPhoto({ personaId, path: '/a.heic' })).toEqual({
+      status: 'error',
+      problem: { code: 'photo_heic', message: 'JPG나 PNG로 올려 주세요.' },
+    });
+    expect((await t.view()).placePhoto).toEqual(before);
+    await t.studio.removePhoto({ personaId });
+    expect((await t.view()).placePhoto).toBeNull();
+    expect(await t.files()).toEqual([]);
+  });
+
   it('cuts an uploaded photo once for each part, so the same save goes out again', async () => {
     const t = await setup();
-    await t.studio.addPhoto({ personaId, use: 'place', path: t.photo });
+    await t.studio.addPhoto({ personaId, path: t.photo });
     const crop = { x: 185, y: 0, width: 270, height: 480 };
     t.personaImageRequest.mockRejectedValueOnce(
       new ServiceApiError('끊김', 'SERVICE_UNAVAILABLE', 503),
@@ -704,7 +721,8 @@ it('refuses malformed input before anything is sent', async () => {
     t.studio.savePlace({ personaId, name: '현관', source: { path: '/etc/passwd' } }),
     t.studio.renamePlace({ personaId, placeId, name: '가'.repeat(41) }),
     t.studio.deletePlace({ personaId, placeId: '../person' }),
-    t.studio.addPhoto({ personaId, use: 'avatar', path: t.photo }),
+    t.studio.makePersonCandidate({ personaId, via, photo: true }),
+    t.studio.addPhoto({ personaId, path: '' }),
   ])
     expect(await call).toMatchObject({ status: 'error', problem: { code: 'image_input' } });
   expect(t.makeImage).not.toHaveBeenCalled();

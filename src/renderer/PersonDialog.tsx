@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
 import { IMAGE_TEXT_LIMIT, PERSON_ROLE_LABELS, type PersonView } from '../shared/persona-images';
-import { ImageItemsForm, writingItems } from './ImageItemsForm';
+import { Icon } from './Icon';
+import { ImageItemsForm } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
   ImageChoice,
   ImageGrid,
   ImageSkeleton,
-  ImageTabs,
-  type ImageTab,
   ImageTextDialog,
   MakeButtons,
-  PhotoBox,
   StudioPhoto,
 } from './persona-image-parts';
 import { personItems } from './persona-image-model';
@@ -19,8 +17,6 @@ import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
 
-const PHOTO_NOTE =
-  '올린 사진 속 사람으로 정면 사진을 새로 만듭니다. 얼굴이 가려졌거나 옆모습이어도 됩니다.';
 const VIEWS: PersonView[] = ['side', 'face'];
 
 /** 인물 정하기: the one person every image of the persona shows (2026-12-07). */
@@ -42,17 +38,18 @@ export function PersonDialog({
 }) {
   const personaId = persona.id;
   const { open, run } = images;
-  const [tab, setTab] = useState<ImageTab>('ai');
   const [asked, setAsked] = useState(false);
-  const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  /** The candidate [삭제] asks about; it keeps its name once it is gone from the list. */
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [remaking, setRemaking] = useState<PersonView | null>(null);
   useEffect(() => {
     void open(personaId);
   }, [open, personaId]);
   const draft = images.draft(personaId);
-  const { people, personPhoto, jobs } = images.studio(personaId);
+  const { people, jobs } = images.studio(personaId);
   const personJobs = jobs.filter((job) => job.kind === 'person');
   const viewJob = jobs.find((job) => job.kind === 'view');
   const making = asked || personJobs.length > 0 || !!viewJob;
@@ -67,16 +64,14 @@ export function PersonDialog({
     await run(action);
     setAsked(false);
   }
-  async function photo(action: Parameters<typeof run>[0]) {
-    setImporting(true);
-    await run(action);
-    setImporting(false);
-  }
-  const pick = () => void photo(window.threadsMedia.pickImagePhoto({ personaId, use: 'person' }));
-  /** The uploaded photo goes; the candidates stay. */
-  function close() {
-    if (personPhoto) void run(window.threadsMedia.removeImagePhoto({ personaId, use: 'person' }));
-    onClose();
+  async function remove(candidateId: string) {
+    setRemoving(true);
+    await run(
+      window.threadsMedia.deletePersonCandidate({ personaId, candidateId }),
+      '후보를 삭제했습니다.',
+    );
+    setRemoving(false);
+    setDeleting(null);
   }
   async function save() {
     if (!chosen) return;
@@ -100,75 +95,33 @@ export function PersonDialog({
       <ManagedThreadsActionDialog
         title={`${persona.name} · 인물 정하기`}
         className="image-studio"
-        busy={saving || importing}
+        busy={saving}
         focusInput={false}
-        onClose={close}
-        onBack={again ? close : undefined}
+        onClose={onClose}
+        onBack={again ? onClose : undefined}
       >
-        <ImageTabs photoLabel="이미지 올리기" tab={tab} onChange={setTab} />
         <div className="image-studio-panes">
           <div className="image-studio-side">
             <div className="image-studio-settings">
-              {tab === 'ai' ? (
-                <ImageItemsForm
-                  kind="person"
-                  label="인물 설명"
-                  persona={persona}
-                  daily={daily}
-                  images={images}
-                />
-              ) : personPhoto ? (
-                <section>
-                  <div className="persona-image-heading is-form">
-                    <h4>올린 사진</h4>
-                    <button type="button" disabled={importing} onClick={pick}>
-                      {importing ? '가져오는 중…' : '사진 바꾸기'}
-                    </button>
-                  </div>
-                  <div className="persona-image-shot image-studio-source">
-                    <StudioPhoto url={personPhoto.url} alt="올린 사진" />
-                  </div>
-                  <p className="persona-image-note">{PHOTO_NOTE}</p>
-                </section>
-              ) : (
-                <PhotoBox
-                  title="＋ 사진 1장 올리기"
-                  busy={importing}
-                  onPick={pick}
-                  onDrop={([file]) =>
-                    void photo(
-                      window.threadsMedia.addImagePhoto({ personaId, use: 'person', file: file! }),
-                    )
-                  }
-                >
-                  사진을 여기에 끌어다 놓거나 눌러서 고르세요.
-                  <br />
-                  {PHOTO_NOTE}
-                </PhotoBox>
-              )}
+              <ImageItemsForm
+                kind="person"
+                label="인물 설명"
+                persona={persona}
+                daily={daily}
+                images={images}
+              />
             </div>
             <div className="image-studio-bar">
               <MakeButtons
                 images={images}
-                label={personJobs.length > 0 ? '만드는 중…' : '후보 만들기'}
-                disabled={
-                  making ||
-                  saving ||
-                  (tab === 'ai'
-                    ? writingItems(daily, persona, 'person')
-                    : !personPhoto || importing)
-                }
+                label={personJobs.length > 0 ? '만드는 중…' : '이미지 생성'}
+                disabled={making || saving}
                 onMake={(via) => {
-                  const start = { personaId, via };
                   const items = {
                     ...personItems(persona, images.of(personaId)),
                     ...draft.items.person,
                   };
-                  void make(
-                    window.threadsMedia.makePersonCandidate(
-                      tab === 'ai' ? { ...start, items } : { ...start, photo: true },
-                    ),
-                  );
+                  void make(window.threadsMedia.makePersonCandidate({ personaId, via, items }));
                 }}
               />
             </div>
@@ -195,13 +148,29 @@ export function PersonDialog({
                       ...people.map((person) => ({
                         key: person.id,
                         content: (
-                          <ImageChoice
-                            url={person.url}
-                            name={`후보 ${number(person.id)}`}
-                            chosen={person === chosen}
-                            disabled={saving || (!!viewJob && person !== chosen)}
-                            onChoose={() => images.edit(personaId, () => ({ personId: person.id }))}
-                          />
+                          <div className="persona-image-candidate">
+                            <ImageChoice
+                              url={person.url}
+                              name={`후보 ${number(person.id)}`}
+                              chosen={person === chosen}
+                              disabled={saving || (!!viewJob && person !== chosen)}
+                              onChoose={() =>
+                                images.edit(personaId, () => ({ personId: person.id }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="daily-icon-button"
+                              aria-label={`후보 ${number(person.id)} 삭제`}
+                              title="삭제"
+                              disabled={saving || viewJob?.target === person.id}
+                              onClick={() =>
+                                setDeleting({ id: person.id, name: `후보 ${number(person.id)}` })
+                              }
+                            >
+                              <Icon name="trash" />
+                            </button>
+                          </div>
                         ),
                       })),
                       ...personJobs.map((job) => ({
@@ -270,7 +239,7 @@ export function PersonDialog({
               )}
             </div>
             <div className="image-studio-bar persona-image-footer">
-              <button type="button" disabled={saving || importing} onClick={close}>
+              <button type="button" disabled={saving} onClick={onClose}>
                 취소
               </button>
               <button
@@ -316,6 +285,33 @@ export function PersonDialog({
           }}
           onClose={() => setRemaking(null)}
         />
+      )}
+      {deleting && (
+        <ManagedThreadsActionDialog
+          title="후보 삭제"
+          busy={removing}
+          confirmation
+          onClose={() => setDeleting(null)}
+        >
+          <div className="managed-threads-confirm-copy">
+            <p>
+              <strong>{deleting.name}</strong>의 사진을 모두 삭제합니다.
+            </p>
+          </div>
+          <div className="threads-actions managed-threads-dialog-actions">
+            <button type="button" disabled={removing} onClick={() => setDeleting(null)}>
+              취소
+            </button>
+            <button
+              type="button"
+              className="managed-threads-danger-primary"
+              disabled={removing}
+              onClick={() => void remove(deleting.id)}
+            >
+              {removing ? '삭제하는 중…' : '삭제'}
+            </button>
+          </div>
+        </ManagedThreadsActionDialog>
       )}
       {confirming && (
         <ManagedThreadsActionDialog

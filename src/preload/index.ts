@@ -77,6 +77,7 @@ const api: ThreadsMediaApi = {
   makePersonCandidate: (input) => ipcRenderer.invoke(IPC.makePersonCandidate, input),
   makePersonViews: (input) => ipcRenderer.invoke(IPC.makePersonViews, input),
   remakePersonView: (input) => ipcRenderer.invoke(IPC.remakePersonView, input),
+  deletePersonCandidate: (input) => ipcRenderer.invoke(IPC.deletePersonCandidate, input),
   savePerson: (input) => ipcRenderer.invoke(IPC.savePerson, input),
   makePlaceCandidate: (input) => ipcRenderer.invoke(IPC.makePlaceCandidate, input),
   previewPlace: (input) => ipcRenderer.invoke(IPC.previewPlace, input),

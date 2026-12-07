@@ -154,10 +154,10 @@ export function PlaceDialog({
     await run(action);
     setImporting(false);
   }
-  const pick = () => void photo(window.threadsMedia.pickImagePhoto({ personaId, use: 'place' }));
+  const pick = () => void photo(window.threadsMedia.pickImagePhoto({ personaId }));
   /** The uploaded photo and its name go; the candidates stay. */
   function close() {
-    if (placePhoto) void run(window.threadsMedia.removeImagePhoto({ personaId, use: 'place' }));
+    if (placePhoto) void run(window.threadsMedia.removeImagePhoto({ personaId }));
     images.edit(personaId, () => ({ photoName: '' }));
     onClose();
   }
@@ -207,7 +207,7 @@ export function PlaceDialog({
               <div className="image-studio-bar">
                 <MakeButtons
                   images={images}
-                  label={making ? '만드는 중…' : '후보 만들기'}
+                  label={making ? '만드는 중…' : '이미지 생성'}
                   disabled={making || saving || writingItems(daily, persona, 'place')}
                   onMake={(via) => {
                     setAsked(true);
@@ -229,9 +229,7 @@ export function PlaceDialog({
                 busy={importing || saving}
                 onPick={pick}
                 onDrop={([file]) =>
-                  void photo(
-                    window.threadsMedia.addImagePhoto({ personaId, use: 'place', file: file! }),
-                  )
+                  void photo(window.threadsMedia.addImagePhoto({ personaId, file: file! }))
                 }
               >
                 사진을 여기에 끌어다 놓거나 눌러서 고르세요.

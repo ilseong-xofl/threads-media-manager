@@ -33,12 +33,11 @@ import {
   dailyTopicValue,
 } from '../shared/daily';
 import type { MobilePublication } from '../shared/mobile-publications';
-import {
-  IMAGE_FIELDS,
-  type ImageFormKind,
-  type ImageItems,
-  type ImageItemsResult,
-  type ImageShot,
+import type {
+  ImageItems,
+  ImageItemsResult,
+  ImageShot,
+  WrittenFormKind,
 } from '../shared/persona-images';
 import { ViewError } from './collection';
 import type { DailyMediaLibrary, StoredDailyMedia } from './daily-media';
@@ -134,7 +133,7 @@ interface Options {
   /** Writes every item of an image form for the persona. Throws a readable ViewError. */
   writeItems?(
     persona: DailyPersona,
-    kind: ImageFormKind,
+    kind: WrittenFormKind,
     known: { today: string; avoid: string[]; looks?: string },
     shot?: ImageShot,
   ): Promise<ImageItems>;
@@ -1772,16 +1771,14 @@ export class DailyController {
       !exactKeys(input, ['personaId', 'kind', ...(input.kind === 'image' ? ['shot'] : [])]) ||
       !uuid(input.personaId) ||
       (input.kind === 'image' && input.shot !== 'full' && input.shot !== 'air') ||
-      typeof input.kind !== 'string' ||
-      !Object.hasOwn(IMAGE_FIELDS, input.kind) ||
+      (input.kind !== 'place' && input.kind !== 'image') ||
       !this.options.writeItems ||
       !this.options.images
     )
       return this.respond(invalid);
     if (this.generating)
       return this.respond(() => fail('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
-    const { personaId } = input;
-    const kind = input.kind as ImageFormKind;
+    const { personaId, kind } = input;
     const shot = input.shot as ImageShot | undefined;
     const { writeItems: write, images } = this.options;
     let items: ImageItems | undefined;

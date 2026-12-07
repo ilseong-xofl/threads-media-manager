@@ -11,7 +11,7 @@ import type {
   SaveDailyPersonaInput,
 } from '../shared/daily';
 import type {
-  ImageFormKind,
+  WrittenFormKind,
   ImageItems,
   ImageShelf,
   ImageShot,
@@ -66,7 +66,7 @@ const chatting = (state: DailyViewState) =>
   state.composing ||
   state.describing !== null ||
   state.translatingReplies !== null;
-export const dailyItemsKey = (personaId: string, kind: ImageFormKind) => `${personaId}:${kind}`;
+export const dailyItemsKey = (personaId: string, kind: WrittenFormKind) => `${personaId}:${kind}`;
 
 /**
  * Applies every mutation result's view and ignores late answers: results from before a
@@ -344,7 +344,7 @@ export function createDailyController(
     /** Every item of an image form, or null when ChatGPT could not write them. */
     async writeItems(
       personaId: string,
-      kind: ImageFormKind,
+      kind: WrittenFormKind,
       shot?: ImageShot,
     ): Promise<ImageItems | null> {
       let items: ImageItems | undefined;

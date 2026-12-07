@@ -14,7 +14,6 @@ import {
   PLACE_NAME_LIMIT,
   START_WAYS,
   type ImageField,
-  type ImageFormKind,
   type ImageItems,
   type ImageJob,
   type ImageResult,
@@ -27,7 +26,7 @@ import {
   type PersonaImagesResult,
   type PersonView,
   type PhotoCrop,
-  type PhotoUse,
+  type WrittenFormKind,
 } from '../shared/persona-images';
 import { ViewError } from './collection';
 import {
@@ -97,13 +96,12 @@ export interface ImageStudioOptions extends DailyFileTools {
 interface StoredStudio {
   people: {
     id: string;
-    /** The items it was made with, as the server keeps them; empty when made from a photo. */
+    /** The items it was made with, as the server keeps them. */
     description: string;
     /** The other angles. */
     side?: string;
     face?: string;
   }[];
-  personPhoto: StoredPhoto | null;
   places: { id: string; place: string; preview?: string }[];
   /** `cut` is the part last used as the place, kept so that a repeated save is the same save. */
   placePhoto: (StoredPhoto & { cut?: { id: string; crop: PhotoCrop } }) | null;
@@ -122,7 +120,6 @@ interface StoredPhoto extends PhotoSize {
 }
 const emptyStudio = (): StoredStudio => ({
   people: [],
-  personPhoto: null,
   places: [],
   placePhoto: null,
   images: { ai: [], photo: [] },
@@ -268,6 +265,8 @@ export class ImageStudio {
   private jobs: Job[] = [];
   /** Jobs and saves under way. */
   private readonly pending = new Set<Promise<unknown>>();
+  /** The folders of the personas whose person is being saved. */
+  private readonly savingPeople = new Set<string>();
   /** Stops a save when the app closes. */
   private closing = new AbortController();
   /** The places the person is being put into, by their persona and place. */
@@ -312,11 +311,10 @@ export class ImageStudio {
   async about(
     scope: DailyScope,
     personaId: string,
-    kind: ImageFormKind,
+    kind: WrittenFormKind,
   ): Promise<{ avoid: string[]; looks?: string }> {
     const saved = this.saved.find((item) => item.personaId === personaId);
-    if (kind !== 'image')
-      return { avoid: kind === 'place' ? (saved?.places ?? []).map((place) => place.name) : [] };
+    if (kind === 'place') return { avoid: (saved?.places ?? []).map((place) => place.name) };
     const { outfits } = await this.read(this.space(scope.ownerId, personaId));
     const looks = saved?.person?.description;
     return { avoid: outfits, ...(looks ? { looks } : {}) };
@@ -415,22 +413,14 @@ export class ImageStudio {
 
   makePersonCandidate(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const fromPhoto = isObject(value) && value.photo === true;
-      const { personaId, via, items: typed } = makeInput(value, [fromPhoto ? 'photo' : 'items']);
-      const items: ImageItems = fromPhoto
-        ? {}
-        : { ...imageItems(IMAGE_FIELDS.person, typed), gender: PERSON_GENDER };
+      const { personaId, via, items: typed } = makeInput(value, ['items']);
+      const items: ImageItems = {
+        ...imageItems(IMAGE_FIELDS.person, typed),
+        gender: PERSON_GENDER,
+      };
       const space = this.space(context.ownerId, personaId);
       await this.job(space, via, { kind: 'person', target: null }, async (job) => {
-        const photo = (await this.read(space)).personPhoto;
-        if (fromPhoto && !photo) return gone();
-        const { id } = await this.make(
-          context,
-          job,
-          'person-candidates',
-          fromPhoto ? {} : { items },
-          photo && fromPhoto ? { photo } : {},
-        );
+        const { id } = await this.make(context, job, 'person-candidates', { items });
         const description = IMAGE_FIELDS.person
           .filter((field) => items[field.key])
           .map((field) => `${field.label}: ${items[field.key]}`)
@@ -493,24 +483,49 @@ export class ImageStudio {
     );
     this.announce(space);
   }
+  deletePersonCandidate(value: unknown): Promise<ImageResult> {
+    return this.run(async (context) => {
+      const { personaId, candidateId } = input(value, ['candidateId']);
+      const space = this.space(context.ownerId, personaId);
+      await this.update(space, (studio) => {
+        if (this.savingPeople.has(space.directory))
+          fail('image_busy', '인물을 저장하고 있어 후보를 삭제할 수 없습니다.');
+        if (
+          this.jobs.some(
+            (job) =>
+              job.space.directory === space.directory &&
+              job.kind === 'view' &&
+              job.target === candidateId,
+          )
+        )
+          fail('image_busy', '이 후보의 다른 각도를 다 만든 뒤 삭제해 주세요.');
+        studio.people = studio.people.filter((person) => person.id !== candidateId);
+      });
+      this.announce(space);
+    });
+  }
   savePerson(value: unknown): Promise<ImageResult> {
     return this.run((context) =>
       this.track(async () => {
         const { personaId, candidateId } = input(value, ['candidateId']);
         const space = this.space(context.ownerId, personaId);
         this.assertMade(space, 'person', 'view');
-        const { id, description, side, face } = await this.person(space, candidateId);
-        if (!side || !face) return fail('image_views', '다른 각도를 먼저 만들어 주세요.');
-        // In the order of `PERSON_ROLES`.
-        const uploaded = await this.uploadAll(context, space, [id, side, face]);
-        await this.options.client.personaImageRequest(context, 'person', personaId, {
-          description,
-          images: uploaded.map((file, index) => ({ role: PERSON_ROLES[index], ...file })),
-        });
-        await this.update(space, (studio) => {
-          studio.people = [];
-          studio.personPhoto = null;
-        });
+        this.savingPeople.add(space.directory);
+        try {
+          const { id, description, side, face } = await this.person(space, candidateId);
+          if (!side || !face) return fail('image_views', '다른 각도를 먼저 만들어 주세요.');
+          // In the order of `PERSON_ROLES`.
+          const uploaded = await this.uploadAll(context, space, [id, side, face]);
+          await this.options.client.personaImageRequest(context, 'person', personaId, {
+            description,
+            images: uploaded.map((file, index) => ({ role: PERSON_ROLES[index], ...file })),
+          });
+          await this.update(space, (studio) => {
+            studio.people = [];
+          });
+        } finally {
+          this.savingPeople.delete(space.directory);
+        }
         this.announce(space);
       }),
     );
@@ -612,38 +627,34 @@ export class ImageStudio {
 
   pickPhoto(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, use } = input(value, ['use']);
-      if (use !== 'person' && use !== 'place') return invalid();
+      const { personaId } = input(value, []);
       const path = await this.options.pickPhoto();
       if (!path) return 'cancelled';
-      await this.keepPhoto(this.space(context.ownerId, personaId), use, path);
+      await this.keepPhoto(this.space(context.ownerId, personaId), path);
     });
   }
   addPhoto(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, use, path } = input(value, ['use', 'path']);
-      if ((use !== 'person' && use !== 'place') || typeof path !== 'string' || !path)
-        return invalid();
-      await this.keepPhoto(this.space(context.ownerId, personaId), use, path);
+      const { personaId, path } = input(value, ['path']);
+      if (typeof path !== 'string' || !path) return invalid();
+      await this.keepPhoto(this.space(context.ownerId, personaId), path);
     });
   }
   removePhoto(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, use } = input(value, ['use']);
-      if (use !== 'person' && use !== 'place') return invalid();
-      const space = this.space(context.ownerId, personaId);
+      const space = this.space(context.ownerId, input(value, []).personaId);
       await this.update(space, (studio) => {
-        studio[use === 'person' ? 'personPhoto' : 'placePhoto'] = null;
+        studio.placePhoto = null;
       });
       this.announce(space);
     });
   }
-  private async keepPhoto(space: Space, use: PhotoUse, path: string) {
+  private async keepPhoto(space: Space, path: string) {
     const id = newId();
     await mkdir(space.directory, { recursive: true, mode: 0o700 });
     const size = await this.options.toJpeg(path, this.file(space, id));
     await this.update(space, (studio) => {
-      studio[use === 'person' ? 'personPhoto' : 'placePhoto'] = { id, ...size };
+      studio.placePhoto = { id, ...size };
     });
     this.announce(space);
   }
@@ -1170,7 +1181,7 @@ export class ImageStudio {
       this.files.set(id, this.file(space, id, ext));
       return photoUrl(id);
     };
-    const { personPhoto, placePhoto } = studio;
+    const { placePhoto } = studio;
     const photo = ({ id, width, height }: StoredPhoto) => ({ id, url: url(id), width, height });
     const shelf = (images: StoredImage[]) =>
       images.map(({ id, ext, name }) => ({ id, url: url(id, ext), loaded: name !== undefined }));
@@ -1184,7 +1195,6 @@ export class ImageStudio {
           face: person.face ? url(person.face) : null,
         },
       })),
-      personPhoto: personPhoto && photo(personPhoto),
       places: studio.places.map((place) => ({
         id: place.id,
         url: url(place.id),
@@ -1209,11 +1219,10 @@ export class ImageStudio {
 }
 
 /** The file names of every image a studio names. */
-function imagesOf({ people, personPhoto, places, placePhoto, images }: StoredStudio): string[] {
+function imagesOf({ people, places, placePhoto, images }: StoredStudio): string[] {
   return [
     ...[
       ...people.flatMap((person) => [person.id, person.side, person.face]),
-      personPhoto?.id,
       ...places.flatMap((place) => [place.id, place.preview]),
       placePhoto?.id,
       placePhoto?.cut?.id,

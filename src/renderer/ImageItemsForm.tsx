@@ -3,10 +3,10 @@ import type { DailyPersona } from '../shared/daily';
 import {
   IMAGE_FIELDS,
   IMAGE_TEXT_LIMIT,
-  personaItems,
   type ImageFormKind,
   type ImageItems,
   type ImageShot,
+  type WrittenFormKind,
 } from '../shared/persona-images';
 import { acceptsExample, DailyHint, useExample } from './daily-hint';
 import { Icon } from './Icon';
@@ -16,12 +16,13 @@ import { dailyItemsKey, type DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 
 /** This form's items are being written by ChatGPT. */
-export const writingItems = (daily: DailyState, persona: DailyPersona, kind: ImageFormKind) =>
+export const writingItems = (daily: DailyState, persona: DailyPersona, kind: WrittenFormKind) =>
   daily.describing === dailyItemsKey(persona.id, kind);
 
 /**
  * The described items of a person, a place or an image (2026-12-07), filled in like a new
- * persona's description. [AI 생성] has ChatGPT write them all, after asking when any is filled.
+ * persona's description. [AI 생성] has ChatGPT write them all, after asking when any is filled; the
+ * person's are left to staff.
  */
 export function ImageItemsForm({
   kind,
@@ -44,22 +45,20 @@ export function ImageItemsForm({
   const [confirming, setConfirming] = useState(false);
   const fields = IMAGE_FIELDS[kind];
   const typed = images.draft(persona.id).items[kind];
-  /** What the persona decides is there from the start and does not count as typed. */
-  const known: ImageItems = kind === 'person' ? personaItems(persona.description) : {};
   const start = kind === 'person' ? personItems(persona, images.of(persona.id)) : {};
   const values: ImageItems = { ...start, ...typed };
   const change = (next: ImageItems) =>
     images.edit(persona.id, ({ items }) => ({ items: { ...items, [kind]: next } }));
-  const writing = writingItems(daily, persona, kind);
+  const writing = kind !== 'person' && writingItems(daily, persona, kind);
   const example = useExample(
     shot === 'air' ? AIR_EXAMPLES : IMAGE_EXAMPLES[kind],
     !writing && fields.some((field) => !values[field.key]),
   );
   // The example on screen as the form took focus.
   const [held, setHeld] = useState<string[] | null>(null);
-  async function write() {
+  async function write(kind: WrittenFormKind) {
     setConfirming(false);
-    change({ ...Object.fromEntries(fields.map(({ key }) => [key, ''])), ...known });
+    change(Object.fromEntries(fields.map(({ key }) => [key, ''])));
     // Nothing written: what was there comes back.
     change((await daily.writeItems(persona.id, kind, shot)) ?? typed);
   }
@@ -69,19 +68,20 @@ export function ImageItemsForm({
         <label htmlFor={`${id}-${fields.findIndex((field) => field.key !== 'gender')}`}>
           {label}
         </label>
-        <button
-          type="button"
-          disabled={daily.writing}
-          title={daily.writing && !writing ? 'ChatGPT가 다른 글을 쓰고 있습니다.' : undefined}
-          onClick={() => {
-            if (fields.some(({ key }) => values[key]?.trim() && values[key] !== known[key]))
-              setConfirming(true);
-            else void write();
-          }}
-        >
-          <Icon name="sparkles" />
-          {writing ? '쓰는 중…' : 'AI 생성'}
-        </button>
+        {kind !== 'person' && (
+          <button
+            type="button"
+            disabled={daily.writing}
+            title={daily.writing && !writing ? 'ChatGPT가 다른 글을 쓰고 있습니다.' : undefined}
+            onClick={() => {
+              if (fields.some(({ key }) => values[key]?.trim())) setConfirming(true);
+              else void write(kind);
+            }}
+          >
+            <Icon name="sparkles" />
+            {writing ? '쓰는 중…' : 'AI 생성'}
+          </button>
+        )}
       </div>
       <div
         className="daily-fields persona-image-fields"
@@ -94,7 +94,7 @@ export function ImageItemsForm({
           key === 'gender' ? (
             <div key={key} className="daily-field">
               <span className="daily-field-name">{name}:</span>
-              <span>{known[key]}</span>
+              <span>{values[key]}</span>
             </div>
           ) : (
             <label key={key} className="daily-field">
@@ -128,7 +128,7 @@ export function ImageItemsForm({
       <p className="persona-image-note">
         비워 둔 항목은 AI가 알아서 정합니다. 회색 글씨는 예시이고 Tab을 누르면 그대로 들어갑니다.
       </p>
-      {confirming && (
+      {confirming && kind !== 'person' && (
         <ManagedThreadsActionDialog
           title={`${label} 초기화`}
           busy={false}
@@ -142,7 +142,7 @@ export function ImageItemsForm({
             <button type="button" onClick={() => setConfirming(false)}>
               취소
             </button>
-            <button type="button" className="primary" onClick={() => void write()}>
+            <button type="button" className="primary" onClick={() => void write(kind)}>
               확인
             </button>
           </div>

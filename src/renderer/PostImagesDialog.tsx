@@ -280,7 +280,7 @@ export function PostImagesDialog({
               <div className="image-studio-bar">
                 <MakeButtons
                   images={images}
-                  label="이미지 만들기"
+                  label="이미지 생성"
                   disabled={full || writingItems(daily, persona, 'image')}
                   title={wait}
                   onMake={(via) =>
@@ -411,7 +411,7 @@ export function PostImagesDialog({
           label="어떤 포즈로 바꿀까요?"
           placeholder="예: 한 손을 주머니에 넣음"
           note="비워 두면 AI가 지금과 다른 포즈로 그립니다."
-          action="이미지 만들기"
+          action="이미지 생성"
           photo={
             <div className="persona-image-shot is-tall">
               <StudioPhoto url={posing.url} />

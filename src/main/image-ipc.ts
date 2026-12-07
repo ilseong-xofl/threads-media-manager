@@ -8,6 +8,7 @@ export interface ImageActions {
   makePersonCandidate: Action;
   makePersonViews: Action;
   remakePersonView: Action;
+  deletePersonCandidate: Action;
   savePerson: Action;
   makePlaceCandidate: Action;
   previewPlace: Action;
@@ -44,6 +45,8 @@ export function handleImageRequest(
       return images.makePersonViews(args[0]);
     case IPC.remakePersonView:
       return images.remakePersonView(args[0]);
+    case IPC.deletePersonCandidate:
+      return images.deletePersonCandidate(args[0]);
     case IPC.savePerson:
       return images.savePerson(args[0]);
     case IPC.makePlaceCandidate:

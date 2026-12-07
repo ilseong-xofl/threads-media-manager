@@ -85,7 +85,7 @@ export function MakeButtons({
           title={title}
           onClick={() => onMake('api')}
         >
-          API로 만들기
+          API 생성
         </button>
       )}
     </div>
@@ -324,7 +324,7 @@ export function ImageTextDialog({
           </button>
           {images?.ways.api && (
             <button type="button" className="primary" onClick={() => onSubmit(text.trim(), 'api')}>
-              API로 만들기
+              API 생성
             </button>
           )}
           <button

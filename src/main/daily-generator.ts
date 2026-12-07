@@ -12,10 +12,9 @@ import {
 import {
   IMAGE_TEXT_LIMIT,
   IMAGE_FIELDS,
-  personaItems,
-  type ImageFormKind,
   type ImageItems,
   type ImageShot,
+  type WrittenFormKind,
 } from '../shared/persona-images';
 import { captionArguments, runProcess } from './caption-generator';
 import type { CodexConnection } from './codex-connection';
@@ -126,9 +125,7 @@ export function dailyCaptionPrompt(language: CaptionLanguage): string {
 }
 
 // 2026-12-07: what an image of the persona shows, as the short Korean items staff can change.
-const ITEM_SUBJECTS: Record<ImageFormKind, string> = {
-  person:
-    'Describe how the fictional persona in stdin JSON looks: the persona is a stylish adult woman with a great figure, the kind whose outfits people follow on social media, and still one believable person with a body and hair of her own, not a celebrity. build is "볼륨감 있는 탄탄한 몸매" unless the persona says otherwise. face says what sets her apart from the usual pretty face: the kind of face people would call it (고양이상, 강아지상, 여우상, 토끼상), then one or two visible features such as the eyelids, the corners of the eyes, the jaw, the cheeks, a mole or dimples, and no praise such as 갸름한, 또렷한 or 예쁜. Age and nationality come from the persona. A persona without an age is in her thirties or forties, and one that tells nothing about her family is a mother, married or divorced; decide the rest so that it fits her age, work and home. Give only what never changes about a person: no clothes, shoes, accessories, make-up or nail polish. height is in cm.',
+const ITEM_SUBJECTS: Record<WrittenFormKind, string> = {
   place:
     'Describe one fixed spot where the fictional persona in stdin JSON takes the same full-body photo again and again: a narrow spot with room for one person standing close in front of it, such as the front of a door, a closet or the end of a hallway, never a wide room or a view. It fits where and how the persona lives. avoid lists the places the persona already has: choose a clearly different spot. place is a short name for the spot, mood the kind of home or building, behind what is right behind the person, beyond what shows past an open door, props the things standing there and light the lighting. No people, writing or brand names.',
   image:
@@ -137,7 +134,7 @@ const ITEM_SUBJECTS: Record<ImageFormKind, string> = {
 // An image from above: one hand is taken, and there is no face.
 const AIR_IMAGE =
   'She takes the photo herself from above, with one hand holding the camera up high out of the picture. pose says only what the other hand and the legs do, and no item needs both hands or shows on the face.';
-export function dailyItemsPrompt(kind: ImageFormKind, shot?: ImageShot): string {
+export function dailyItemsPrompt(kind: WrittenFormKind, shot?: ImageShot): string {
   const items = IMAGE_FIELDS[kind].map((field) => `${field.key} (${field.label})`).join(', ');
   return [
     ITEM_SUBJECTS[kind],
@@ -366,7 +363,7 @@ export function parseDailyCaption(result: unknown, translated: boolean): DailyDr
 }
 
 /** Every item of the form, each one line of text that fits its field. */
-export function parseImageItems(result: unknown, kind: ImageFormKind): ImageItems {
+export function parseImageItems(result: unknown, kind: WrittenFormKind): ImageItems {
   const fields = IMAGE_FIELDS[kind];
   if (!isObject(result) || Object.keys(result).length !== fields.length)
     throw new ViewError(
@@ -561,7 +558,7 @@ export class DailyGenerator {
   /** Writes every item of an image form; `avoid` is what the persona already has or wore. */
   writeItems(
     persona: DailyPersona,
-    kind: ImageFormKind,
+    kind: WrittenFormKind,
     known: { today: string; avoid: string[]; looks?: string },
     shot?: ImageShot,
   ): Promise<ImageItems> {
@@ -579,11 +576,7 @@ export class DailyGenerator {
         additionalProperties: false,
       },
       stdin: { persona: { name: persona.name, description: persona.description }, ...known },
-      parse: (result) => ({
-        ...parseImageItems(result, kind),
-        // Not left to the model (2026-12-07).
-        ...(kind === 'person' ? personaItems(persona.description) : {}),
-      }),
+      parse: (result) => parseImageItems(result, kind),
     });
   }
   /** One job at a time, whichever kind. */

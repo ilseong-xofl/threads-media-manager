@@ -2897,7 +2897,8 @@ describe('images of personas (2026-12-07)', () => {
       { kind: 'image' },
       { kind: 'toString' },
       { kind: 'image', shot: 'side' },
-      { kind: 'person', shot: 'air' },
+      { kind: 'place', shot: 'air' },
+      { kind: 'person' },
     ])
       expect((await daily.writeImageItems({ personaId: mom.id, ...input })).status).toBe('error');
     writeItems.mockRejectedValueOnce(new ViewError('daily_generation', '쓰지 못했습니다.'));

@@ -17,6 +17,8 @@ export interface ImageField {
 export type ImageItems = Record<string, string>;
 /** What an item form describes: the person, a place or a post's image. */
 export type ImageFormKind = 'person' | 'place' | 'image';
+/** The forms ChatGPT can fill in; staff describe the person themselves. */
+export type WrittenFormKind = Exclude<ImageFormKind, 'person'>;
 
 const fields = (names: Record<string, string>): ImageField[] =>
   Object.entries(names).map(([key, label]) => ({ key, label }));
@@ -112,7 +114,6 @@ export interface PersonaPlace {
 export interface PersonaImages {
   personaId: string;
   person: {
-    /** Empty for a person made from an uploaded photo. */
     description: string;
     /** In the order of `PERSON_ROLES`. */
     photos: { role: PersonRole; url: string }[];
@@ -182,7 +183,6 @@ export interface ImageJob {
 export interface ImageStudioView {
   personaId: string;
   people: PersonCandidate[];
-  personPhoto: UploadedPhoto | null;
   places: PlaceCandidate[];
   placePhoto: UploadedPhoto | null;
   /** The images for posts, in the order shown. */
@@ -201,7 +201,6 @@ export interface PersonaInput {
 export interface MakeInput extends PersonaInput {
   via: ImageVia;
 }
-export type PhotoUse = 'person' | 'place';
 /** A candidate staff chose, or the cropped part of the uploaded photo. */
 export type PlaceSource = { candidateId: string } | { crop: PhotoCrop };
 
@@ -224,16 +223,16 @@ export interface PersonaImageMethods {
   /** The saved people and places of every persona of the employee, from the server. */
   getPersonaImages(): Promise<PersonaImagesResult>;
   getImageStudio(input: PersonaInput): Promise<ImageStudioResult>;
-  /** The first photo of a new person, from the described items or from the uploaded photo. */
-  makePersonCandidate(
-    input: MakeInput & ({ items: ImageItems } | { photo: true }),
-  ): Promise<ImageResult>;
+  /** The first photo of a new person, from the described items. */
+  makePersonCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
   /** The angles a candidate does not have yet. */
   makePersonViews(input: MakeInput & { candidateId: string }): Promise<ImageResult>;
   /** One angle made again. With a request only that is changed; without one it starts afresh. */
   remakePersonView(
     input: MakeInput & { candidateId: string; view: PersonView; request: string },
   ): Promise<ImageResult>;
+  /** Deletes a candidate with its angles from this PC; not while it is saved or its angles made. */
+  deletePersonCandidate(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   /** Keeps a candidate's photos on the server and drops every candidate on this PC. */
   savePerson(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   makePlaceCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
@@ -242,12 +241,12 @@ export interface PersonaImageMethods {
   savePlace(input: PersonaInput & { name: string; source: PlaceSource }): Promise<ImageResult>;
   renamePlace(input: PersonaInput & { placeId: string; name: string }): Promise<ImageResult>;
   deletePlace(input: PersonaInput & { placeId: string }): Promise<ImageResult>;
-  /** Opens the file picker for the one photo a person or a place is made from. */
-  pickImagePhoto(input: PersonaInput & { use: PhotoUse }): Promise<ImageResult>;
+  /** Opens the file picker for the one photo a place is made from. */
+  pickImagePhoto(input: PersonaInput): Promise<ImageResult>;
   /** Takes a dropped photo; the preload reads its native path. */
-  addImagePhoto(input: PersonaInput & { use: PhotoUse; file: File }): Promise<ImageResult>;
+  addImagePhoto(input: PersonaInput & { file: File }): Promise<ImageResult>;
   /** The window it was uploaded in closed without a save. */
-  removeImagePhoto(input: PersonaInput & { use: PhotoUse }): Promise<ImageResult>;
+  removeImagePhoto(input: PersonaInput): Promise<ImageResult>;
   /** One image of the saved person for a post. */
   makeImage(
     input: MakeInput & { items: ImageItems } & (
@@ -277,6 +276,6 @@ export interface PersonaImageMethods {
   onImageStudio(listener: (studio: ImageStudioView) => void): () => void;
   /** ChatGPT writes every item of a form for the persona; `shot` goes with `image` only. */
   writeImageItems(
-    input: PersonaInput & { kind: ImageFormKind; shot?: ImageShot },
+    input: PersonaInput & { kind: WrittenFormKind; shot?: ImageShot },
   ): Promise<ImageItemsResult>;
 }
