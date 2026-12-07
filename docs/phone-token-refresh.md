@@ -1,6 +1,6 @@
 # 휴대폰 토큰 자동 갱신
 
-2026-12-03 사용자 결정. 브랜치는 네 저장소의 `feature/phone-token-refresh`이고 `feature/manual-days`에서 땄다. 배포는 수동 날과 함께 한다(Android 0.5.0, PC 0.1.20).
+2026-12-03 사용자 결정. 브랜치는 네 저장소의 `feature/phone-token-refresh`이고 `feature/manual-days`에서 땄다. 2026-12-03에 수동 날과 함께 운영에 배포했다(Android 0.5.0, PC 0.1.20).
 
 ## 배경
 
