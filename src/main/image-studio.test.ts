@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImageStudioView, PersonRole } from '../shared/persona-images';
 import { ViewError } from './collection';
 import { DailyMediaLibrary, stageDailyFile } from './daily-media';
-import { ImageStudio } from './image-studio';
+import { ImageStudio, trashName } from './image-studio';
 import type { uploadPublicationFile } from './publication-s3-upload';
 import { ServiceApiError, type ServiceApiClient } from './service-api';
 import { SubscriptionLimitError, type SubscriptionImages } from './subscription-image';
@@ -88,12 +88,18 @@ async function setup() {
   const views: ImageStudioView[] = [];
   const download = vi.fn<typeof fetch>(async () => new Response('saved photo'));
   const clock = { now: new Date(2026, 11, 7, 9, 5, 3) };
+  /** The computer's trash. */
+  const bin = join(userData, 'bin');
+  await mkdir(bin);
+  const trash = vi.fn((path: string) => rename(path, join(bin, basename(path))));
   const studio = new ImageStudio({
     client: client as unknown as ServiceApiClient,
     userData,
     service: 'https://admin.example.test',
     subscription: { make: subscribe },
     toJpeg,
+    trash,
+    personaName: async () => '워킹맘 지은',
     now: () => clock.now,
     onChange: (view) => views.push(view),
     upload,
@@ -130,6 +136,8 @@ async function setup() {
     personaImageRequest,
     saved,
     toJpeg,
+    trash,
+    bin,
     upload,
     views,
     userData,
@@ -373,7 +381,7 @@ describe('the two ways to make an image', () => {
     t.toJpeg.mockClear();
     await t.studio.makeImage(subscription);
     const [{ id, url }] = (await t.view()).images;
-    const files = await t.studio.chosen(scope, personaId, [id]);
+    const files = await t.studio.chosen(scope, personaId, [id], new Set());
     expect(files).toEqual([{ path: join(t.folder(), `${id}.png`), name: '이미지 1.png' }]);
     const created: string[] = [];
     const tools = { imageSize: async () => ({ width: 941, height: 1672 }), webpToPng: vi.fn() };
@@ -811,22 +819,100 @@ describe('images for posts', () => {
     expect(t.makeImage).toHaveBeenCalledTimes(6);
   });
 
-  it('drops only the images of a draft, and keeps the others with their files', async () => {
+  it('keeps the images of a draft, refused while a post has them', async () => {
     const t = await setup();
     for (let count = 0; count < 3; count += 1) await t.studio.makeImage({ ...ask, items: {} });
     const [first, second, third] = (await t.view()).images.map((image) => image.id);
-    const files = await t.studio.chosen(scope, personaId, [third, first]);
-    expect(files).toEqual([
+    const chosen = (ids: string[], ...attached: string[]) =>
+      t.studio.chosen(scope, personaId, ids, new Set(attached));
+    expect(await chosen([third, first])).toEqual([
       { path: join(t.folder(), `${third}.jpg`), name: '이미지 1.jpg' },
       { path: join(t.folder(), `${first}.jpg`), name: '이미지 2.jpg' },
     ]);
-    await t.studio.clear(scope, personaId, [third, first]);
-    expect((await t.view()).images.map((image) => image.id)).toEqual([second]);
-    expect(await t.files()).toEqual([`${second}.jpg`]);
-    await expect(t.studio.chosen(scope, personaId, [second, first])).rejects.toThrow(ViewError);
+    const copies = new Map([
+      [third, 'copy-3'],
+      [first, 'copy-1'],
+    ]);
+    await t.studio.attach(scope, personaId, copies);
+    expect((await t.view()).images).toMatchObject([
+      { id: first, mediaId: 'copy-1' },
+      { id: second },
+      { id: third, mediaId: 'copy-3' },
+    ]);
+    await expect(chosen([second, first], 'copy-1')).rejects.toMatchObject({ code: 'image_used' });
+    // Its attachment left the post, and the one that stayed is not asked for.
+    expect(await chosen([first, second], 'copy-3')).toHaveLength(2);
+    await expect(chosen(['gone'])).rejects.toMatchObject({ code: 'image_gone' });
   });
 
-  it('deletes an image with its file, also while another one is made', async () => {
+  it('moves the images of a sent post to the trash, each under a name of its own', async () => {
+    const t = await setup();
+    for (let count = 0; count < 3; count += 1) await t.studio.makeImage({ ...ask, items: {} });
+    const [first, second, third] = (await t.view()).images.map((image) => image.id);
+    const copies = new Map([
+      [first, 'copy-1'],
+      [second, 'copy-2'],
+    ]);
+    await t.studio.attach(scope, personaId, copies);
+    await t.studio.trashSent(scope, personaId, ['copy-1', 'copy-2', 'from-elsewhere']);
+    expect((await t.view()).images.map((image) => image.id)).toEqual([third]);
+    expect(await t.files()).toEqual([`${third}.jpg`]);
+    await t.studio.deleteImage({ personaId, imageId: third });
+    const names = ['', '_2', '_3'].map((end) => `워킹맘 지은_20261207_090503${end}.jpg`);
+    expect((await readdir(t.bin)).map((name) => name.normalize()).sort()).toEqual(names.sort());
+    // A persona without images gets no folder for a sent post.
+    const other = randomUUID();
+    await t.studio.trashSent(scope, other, ['copy-1']);
+    await expect(readdir(t.folder('employee-a', other))).rejects.toThrow();
+  });
+
+  it('keeps an image that could not go to the trash, under its own name', async () => {
+    const t = await setup();
+    for (let count = 0; count < 2; count += 1) await t.studio.makeImage({ ...ask, items: {} });
+    const [first, second] = (await t.view()).images;
+    await t.studio.attach(
+      scope,
+      personaId,
+      new Map([
+        [first.id, 'copy-1'],
+        [second.id, 'copy-2'],
+      ]),
+    );
+    t.trash.mockRejectedValueOnce(new Error('no trash'));
+    await expect(t.studio.trashSent(scope, personaId, ['copy-1', 'copy-2'])).rejects.toThrow(
+      ViewError,
+    );
+    expect((await t.view()).images).toEqual([{ ...first, mediaId: 'copy-1' }]);
+    expect(await t.files()).toEqual([`${first.id}.jpg`]);
+    expect(await (await t.studio.respond(new Request(first.url)))!.text()).toBe('image 1');
+    t.trash.mockRejectedValueOnce(new Error('no trash'));
+    const remove = () => t.studio.deleteImage({ personaId, imageId: first.id });
+    expect((await remove()).problem?.code).toBe('image_trash');
+    expect(await t.files()).toEqual([`${first.id}.jpg`]);
+    // One whose file is gone already only leaves the list.
+    await rm(join(t.folder(), `${first.id}.jpg`));
+    expect((await remove()).problem).toBeNull();
+    expect((await t.view()).images).toEqual([]);
+  });
+
+  it('names a file in the trash as Windows takes it', () => {
+    const name = (persona: string) => trashName(persona, new Date(2026, 11, 8, 14, 23, 1));
+    for (const [persona, kept] of [
+      ['워킹맘 지은', '워킹맘 지은'],
+      ['a/b\\c:d*e?f"g<h>i|j\n', 'a_b_c_d_e_f_g_h_i_j'],
+      [' .지은. . ', '지은'],
+      ['con', '_con'],
+      ['COM1.x', '_COM1.x'],
+      ['console', 'console'],
+      ['...', '이미지'],
+      ['', '이미지'],
+      ['가'.repeat(60), '가'.repeat(40)],
+      [`a${'👩'.repeat(40)}`, `a${'👩'.repeat(19)}`],
+    ])
+      expect(name(persona)).toBe(`${kept}_20261208_142301`);
+  });
+
+  it('moves a deleted image to the trash, also while another one is made', async () => {
     const t = await setup();
     await t.studio.makeImage({ ...ask, items: {} });
     await t.studio.makeImage({ ...ask, items: {} });

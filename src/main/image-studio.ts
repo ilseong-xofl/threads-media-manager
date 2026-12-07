@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DAILY_MEDIA_SCHEME } from '../shared/contracts';
 import {
   currentWays,
@@ -64,6 +65,10 @@ export interface ImageStudioOptions {
   subscription: Pick<SubscriptionImages, 'make'>;
   /** Writes a photo as the JPEG the server takes (`launchPhotoToJpeg`). */
   toJpeg(source: string, destination: string): Promise<void>;
+  /** Moves a file to the computer's trash (`shell.trashItem`). */
+  trash(path: string): Promise<void>;
+  /** The name a post's image gets in the trash. */
+  personaName(scope: DailyScope, personaId: string): Promise<string | undefined>;
   now?: () => Date;
   /** A persona's studio changed; only called for the employee who is signed in. */
   onChange(view: ImageStudioView): void;
@@ -72,6 +77,12 @@ export interface ImageStudioOptions {
   fetch?: typeof fetch;
 }
 
+interface StoredImage {
+  id: string;
+  ext: string;
+  /** Its copy in the last draft made of it: the image is in use while a post has that attachment. */
+  mediaId?: string;
+}
 /**
  * What `studio.json` keeps: `people` and `places` each in a folder the employee's personas share,
  * everything else in the folder of one persona. Every image is `<id>.jpg` beside it (one for a post
@@ -96,8 +107,8 @@ interface StoredStudio {
     /** The items it was made with; empty when none was filled. */
     description: string;
   }[];
-  /** The images for posts, kept until a draft is made of them or staff delete them (2026-12-08). */
-  images: { id: string; ext: string }[];
+  /** The images for posts, kept until a post with them is sent or staff delete them (2026-12-08). */
+  images: StoredImage[];
   /** What the images made last wore, newest first. */
   outfits: string[];
 }
@@ -224,6 +235,21 @@ function imagePlan(
   };
 }
 
+/** A file name without its type that Windows and macOS take, for staff to find in the trash. */
+export function trashName(persona: string, at: Date): string {
+  let name = '';
+  for (const char of persona.trim().replace(/[\\/:*?"<>|\p{Cc}\p{Cs}]/gu, '_')) {
+    if (name.length + char.length > 40) break;
+    name += char;
+  }
+  name = name.replace(/^[.\s]+|[.\s]+$/g, '') || '이미지';
+  // Windows keeps these for devices, whatever follows a dot.
+  if (/^(con|prn|aux|nul|(com|lpt)[\d¹²³])\s*(\.|$)/i.test(name)) name = `_${name}`;
+  const two = (value: number) => String(value).padStart(2, '0');
+  const day = `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}`;
+  return `${name}_${day}_${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`;
+}
+
 const safeProblem = (error: unknown) =>
   error instanceof ViewError || error instanceof ServiceApiError
     ? { code: error.code, message: error.message }
@@ -250,6 +276,8 @@ export class ImageStudio {
   private queue: Promise<unknown> = Promise.resolve();
   /** The signed-in employee's partition; nothing of another one is served or announced. */
   private current: string | null = null;
+  /** The names files went to the trash under, so that no two are the same. */
+  private readonly trashNames = new Set<string>();
   /** The images of the studios shown so far, by id. */
   private readonly files = new Map<string, string>();
   /** The saved photos the server last listed, by an id that stays the same for the same photo. */
@@ -289,22 +317,37 @@ export class ImageStudio {
     const looks = this.saved.find((item) => item.personaId === personaId)?.person?.description;
     return { avoid: outfits, ...(looks ? { looks } : {}) };
   }
-  /** The files of chosen images in the order given, with the names their attachments show. */
-  async chosen(scope: DailyScope, personaId: string, ids: string[]) {
+  /**
+   * The files of chosen images in the order given, with the names their attachments show. One whose
+   * copy is among the `attached` of the posts is in use and refused.
+   */
+  async chosen(scope: DailyScope, personaId: string, ids: string[], attached: ReadonlySet<string>) {
     const space = this.space(scope.ownerId, personaId);
     const { images } = await this.read(space);
     return ids.map((id, index) => {
-      const { ext } = images.find((image) => image.id === id) ?? gone();
+      const { ext, mediaId } = images.find((image) => image.id === id) ?? gone();
+      if (mediaId && attached.has(mediaId))
+        fail('image_used', '다른 글에 사용 중인 이미지입니다. 다른 이미지를 골라 주세요.');
       return { path: this.file(space, id, ext), name: `이미지 ${index + 1}.${ext}` };
     });
   }
-  /** Drops the images a draft was made of; the others stay. */
-  async clear(scope: DailyScope, personaId: string, ids: string[]): Promise<void> {
+  /** Notes the attachments a draft gets as copies of images, by the id of the image. */
+  async attach(
+    scope: DailyScope,
+    personaId: string,
+    copies: ReadonlyMap<string, string>,
+  ): Promise<void> {
     const space = this.space(scope.ownerId, personaId);
-    await this.update(space, (studio) => {
-      studio.images = studio.images.filter((image) => !ids.includes(image.id));
+    await this.update(space, ({ images }) => {
+      for (const image of images) image.mediaId = copies.get(image.id) ?? image.mediaId;
     });
     this.announce(space);
+  }
+  /** Moves the images behind the attachments of a sent post to the trash (2026-12-08). */
+  async trashSent(scope: DailyScope, personaId: string, mediaIds: string[]): Promise<void> {
+    await this.trashImages(scope.ownerId, personaId, ({ mediaId }) =>
+      mediaIds.some((id) => id === mediaId),
+    );
   }
   /** Who is signed in. Anyone else's photos leave the memory. */
   owner(ownerId: string | null): void {
@@ -598,12 +641,69 @@ export class ImageStudio {
   deleteImage(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const { personaId, imageId } = input(value, ['imageId']);
-      const space = this.space(context.ownerId, personaId);
-      await this.update(space, (studio) => {
-        studio.images = studio.images.filter((image) => image.id !== imageId);
-      });
-      this.announce(space);
+      await this.trashImages(context.ownerId, personaId, ({ id }) => id === imageId);
     });
+  }
+  /** Takes images off the list once they are in the trash; one that could not go there stays. */
+  private async trashImages(
+    ownerId: string,
+    personaId: string,
+    chosen: (image: StoredImage) => boolean,
+  ): Promise<void> {
+    const { personaName, service } = this.options;
+    const space = this.space(ownerId, personaId);
+    let failed = false;
+    if ((await this.read(space)).images.some(chosen)) {
+      const persona = await personaName({ service, ownerId }, personaId).catch(() => undefined);
+      await this.update(space, async (studio) => {
+        const kept: StoredImage[] = [];
+        for (const image of studio.images) {
+          if (chosen(image)) {
+            if (await this.toTrash(space, image, persona ?? '')) continue;
+            failed = true;
+          }
+          kept.push(image);
+        }
+        studio.images = kept;
+      });
+    }
+    this.announce(space);
+    if (failed)
+      fail('image_trash', '이미지를 휴지통으로 옮기지 못했습니다. 잠시 후 시도해 주세요.');
+  }
+  /** Whether the file is gone from the folder; one that could not go has its own name again. */
+  private async toTrash(space: Space, { id, ext }: StoredImage, persona: string) {
+    const path = this.file(space, id, ext);
+    const base = trashName(persona, this.now());
+    let name = base;
+    for (let count = 2; this.trashNames.has(name); count += 1) name = `${base}_${count}`;
+    this.trashNames.add(name);
+    const named = this.file(space, name, ext);
+    try {
+      await rename(path, named);
+    } catch {
+      return access(path).then(
+        () => false,
+        (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+      );
+    }
+    try {
+      await this.options.trash(named);
+      return true;
+    } catch {
+      // What kept it from the trash, such as a virus scanner, may hold it for a moment longer.
+      for (const wait of [0, 100, 300, 600]) {
+        await delay(wait);
+        if (
+          await rename(named, path).then(
+            () => true,
+            () => false,
+          )
+        )
+          break;
+      }
+      return false;
+    }
   }
 
   // The work shared by the actions above.
@@ -947,13 +1047,13 @@ export class ImageStudio {
    */
   private update(
     space: Space,
-    change: (studio: StoredStudio) => void,
+    change: (studio: StoredStudio) => void | Promise<void>,
     made?: string,
   ): Promise<void> {
     return this.serial(async () => {
       const studio = await this.stored(space);
       const before = [...imagesOf(studio), ...(made ? [`${made}.jpg`] : [])];
-      change(studio);
+      await change(studio);
       const path = join(space.directory, 'studio.json');
       await mkdir(space.directory, { recursive: true, mode: 0o700 });
       // On the disk before it takes the old one's place, so a power loss cannot cut it short.
@@ -1002,7 +1102,11 @@ export class ImageStudio {
         url: url(id, 'jpg', spots),
         description,
       })),
-      images: studio.images.map(({ id, ext }) => ({ id, url: url(id, ext) })),
+      images: studio.images.map(({ id, ext, mediaId }) => ({
+        id,
+        url: url(id, ext),
+        ...(mediaId ? { mediaId } : {}),
+      })),
       jobs: this.jobs
         .filter(({ space }) =>
           [own, shared, spots].some(({ directory }) => directory === space.directory),

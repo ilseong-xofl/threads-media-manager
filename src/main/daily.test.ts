@@ -16,6 +16,7 @@ import { ViewError } from './collection';
 import { DailyController, dailyReplyBatch } from './daily';
 import type { StoredDailyMedia } from './daily-media';
 import { DAILY_FILE_NAME, DailyStore } from './daily-store';
+import type { ImageStudio } from './image-studio';
 import type { MediaRegistry } from './media';
 import type { PublicationRequest } from './mobile-publication-data';
 import type { uploadPublicationFile } from './publication-s3-upload';
@@ -350,10 +351,11 @@ async function setup() {
     busy: vi.fn(() => false),
     remove: vi.fn(async () => {}),
     about: vi.fn(async () => ({ avoid: ['검은 코트'], looks: '성별: 여성' })),
-    chosen: vi.fn(async (_scope: unknown, _personaId: string, ids: string[]) =>
+    chosen: vi.fn<ImageStudio['chosen']>(async (_scope, _personaId, ids) =>
       ids.map((id) => ({ path: `/studio/${id}.jpg`, name: `${id.slice(0, 4)}.jpg` })),
     ),
-    clear: vi.fn(async () => {}),
+    attach: vi.fn(async () => {}),
+    trashSent: vi.fn(async () => {}),
   };
   /**
    * The attachment library of this PC (2026-11-24), kept in memory: what dialogs staged, what
@@ -2938,7 +2940,11 @@ describe('images of personas (2026-12-07)', () => {
       { room: 20, paths: imageIds.map((id) => `/studio/${id}.jpg`) },
       ['bbbb.jpg', 'aaaa.jpg'],
     ]);
-    expect(images.clear).toHaveBeenCalledWith(expect.anything(), mom.id, imageIds);
+    expect(images.attach).toHaveBeenCalledWith(
+      expect.anything(),
+      mom.id,
+      new Map(imageIds.map((id, index) => [id, staged.ids[index]])),
+    );
     release();
     expect(ok(await writing).posts.filter((post) => post.postKind === 'image')).toHaveLength(1);
   });
@@ -2972,8 +2978,64 @@ describe('images of personas (2026-12-07)', () => {
     ])
       expect((await daily.createImageDraft(wrong)).status).toBe('error');
     expect(media.add).toHaveBeenCalledTimes(2);
-    expect(images.clear).not.toHaveBeenCalled();
+    expect(images.trashSent).not.toHaveBeenCalled();
     ok(await daily.state());
+  });
+
+  it('has its images in use until a photo is taken out or the draft is deleted', async () => {
+    const { daily, ok, persona, images, media, stage } = await setup();
+    const mom = await persona();
+    const staged = stage('이미지 1.jpg', '이미지 2.jpg');
+    media.add.mockResolvedValueOnce({
+      status: 'ok',
+      selectionId: staged.selectionId,
+      media: staged.ids.map((id) => ({ id })),
+      problem: null,
+    });
+    const input = { personaId: mom.id, imageIds: ['a'.repeat(32), 'b'.repeat(32)] };
+    // The draft is made even when its images could not be noted.
+    images.attach.mockRejectedValueOnce(new Error('disk full'));
+    const [post] = ok(await daily.createImageDraft(input)).posts;
+    /** The attachments the studio is told of, as it refuses what is in use. */
+    const attached = async () => {
+      images.chosen.mockRejectedValueOnce(new ViewError('image_used', '사용 중'));
+      expect((await daily.createImageDraft(input)).problem?.code).toBe('image_used');
+      return [...images.chosen.mock.lastCall![3]];
+    };
+    expect(await attached()).toEqual(staged.ids);
+    ok(await daily.savePost({ postId: post.id, text: '', media: [staged.ids[1]] }));
+    expect(await attached()).toEqual([staged.ids[1]]);
+    ok(await daily.deletePost({ postId: post.id }));
+    expect(await attached()).toEqual([]);
+    expect(media.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the images of a post to the trash only once it is sent, whatever comes of that', async () => {
+    const { daily, ok, persona, images, stage, server, upload } = await setup();
+    const mom = await persona();
+    const { selectionId, ids } = stage('이미지 1.png');
+    const [post] = ok(
+      await daily.addPost({
+        personaId: mom.id,
+        text: '',
+        fromKorean: false,
+        postKind: 'image',
+        media: ids,
+        selectionId,
+      }),
+    ).posts;
+    const send = () => daily.send({ postId: post.id });
+    server.storage = 'off';
+    expect((await send()).problem?.code).toBe('daily_storage_off');
+    server.storage = 'on';
+    upload.mockRejectedValueOnce(new ServiceApiError('실패', 'PUBLICATION_UPLOAD_FAILED', 400));
+    expect((await send()).status).toBe('error');
+    expect(images.trashSent).not.toHaveBeenCalled();
+    images.trashSent.mockRejectedValueOnce(new ViewError('image_trash', '실패'));
+    expect(ok(await send()).posts).toMatchObject([
+      { state: 'waiting', note: null, media: [{ id: ids[0] }] },
+    ]);
+    expect(images.trashSent).toHaveBeenCalledExactlyOnceWith(expect.anything(), mom.id, ids);
   });
 
   it('writes a caption from saved and just added images, kept with its Korean', async () => {

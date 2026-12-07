@@ -647,6 +647,7 @@ const mobilePublications: MobilePublicationsController = new MobilePublicationsC
     prepareThreadsMedia(registry, root, ids, directory, webpToPng),
 });
 const photoToJpeg = launchPhotoToJpeg(runtimeRoot);
+const dailyStore = new DailyStore(app.getPath('userData'));
 /** The people, places and images of personas (2026-12-07). */
 const imageStudio: ImageStudio = new ImageStudio({
   client: serviceClient,
@@ -654,6 +655,9 @@ const imageStudio: ImageStudio = new ImageStudio({
   userData: app.getPath('userData'),
   service: serviceOrigin ?? 'unconfigured',
   toJpeg: photoToJpeg,
+  trash: (path) => shell.trashItem(path),
+  personaName: async (scope, personaId) =>
+    (await dailyStore.read(scope)).personas.find((persona) => persona.id === personaId)?.name,
   onChange: (studio) => {
     if (window && !window.webContents.isDestroyed())
       window.webContents.send(IMAGE_STUDIO_CHANGED, studio);
@@ -661,7 +665,7 @@ const imageStudio: ImageStudio = new ImageStudio({
 });
 const daily: DailyController = new DailyController({
   client: serviceClient,
-  store: new DailyStore(app.getPath('userData')),
+  store: dailyStore,
   service: serviceOrigin ?? 'unconfigured',
   generate: (persona, recentPosts, today) => dailyGenerator.generate(persona, recentPosts, today),
   translate: (persona, text) => dailyGenerator.translate(persona, text),

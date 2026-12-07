@@ -130,6 +130,8 @@ export interface PlaceCandidate {
 export interface PostImage {
   id: string;
   url: string;
+  /** Its copy in the last draft made of it; in use while a post has that attachment (2026-12-08). */
+  mediaId?: string;
 }
 /** How a post's image hides the face; the names are the server's. */
 export type FaceHide = 'phone' | 'camera' | 'hat' | 'back' | 'none' | 'own';

@@ -56,7 +56,11 @@ const candidate = (id: string, side: string | null = null, face: string | null =
   views: { side, face },
 });
 const place = (id: string, description = '') => ({ id, url: id, description });
-const daily = { writing: false, describing: null } as unknown as DailyState;
+const daily = {
+  writing: false,
+  describing: null,
+  view: { posts: [{ media: [{ id: 'attached' }] }] },
+} as unknown as DailyState;
 const NOW = new Date(2026, 11, 7, 20).getTime();
 const images = (studio: Partial<ImageStudioView> = {}, draft: Partial<ImageDraft> = {}) =>
   ({
@@ -329,6 +333,22 @@ it('numbers the chosen images, and makes a draft only with one', () => {
     ['2', '', '1'].map((order) => `persona-image-tick">${order}`),
   );
   expect(button(picked, '초안 만들기')).not.toContain('disabled');
+  // One a post has cannot be chosen, only deleted; one whose draft is gone can.
+  const used = render(
+    {
+      images: [
+        { id: 'a', url: 'a', mediaId: 'attached' },
+        { id: 'b', url: 'b', mediaId: 'removed' },
+      ],
+    },
+    { picks: ['a', 'b'] },
+  );
+  expect(used).toContain('고른 사진 1장');
+  expect(used).toMatch(/aria-checked="false" aria-label="이미지 1 사용 중"[^>]*disabled/);
+  expect(used).toContain('persona-image-tag">사용 중</span>');
+  expect(used).not.toMatch(/aria-label="이미지 1 삭제"[^>]*disabled/);
+  expect(used).toMatch(/aria-checked="true" aria-label="이미지 2"/);
+  expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(['persona-image-tick">1']);
   // One being made comes last and holds up no deletion.
   const full = render({ ...shown, running: 4, jobs: [{ id: 'new', kind: 'image', target: null }] });
   expect(full).toContain('4장');
@@ -342,9 +362,11 @@ it('asks before an image is deleted, by its name', () => {
     createElement(CandidateDeleteDialog, {
       title: '이미지 삭제',
       name: '이미지 2',
+      trash: true,
       onDelete: vi.fn(),
       onClose: vi.fn(),
     }),
   );
-  for (const text of ['이미지 삭제', '<strong>이미지 2</strong>']) expect(html).toContain(text);
+  for (const text of ['이미지 삭제', '<strong>이미지 2</strong> 사진을 휴지통으로 옮깁니다.'])
+    expect(html).toContain(text);
 });

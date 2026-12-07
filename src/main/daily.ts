@@ -131,8 +131,8 @@ interface Options {
     known: { today: string; avoid: string[]; looks?: string },
     shot: ImageShot,
   ): Promise<ImageItems>;
-  /** The images of personas not in a post yet (2026-12-07); left out where none are made. */
-  images?: Pick<ImageStudio, 'busy' | 'remove' | 'about' | 'chosen' | 'clear'>;
+  /** The images of personas not sent yet (2026-12-07); left out where none are made. */
+  images?: Pick<ImageStudio, 'busy' | 'remove' | 'about' | 'chosen' | 'attach' | 'trashSent'>;
   /** Opens an https address in the user's browser. */
   openExternal(url: string): Promise<void>;
   now?: () => Date;
@@ -1796,8 +1796,8 @@ export class DailyController {
   }
 
   /**
-   * Makes a draft without text from images of the image window (2026-12-07). The images stay there
-   * until the draft is kept; then only they go (2026-12-08).
+   * Makes a draft without text from images of the image window (2026-12-07). They stay there
+   * in use while a post has them, until it is sent (2026-12-08).
    */
   async createImageDraft(input: unknown): Promise<DailyResult> {
     const { images, media } = this.options;
@@ -1822,7 +1822,9 @@ export class DailyController {
       let ids: string[] = [];
       const staged = await this.respond(async (context) => {
         scope = this.scope(context);
-        const files = await images.chosen(scope, personaId, imageIds);
+        const { posts } = await this.options.store.read(scope);
+        const attached = new Set(posts.flatMap((post) => (post.media ?? []).map(({ id }) => id)));
+        const files = await images.chosen(scope, personaId, imageIds, attached);
         const result = await media.add(
           scope,
           { room: DAILY_MEDIA_LIMIT, paths: files.map((file) => file.path) },
@@ -1836,6 +1838,9 @@ export class DailyController {
         selectionId = result.selectionId;
         ids = result.media.map((file) => file.id);
         this.assert(context);
+        // Before the draft: it means nothing until a post has these attachments.
+        const copies = new Map(imageIds.map((id, index) => [id, ids[index]]));
+        await images.attach(scope, personaId, copies).catch(() => {});
         return this.options.store.read(scope);
       });
       const result =
@@ -1849,9 +1854,8 @@ export class DailyController {
               selectionId,
             })
           : staged;
-      if (scope && result.status === 'ok')
-        await images.clear(scope, personaId, imageIds).catch(() => {});
-      else if (scope && selectionId) await media.discard(scope, { selectionId });
+      if (scope && selectionId && result.status !== 'ok')
+        await media.discard(scope, { selectionId });
       return result;
     } finally {
       this.drafting = false;
@@ -2346,6 +2350,15 @@ export class DailyController {
             post.send.sentAt = accepted.sentAt;
           }
         });
+        // The post has its own copies; an image that could not go stays in use (2026-12-08).
+        if (current.media?.length)
+          await this.options.images
+            ?.trashSent(
+              scope,
+              current.personaId,
+              current.media.map((file) => file.id),
+            )
+            .catch(() => {});
         return this.refresh(context);
       } finally {
         if (prepared) {

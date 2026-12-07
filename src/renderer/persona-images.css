@@ -189,6 +189,13 @@ button.persona-image-slide.is-chosen:hover:not(:disabled) {
 button.persona-image-slide:focus-visible {
   outline-offset: -3px;
 }
+/* Only the photo is dimmed, so the badge on it stays readable. */
+button.persona-image-slide.is-used {
+  opacity: 1;
+}
+.persona-image-slide.is-used img {
+  opacity: 0.45;
+}
 .persona-image-tick {
   position: absolute;
   top: 8px;

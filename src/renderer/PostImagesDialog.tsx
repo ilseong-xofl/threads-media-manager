@@ -59,7 +59,11 @@ export function PostImagesDialog({
   const { shot, hide, hideText, spotText, floor, floorText } = draft;
   const places = images.of(personaId)?.places ?? [];
   const spot = places.find((place) => place.id === draft.spotId);
-  const picks = draft.picks.filter((id) => made.some((image) => image.id === id));
+  const attached = new Set(daily.view.posts.flatMap((post) => post.media.map(({ id }) => id)));
+  const inUse = (mediaId?: string) => mediaId !== undefined && attached.has(mediaId);
+  const picks = draft.picks.filter((id) =>
+    made.some((image) => image.id === id && !inUse(image.mediaId)),
+  );
   const full = images.running >= IMAGE_JOB_LIMIT;
   const wait = full
     ? `이미지는 한 번에 ${IMAGE_JOB_LIMIT}장까지 만듭니다. 만드는 중인 이미지가 끝나면 누를 수 있습니다.`
@@ -304,7 +308,7 @@ export function PostImagesDialog({
                   multiple
                   first={picks[0] ?? null}
                   slides={[
-                    ...made.map(({ id, url }, index) => {
+                    ...made.map(({ id, url, mediaId }, index) => {
                       const name = `이미지 ${index + 1}`;
                       return {
                         key: id,
@@ -315,6 +319,7 @@ export function PostImagesDialog({
                             name={name}
                             chosen={picks.includes(id)}
                             order={picks.indexOf(id) + 1}
+                            used={inUse(mediaId)}
                             disabled={drafting}
                             fixed={drafting}
                             onChoose={() => choose(id)}
@@ -352,11 +357,12 @@ export function PostImagesDialog({
       {deleting && (
         <CandidateDeleteDialog
           title="이미지 삭제"
+          trash
           name={deleting.name}
           onDelete={() =>
             run(
               window.threadsMedia.deleteImage({ personaId, imageId: deleting.id }),
-              '이미지를 삭제했습니다.',
+              '이미지를 휴지통으로 옮겼습니다.',
             )
           }
           onClose={() => setDeleting(null)}

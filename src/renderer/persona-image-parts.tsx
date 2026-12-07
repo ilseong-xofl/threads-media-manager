@@ -132,6 +132,7 @@ export function ImageChoice({
   name,
   chosen,
   order,
+  used = false,
   tall = false,
   disabled = false,
   onChoose,
@@ -142,6 +143,8 @@ export function ImageChoice({
   chosen: boolean;
   /** The place in the order pressed, when several can be chosen. */
   order?: number;
+  /** A post has it, so it cannot be chosen. */
+  used?: boolean;
   tall?: boolean;
   disabled?: boolean;
   onChoose(): void;
@@ -151,14 +154,14 @@ export function ImageChoice({
       type="button"
       role={order === undefined ? 'radio' : 'checkbox'}
       aria-checked={chosen}
-      aria-label={name}
-      className={`persona-image-slide${tall ? ' is-tall' : ''}${chosen ? ' is-chosen' : ''}`}
-      disabled={disabled}
+      aria-label={used ? `${name} 사용 중` : name}
+      className={`persona-image-slide${tall ? ' is-tall' : ''}${chosen ? ' is-chosen' : ''}${used ? ' is-used' : ''}`}
+      disabled={disabled || used}
       onClick={onChoose}
     >
       <StudioPhoto url={url} />
-      {order === undefined ? (
-        <span className="persona-image-tag">{name}</span>
+      {used || order === undefined ? (
+        <span className="persona-image-tag">{used ? '사용 중' : name}</span>
       ) : (
         <span className="persona-image-tick">{chosen ? order : ''}</span>
       )}
@@ -208,11 +211,14 @@ export function CandidateCard({
 export function CandidateDeleteDialog({
   title = '후보 삭제',
   name,
+  trash = false,
   onDelete,
   onClose,
 }: {
   title?: string;
   name: string;
+  /** It goes to the computer's trash. */
+  trash?: boolean;
   /** Deletes it; the window closes after, whether that worked or not. */
   onDelete(): Promise<unknown>;
   onClose(): void;
@@ -222,7 +228,7 @@ export function CandidateDeleteDialog({
     <ManagedThreadsActionDialog title={title} busy={busy} confirmation onClose={onClose}>
       <div className="managed-threads-confirm-copy">
         <p>
-          <strong>{name}</strong> 사진을 삭제합니다.
+          <strong>{name}</strong> 사진을 {trash ? '휴지통으로 옮깁니다.' : '삭제합니다.'}
         </p>
       </div>
       <div className="threads-actions managed-threads-dialog-actions">
