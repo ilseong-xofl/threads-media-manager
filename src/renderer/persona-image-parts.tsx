@@ -1,5 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { describedItems, IMAGE_FIELDS, type ImageVia } from '../shared/persona-images';
+import {
+  DESCRIBED_FIELDS,
+  describedItems,
+  type ImageFormKind,
+  type ImageVia,
+} from '../shared/persona-images';
 import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { limitTime } from './persona-image-model';
@@ -64,6 +69,54 @@ export function MakeButtons({
   );
 }
 
+/** On a photo: makes it once more at once, with the API beside it only while that is on. */
+export function RemakeButtons({
+  images: { ways },
+  name,
+  action,
+  icon = false,
+  disabled,
+  wait,
+  onMake,
+}: {
+  images: PersonaImagesState;
+  /** The photo, read aloud with the action. */
+  name: string;
+  action: string;
+  /** Shows the icon for drawing again in place of the action. */
+  icon?: boolean;
+  disabled: boolean;
+  /** Why it is disabled. */
+  wait?: string;
+  onMake(via: ImageVia): void;
+}) {
+  return (
+    <div className="persona-image-remake">
+      <button
+        type="button"
+        aria-label={`${name} ${action}`}
+        title={wait ?? action}
+        disabled={disabled || ways.until !== null}
+        onClick={() => onMake('subscription')}
+      >
+        {icon ? <Icon name="reset" /> : action}
+      </button>
+      {ways.api && (
+        <button
+          type="button"
+          aria-label={`${name} API ${action}`}
+          title={wait ?? `API ${action}`}
+          disabled={disabled}
+          onClick={() => onMake('api')}
+        >
+          {icon && <Icon name="reset" />}
+          API
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * A photo of this feature, read once it comes into view; one that cannot be read says so instead
  * of staying blank.
@@ -89,6 +142,7 @@ export function ImageGrid({
   columns = 3,
   slides,
   first,
+  top = 0,
   multiple = false,
 }: {
   label: string;
@@ -96,6 +150,8 @@ export function ImageGrid({
   slides: ImageSlide[];
   /** The one in view as the grid appears. */
   first: string | null;
+  /** Goes back to the top each time this changes. */
+  top?: number;
   multiple?: boolean;
 }) {
   const grid = useRef<HTMLDivElement>(null);
@@ -113,6 +169,9 @@ export function ImageGrid({
     // A window has no layout before it opens, which is right after this.
     else requestAnimationFrame(() => show('instant'));
   });
+  useEffect(() => {
+    grid.current?.scrollTo({ top: 0, behavior: 'instant' });
+  }, [top]);
   return (
     <div
       ref={grid}
@@ -168,32 +227,34 @@ export function ImageChoice({
     </button>
   );
 }
-/** A photo to choose, with a way to delete it; a person or a place also says what it was made with. */
+/** A photo to choose, with what it was made with and a way to delete it. */
 export function CandidateCard({
   fixed,
   onInfo,
   onDelete,
+  children,
   ...choice
 }: Parameters<typeof ImageChoice>[0] & {
   /** It cannot be deleted now. */
   fixed: boolean;
-  onInfo?(): void;
+  onInfo(): void;
   onDelete(): void;
+  /** More to press on the photo. */
+  children?: ReactNode;
 }) {
   return (
     <div className="persona-image-candidate">
       <ImageChoice {...choice} />
-      {onInfo && (
-        <button
-          type="button"
-          className="daily-icon-button is-info"
-          aria-label={`${choice.name} 정보`}
-          title="정보"
-          onClick={onInfo}
-        >
-          <Icon name="notice" />
-        </button>
-      )}
+      <button
+        type="button"
+        className="daily-icon-button is-info"
+        aria-label={`${choice.name} 정보`}
+        title="정보"
+        onClick={onInfo}
+      >
+        <Icon name="notice" />
+      </button>
+      {children}
       <button
         type="button"
         className="daily-icon-button"
@@ -258,27 +319,32 @@ export const ImageSkeleton = ({ tall = false }: { tall?: boolean }) => (
   />
 );
 
-/** What a person or a place was made with: a candidate's, and the saved person's. */
+const DETAIL_TITLES: Record<ImageFormKind, string> = {
+  person: '인물 설명',
+  place: '장소 설명',
+  image: '이미지 설명',
+};
+/** What a person, a place or a post's image was made with, and the saved person's. */
 export function ImageDetailDialog({
   kind,
   description,
   onClose,
 }: {
-  kind: 'person' | 'place';
+  kind: ImageFormKind;
   description: string;
   onClose(): void;
 }) {
   const items = describedItems(kind, description);
   return (
     <ManagedThreadsActionDialog
-      title={kind === 'person' ? '인물 설명' : '장소 설명'}
+      title={DETAIL_TITLES[kind]}
       busy={false}
       focusInput={false}
       onClose={onClose}
     >
       {description ? (
-        <div className="daily-fields persona-image-fields">
-          {IMAGE_FIELDS[kind].map(
+        <div className={`daily-fields persona-image-fields is-${kind}`}>
+          {DESCRIBED_FIELDS[kind].map(
             ({ key, label }) =>
               items[key] && (
                 <div key={key} className="daily-field">

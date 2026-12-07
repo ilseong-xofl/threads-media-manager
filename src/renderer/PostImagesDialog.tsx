@@ -3,9 +3,11 @@ import { DAILY_MEDIA_LIMIT, type DailyPersona } from '../shared/daily';
 import {
   FACE_HIDES,
   IMAGE_JOB_LIMIT,
+  IMAGE_SHOTS,
   IMAGE_TEXT_LIMIT,
   type FaceHide,
   type ImageShot,
+  type PostImage,
 } from '../shared/persona-images';
 import { Icon } from './Icon';
 import { ImageItemsForm, writingItems } from './ImageItemsForm';
@@ -14,9 +16,11 @@ import { FLOORS } from './persona-image-model';
 import {
   CandidateCard,
   CandidateDeleteDialog,
+  ImageDetailDialog,
   ImageGrid,
   ImageSkeleton,
   MakeButtons,
+  RemakeButtons,
   StudioPhoto,
 } from './persona-image-parts';
 import { useToast } from './toast';
@@ -24,9 +28,9 @@ import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
 
-const SHOTS: Record<ImageShot, { name: string; text: string }> = {
-  full: { name: '전신샷', text: '머리부터 발끝까지 나와요.' },
-  air: { name: '항공샷', text: '위에서 내려찍어요. 얼굴은 안 나와요.' },
+const SHOT_TEXTS: Record<ImageShot, string> = {
+  full: '머리부터 발끝까지 나와요.',
+  air: '위에서 내려찍어요. 얼굴은 안 나와요.',
 };
 
 /** 이미지 생성: the images made for a persona's posts, and drafts from them (2026-12-07). */
@@ -47,8 +51,12 @@ export function PostImagesDialog({
   const personaId = persona.id;
   const { open, run } = images;
   const [drafting, setDrafting] = useState(false);
+  /** The drafts made since the window opened. */
+  const [drafted, setDrafted] = useState(0);
   /** The image [삭제] asks about; it keeps its name once it is gone from the list. */
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+  /** The description [정보] shows. */
+  const [reading, setReading] = useState<string | null>(null);
   useEffect(() => {
     void open(personaId);
   }, [open, personaId]);
@@ -61,9 +69,9 @@ export function PostImagesDialog({
   const spot = places.find((place) => place.id === draft.spotId);
   const attached = new Set(daily.view.posts.flatMap((post) => post.media.map(({ id }) => id)));
   const inUse = (mediaId?: string) => mediaId !== undefined && attached.has(mediaId);
-  const picks = draft.picks.filter((id) =>
-    made.some((image) => image.id === id && !inUse(image.mediaId)),
-  );
+  const free = made.filter((image) => !inUse(image.mediaId));
+  const used = made.filter((image) => inUse(image.mediaId));
+  const picks = draft.picks.filter((id) => free.some((image) => image.id === id));
   const full = images.running >= IMAGE_JOB_LIMIT;
   const wait = full
     ? `이미지는 한 번에 ${IMAGE_JOB_LIMIT}장까지 만듭니다. 만드는 중인 이미지가 끝나면 누를 수 있습니다.`
@@ -83,10 +91,44 @@ export function PostImagesDialog({
     setDrafting(true);
     if (await daily.createImageDraft(personaId, picks)) {
       pick([]);
+      setDrafted((count) => count + 1);
       notify({ message: `사진 ${picks.length}장이 첨부된 초안을 만들었습니다.` });
     }
     setDrafting(false);
   }
+  /** One made image; the ones in use are numbered on, behind the others (2026-12-08). */
+  const slide = ({ id, url, description }: PostImage, index: number, isUsed: boolean) => {
+    const name = `이미지 ${index + 1}`;
+    return {
+      key: id,
+      content: (
+        <CandidateCard
+          tall
+          url={url}
+          name={name}
+          chosen={picks.includes(id)}
+          order={picks.indexOf(id) + 1}
+          used={isUsed}
+          disabled={drafting}
+          fixed={drafting}
+          onChoose={() => choose(id)}
+          onInfo={() => setReading(description)}
+          onDelete={() => setDeleting({ id, name })}
+        >
+          <RemakeButtons
+            images={images}
+            name={name}
+            action="포즈 변경"
+            disabled={full || drafting}
+            wait={wait}
+            onMake={(via) =>
+              void run(window.threadsMedia.changeImagePose({ personaId, via, imageId: id }))
+            }
+          />
+        </CandidateCard>
+      ),
+    };
+  };
   return (
     <>
       <ManagedThreadsActionDialog
@@ -104,7 +146,7 @@ export function PostImagesDialog({
                   <h4>찍는 방식</h4>
                 </div>
                 <div className="image-studio-shots" role="radiogroup" aria-label="찍는 방식">
-                  {(Object.keys(SHOTS) as ImageShot[]).map((id) => (
+                  {(Object.keys(IMAGE_SHOTS) as ImageShot[]).map((id) => (
                     <button
                       key={id}
                       type="button"
@@ -114,8 +156,8 @@ export function PostImagesDialog({
                       disabled={writingItems(daily, persona)}
                       onClick={() => images.edit(personaId, () => ({ shot: id }))}
                     >
-                      <b>{SHOTS[id].name}</b>
-                      {SHOTS[id].text}
+                      <b>{IMAGE_SHOTS[id]}</b>
+                      {SHOT_TEXTS[id]}
                     </button>
                   ))}
                 </div>
@@ -307,32 +349,15 @@ export function PostImagesDialog({
                   label="이미지"
                   multiple
                   first={picks[0] ?? null}
+                  top={drafted}
                   slides={[
-                    ...made.map(({ id, url, mediaId }, index) => {
-                      const name = `이미지 ${index + 1}`;
-                      return {
-                        key: id,
-                        content: (
-                          <CandidateCard
-                            tall
-                            url={url}
-                            name={name}
-                            chosen={picks.includes(id)}
-                            order={picks.indexOf(id) + 1}
-                            used={inUse(mediaId)}
-                            disabled={drafting}
-                            fixed={drafting}
-                            onChoose={() => choose(id)}
-                            onDelete={() => setDeleting({ id, name })}
-                          />
-                        ),
-                      };
-                    }),
+                    ...free.map((image, index) => slide(image, index, false)),
                     ...making.map((job) => ({
                       key: job.id,
                       reveal: true,
                       content: <ImageSkeleton tall />,
                     })),
+                    ...used.map((image, index) => slide(image, free.length + index, true)),
                   ]}
                 />
               )}
@@ -354,6 +379,9 @@ export function PostImagesDialog({
           </section>
         </div>
       </ManagedThreadsActionDialog>
+      {reading !== null && (
+        <ImageDetailDialog kind="image" description={reading} onClose={() => setReading(null)} />
+      )}
       {deleting && (
         <CandidateDeleteDialog
           title="이미지 삭제"

@@ -94,6 +94,9 @@
 .persona-image-fields .daily-field-name {
   width: 66px;
 }
+.persona-image-fields.is-image .daily-field-name {
+  width: 78px;
+}
 .persona-image-fields input {
   width: 100%;
   min-width: 0;
@@ -150,6 +153,14 @@
   bottom: 9px;
   display: flex;
   gap: 6px;
+}
+/* Across from the trash; in a narrow window the API goes above. */
+.persona-image-candidate .persona-image-remake {
+  right: auto;
+  bottom: 12px;
+  left: 12px;
+  max-width: calc(100% - 60px);
+  flex-wrap: wrap-reverse;
 }
 .persona-image-slot,
 button.persona-image-box {

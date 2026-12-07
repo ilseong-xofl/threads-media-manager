@@ -758,6 +758,8 @@ it('refuses malformed input before anything is sent', async () => {
     t.studio.deletePlace({ personaId, placeId: '../person' }),
     t.studio.makePersonCandidate({ personaId, via, photo: true }),
     t.studio.deleteImage({ personaId, imageId: 'x', path: '/etc/passwd' }),
+    t.studio.changePose({ personaId, via, imageId: 'x', pose: '' }),
+    t.studio.changePose({ personaId, imageId: 'x' }),
   ])
     expect(await call).toMatchObject({ status: 'error', problem: { code: 'image_input' } });
   expect(t.makeImage).not.toHaveBeenCalled();
@@ -817,6 +819,70 @@ describe('images for posts', () => {
     ])
       expect((await t.studio.makeImage(wrong)).problem?.code).toBe('image_input');
     expect(t.makeImage).toHaveBeenCalledTimes(6);
+  });
+
+  it('keeps how an image was taken and its filled items, with the name its place had', async () => {
+    const t = await setup();
+    const places = [{ id: placeId, name: '안방 문 앞', url: s3('place.jpg') }];
+    t.saved.personas = [{ personaId, person: null, places }];
+    await t.studio.list();
+    const items = { pose: '손을 흔듦', outfit: ' 니트 ', nails: '' };
+    const saved = { ...ask, place: { id: placeId }, hide: 'own', hideText: '꽃다발' };
+    for (const input of [saved, { ...ask, place: { text: '' }, hide: 'own' }, ask, above])
+      expect((await t.studio.makeImage({ ...input, items })).problem).toBeNull();
+    places[0].name = '거실';
+    await t.studio.list();
+    expect((await t.view()).images.map((image) => image.description.split('\n'))).toEqual(
+      [
+        ['찍는 방식: 전신샷', '장소: 안방 문 앞', '얼굴 가리기: 직접 입력 (꽃다발)'],
+        ['찍는 방식: 전신샷', '장소: AI가 정함', '얼굴 가리기: 직접 입력'],
+        ['찍는 방식: 전신샷', '장소: 커피숍 밖 테라스', '얼굴 가리기: 가리지 않기'],
+        ['찍는 방식: 항공샷', '바닥: 보도블록'],
+      ].map((taken) => [...taken, '의상: 니트', '포즈: 손을 흔듦']),
+    );
+  });
+
+  it('changes the pose of an image either way, from its photo alone', async () => {
+    const t = await setup();
+    const items = { outfit: '니트', pose: '손을 흔듦' };
+    await t.studio.makeImage({ ...above, items });
+    await t.studio.makeImage({ ...above, items: {} });
+    const [first, second] = (await t.view()).images;
+    const pose = (by: string, imageId = first.id) =>
+      t.studio.changePose({ personaId, via: by, imageId });
+    t.makeImage.mockClear();
+    expect((await pose('api')).problem).toBeNull();
+    expect(t.makeImage.mock.calls.map(sent)).toEqual([['images', { photo: base64('image 1') }]]);
+    t.plan.images = [{ url: s3('front.jpg') }, { field: 'photo' }];
+    // The image may go to the trash while the new one is made.
+    const { wait, release } = hold();
+    const make = t.subscribe.getMockImplementation()!;
+    t.subscribe.mockImplementationOnce(async (...args) => {
+      await wait;
+      return make(...args);
+    });
+    const posing = pose('subscription');
+    await vi.waitFor(() => expect(t.subscribe).toHaveBeenCalled());
+    expect(t.personaImageRequest.mock.lastCall!.slice(1, 4)).toEqual([
+      'plan',
+      personaId,
+      { operation: 'images', input: { photo: true } },
+    ]);
+    const before = (await t.view()).images;
+    expect(before).toMatchObject([first, second, {}]);
+    await t.studio.deleteImage({ personaId, imageId: first.id });
+    release();
+    expect((await posing).problem).toBeNull();
+    expect(t.photos).toEqual([['saved photo', 'image 1']]);
+    const { images } = await t.view();
+    expect(images.slice(0, 2)).toEqual(before.slice(1));
+    expect(images.slice(1).map((image) => image.description)).toEqual(
+      Array(2).fill('찍는 방식: 항공샷\n바닥: 보도블록\n의상: 니트'),
+    );
+    expect(await t.files()).toHaveLength(3);
+    expect((await t.studio.about(scope, personaId)).avoid).toEqual(['니트']);
+    expect((await pose('subscription')).problem?.code).toBe('image_gone');
+    expect([t.subscribe.mock.calls.length, (await t.view()).jobs]).toEqual([1, []]);
   });
 
   it('keeps the images of a draft, refused while a post has them', async () => {

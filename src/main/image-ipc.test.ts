@@ -16,6 +16,7 @@ const actions = () => ({
   renamePlace: vi.fn(),
   deletePlace: vi.fn(),
   makeImage: vi.fn(),
+  changePose: vi.fn(),
   deleteImage: vi.fn(),
 });
 const routes = [
@@ -31,6 +32,7 @@ const routes = [
   [IPC.renamePlace, 'renamePlace'],
   [IPC.deletePlace, 'deletePlace'],
   [IPC.makeImage, 'makeImage'],
+  [IPC.changeImagePose, 'changePose'],
   [IPC.deleteImage, 'deleteImage'],
 ] as const;
 

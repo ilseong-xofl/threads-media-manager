@@ -55,11 +55,20 @@ export const IMAGE_FIELDS: Record<ImageFormKind, ImageField[]> = {
   }),
 };
 
-/** The items of a candidate read back from its description's `label: value` lines. */
-export function describedItems(kind: 'person' | 'place', description: string): ImageItems {
+/** What a description can hold, in order: a post's image also says how it was taken. */
+export const DESCRIBED_FIELDS: Record<ImageFormKind, ImageField[]> = {
+  ...IMAGE_FIELDS,
+  image: [
+    ...fields({ shot: '찍는 방식', place: '장소', ground: '바닥', hide: '얼굴 가리기' }),
+    ...IMAGE_FIELDS.image,
+  ],
+};
+
+/** The items of a candidate or an image read back from its description's `label: value` lines. */
+export function describedItems(kind: ImageFormKind, description: string): ImageItems {
   const lines = description.split('\n');
   return Object.fromEntries(
-    IMAGE_FIELDS[kind].flatMap(({ key, label }) => {
+    DESCRIBED_FIELDS[kind].flatMap(({ key, label }) => {
       const line = lines.find((item) => item.startsWith(`${label}:`));
       const value = line?.slice(label.length + 1).trim();
       return value ? [[key, value]] : [];
@@ -84,6 +93,7 @@ export const PERSON_ROLE_LABELS: Record<PersonRole, string> = {
  * the picture. Chosen for each image of the same person; the names are the server's.
  */
 export type ImageShot = 'full' | 'air';
+export const IMAGE_SHOTS: Record<ImageShot, string> = { full: '전신샷', air: '항공샷' };
 
 /** What makes an image: the employee's own ChatGPT, or the server's OpenAI key. */
 export type ImageVia = 'subscription' | 'api';
@@ -130,6 +140,8 @@ export interface PlaceCandidate {
 export interface PostImage {
   id: string;
   url: string;
+  /** How it was taken and the items it was made with. */
+  description: string;
   /** Its copy in the last draft made of it; in use while a post has that attachment (2026-12-08). */
   mediaId?: string;
 }
@@ -227,6 +239,8 @@ export interface PersonaImageMethods {
         | { shot: 'air'; ground: string }
       ),
   ): Promise<ImageResult>;
+  /** The same image in another pose, as a new one (2026-12-08). */
+  changeImagePose(input: MakeInput & { imageId: string }): Promise<ImageResult>;
   /** Deletes an image from this PC. */
   deleteImage(input: PersonaInput & { imageId: string }): Promise<ImageResult>;
   /** Makes a draft without text from the chosen images, in their order; the others stay. */

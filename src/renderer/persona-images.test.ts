@@ -6,6 +6,7 @@ import {
   currentWays,
   IMAGE_FIELDS,
   START_WAYS,
+  type ImageFormKind,
   type ImageJob,
   type ImageStudioView,
   type ImageWays,
@@ -56,6 +57,7 @@ const candidate = (id: string, side: string | null = null, face: string | null =
   views: { side, face },
 });
 const place = (id: string, description = '') => ({ id, url: id, description });
+const image = (id: string, mediaId?: string) => ({ id, url: id, description: '', mediaId });
 const daily = {
   writing: false,
   describing: null,
@@ -106,7 +108,7 @@ it('tells no person apart from a list that is not known, and from a persona the 
 });
 
 it('shows what a person or a place was made with, without what was left empty', () => {
-  const render = (kind: 'person' | 'place', description: string) =>
+  const render = (kind: ImageFormKind, description: string) =>
     renderToStaticMarkup(createElement(ImageDetailDialog, { kind, description, onClose: vi.fn() }));
   const html = render('person', '성별: 여성\n키: 158cm\n머리 색: 검은색: 윤기');
   for (const text of ['인물 설명', '<span>158cm</span>', '<span>검은색: 윤기</span>'])
@@ -115,6 +117,10 @@ it('shows what a person or a place was made with, without what was left empty', 
   const spot = render('place', '바로 뒤: 회색 현관문');
   for (const text of ['장소 설명', '바로 뒤:', '<span>회색 현관문</span>'])
     expect(spot).toContain(text);
+  const post = render('image', '찍는 방식: 전신샷\n얼굴 가리기: 직접 입력 (꽃다발)\n의상: 니트');
+  for (const text of ['이미지 설명', '전신샷', '직접 입력 (꽃다발)', '<span>니트</span>'])
+    expect(post).toContain(text);
+  expect(post).not.toContain('포즈:');
   expect(render('place', '')).toContain('설명을 비워 두고 만든 후보입니다.');
 });
 
@@ -297,7 +303,7 @@ it('shows the saved photos, the places and a way to add one', () => {
 });
 
 it('numbers the chosen images, and makes a draft only with one', () => {
-  const shown = { images: ['a', 'b', 'c'].map((id) => ({ id, url: id })) };
+  const shown = { images: ['a', 'b', 'c'].map((id) => image(id)) };
   const render = (...args: Parameters<typeof images>) =>
     renderToStaticMarkup(
       createElement(PostImagesDialog, { ...actions, images: images(...args), onAddPlace: vi.fn() }),
@@ -322,9 +328,9 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   for (const text of ['장소', '안방 문 앞', '얼굴 가리기']) expect(floor).not.toContain(text);
   const all = render(shown);
   expect(all).toContain('3장 · 게시글에 올릴 사진을 누르세요');
-  // An image can only be chosen and deleted.
-  expect(all).toMatch(/aria-label="이미지 3 삭제"/);
-  for (const text of ['정보', '포즈 변경', '저장', '불러오기', 'role="tab"'])
+  for (const name of ['정보', '포즈 변경', '삭제'])
+    expect(all).toMatch(new RegExp(`aria-label="이미지 3 ${name}"`));
+  for (const text of ['API 포즈 변경', '저장', '불러오기', 'role="tab"'])
     expect(all).not.toContain(text);
   // One that was deleted no longer counts, and the others are numbered again.
   const picked = render(shown, { picks: ['gone', 'c', 'a'] });
@@ -333,28 +339,37 @@ it('numbers the chosen images, and makes a draft only with one', () => {
     ['2', '', '1'].map((order) => `persona-image-tick">${order}`),
   );
   expect(button(picked, '초안 만들기')).not.toContain('disabled');
-  // One a post has cannot be chosen, only deleted; one whose draft is gone can.
+  // One a post has comes last and cannot be chosen; one whose draft is gone can, at its old place.
   const used = render(
     {
-      images: [
-        { id: 'a', url: 'a', mediaId: 'attached' },
-        { id: 'b', url: 'b', mediaId: 'removed' },
-      ],
+      images: [image('a', 'attached'), image('b', 'removed'), image('c')],
+      jobs: [{ id: 'new', kind: 'image', target: null }],
     },
     { picks: ['a', 'b'] },
   );
   expect(used).toContain('고른 사진 1장');
-  expect(used).toMatch(/aria-checked="false" aria-label="이미지 1 사용 중"[^>]*disabled/);
+  expect(used).toMatch(/aria-checked="false" aria-label="이미지 3 사용 중"[^>]*disabled/);
   expect(used).toContain('persona-image-tag">사용 중</span>');
-  expect(used).not.toMatch(/aria-label="이미지 1 삭제"[^>]*disabled/);
-  expect(used).toMatch(/aria-checked="true" aria-label="이미지 2"/);
-  expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(['persona-image-tick">1']);
-  // One being made comes last and holds up no deletion.
+  expect(used).not.toMatch(/aria-label="이미지 3 (정보|포즈 변경|삭제)"[^>]*disabled/);
+  expect(used).toMatch(/aria-checked="true" aria-label="이미지 1"[^>]*><img[^>]*src="b"/);
+  expect(used).toMatch(/src="b".*src="c".*aria-label="만드는 중".*src="a"/);
+  expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(
+    ['1', ''].map((order) => `persona-image-tick">${order}`),
+  );
+  // One being made comes after those to choose from and holds up no deletion.
   const full = render({ ...shown, running: 4, jobs: [{ id: 'new', kind: 'image', target: null }] });
   expect(full).toContain('4장');
   expect(full).toMatch(/aria-label="이미지 3 삭제".*aria-label="만드는 중"/);
   expect(full).not.toMatch(/aria-label="이미지 1 삭제"[^>]*disabled/);
   expect(button(full, '이미지 생성')).toContain('disabled');
+  // A new pose waits for the same reason, and goes the same ways.
+  expect(full).toMatch(
+    /aria-label="이미지 1 포즈 변경" title="이미지는 한 번에 4장까지[^>]*disabled/,
+  );
+  const limited = render({ ...shown, ways: { until: NOW + 1, api: true } });
+  expect(limited).toMatch(/aria-label="이미지 1 포즈 변경"[^>]*disabled/);
+  expect(limited).toMatch(/aria-label="이미지 1 API 포즈 변경"/);
+  expect(limited).not.toMatch(/aria-label="이미지 1 API 포즈 변경"[^>]*disabled/);
 });
 
 it('asks before an image is deleted, by its name', () => {

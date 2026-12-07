@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
 import { PERSON_ROLE_LABELS, type ImageVia, type PersonView } from '../shared/persona-images';
-import { Icon } from './Icon';
 import { ImageItemsForm } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
@@ -11,6 +10,7 @@ import {
   ImageGrid,
   ImageSkeleton,
   MakeButtons,
+  RemakeButtons,
   StudioPhoto,
 } from './persona-image-parts';
 import type { DailyState } from './use-daily';
@@ -187,29 +187,14 @@ export function PersonDialog({
                           ) : url ? (
                             <div className="persona-image-shot">
                               <StudioPhoto url={url} alt={label} />
-                              <div className="persona-image-remake">
-                                <button
-                                  type="button"
-                                  aria-label={`${label} 재생성`}
-                                  title="재생성"
-                                  disabled={making || saving || images.ways.until !== null}
-                                  onClick={() => remake(view, 'subscription')}
-                                >
-                                  <Icon name="reset" />
-                                </button>
-                                {images.ways.api && (
-                                  <button
-                                    type="button"
-                                    aria-label={`${label} API 재생성`}
-                                    title="API 재생성"
-                                    disabled={making || saving}
-                                    onClick={() => remake(view, 'api')}
-                                  >
-                                    <Icon name="reset" />
-                                    API
-                                  </button>
-                                )}
-                              </div>
+                              <RemakeButtons
+                                icon
+                                images={images}
+                                name={label}
+                                action="재생성"
+                                disabled={making || saving}
+                                onMake={(via) => remake(view, via)}
+                              />
                             </div>
                           ) : (
                             <div className="persona-image-slot" />

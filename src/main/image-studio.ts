@@ -1,19 +1,24 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DAILY_MEDIA_SCHEME } from '../shared/contracts';
 import {
   currentWays,
+  DESCRIBED_FIELDS,
+  describedItems,
   FACE_HIDES,
   IMAGE_FIELDS,
   IMAGE_JOB_LIMIT,
+  IMAGE_SHOTS,
   IMAGE_TEXT_LIMIT,
   PERSON_GENDER,
   PERSON_ROLES,
   PLACE_NAME_LIMIT,
   START_WAYS,
+  type FaceHide,
   type ImageField,
+  type ImageFormKind,
   type ImageItems,
   type ImageJob,
   type ImageResult,
@@ -80,6 +85,8 @@ export interface ImageStudioOptions {
 interface StoredImage {
   id: string;
   ext: string;
+  /** How it was taken and the items it was made with; nothing changes it later (2026-12-08). */
+  description: string;
   /** Its copy in the last draft made of it: the image is in use while a post has that attachment. */
   mediaId?: string;
 }
@@ -138,7 +145,7 @@ interface Job extends ImageJob {
   abort: AbortController;
 }
 /** The ids of this PC's photos that go with a request, by the name of their field. */
-type JobPhotos = Partial<Record<'front', string>>;
+type JobPhotos = Partial<Record<'front' | 'photo', string>>;
 interface SavedPhoto {
   url: string;
   data?: Promise<Buffer>;
@@ -176,8 +183,8 @@ function imageItems(fields: ImageField[], value: unknown): ImageItems {
   );
 }
 /** The filled items as `label: value` lines, which `describedItems` reads back. */
-const describe = (kind: 'person' | 'place', items: ImageItems) =>
-  IMAGE_FIELDS[kind]
+const describe = (kind: ImageFormKind, items: ImageItems) =>
+  DESCRIBED_FIELDS[kind]
     .filter((field) => items[field.key])
     .map((field) => `${field.label}: ${items[field.key]}`)
     .join('\n');
@@ -194,8 +201,14 @@ function makeInput(value: unknown, keys: string[]): ReturnType<typeof input> & {
   return fields as ReturnType<typeof input> & { via: ImageVia };
 }
 
+interface FullScene {
+  place: { id: string } | { text: string };
+  hide: FaceHide;
+  hideText?: string;
+}
+type Scene = ({ shot: 'full' } & FullScene) | { shot: 'air'; ground: string };
 /** Where a photo from head to toe is taken and how the face is hidden, as the server takes them. */
-function fullScene({ place, hide, hideText: typed }: Record<string, unknown>) {
+function fullScene({ place, hide, hideText: typed }: Record<string, unknown>): FullScene {
   if (!isObject(place) || typeof hide !== 'string' || !Object.hasOwn(FACE_HIDES, hide))
     return invalid();
   const spot = exactKeys(place, ['id'])
@@ -206,7 +219,11 @@ function fullScene({ place, hide, hideText: typed }: Record<string, unknown>) {
       ? { text: line(place.text) }
       : invalid();
   const hideText = line(typed);
-  return { place: spot, hide, ...(hide === 'own' && hideText ? { hideText } : {}) };
+  return {
+    place: spot,
+    hide: hide as FaceHide,
+    ...(hide === 'own' && hideText ? { hideText } : {}),
+  };
 }
 
 /** The server's words for one image and the photos that go with it, in the order it counts them. */
@@ -229,7 +246,7 @@ function imagePlan(
     images: raw.images.map((image: unknown) => {
       if (!isObject(image)) return unreadable();
       const { field, url } = image;
-      if (field === 'front') return { field };
+      if (field === 'front' || field === 'photo') return { field };
       return typeof url === 'string' && signedS3Url(url) ? { url } : unreadable();
     }),
   };
@@ -619,22 +636,70 @@ export class ImageStudio {
         'items',
       ]);
       if (!air && fields.shot !== 'full') return invalid();
-      const scene = air
+      const scene: Scene = air
         ? { shot: 'air', ground: line(fields.ground) }
         : { shot: 'full', ...fullScene(fields) };
       const items = imageItems(IMAGE_FIELDS.image, fields.items);
+      const taken = this.sceneItems(fields.personaId, scene);
+      const description = describe('image', { ...taken, ...items });
       const space = this.space(context.ownerId, fields.personaId);
       const kind = { kind: 'image', target: null } as const;
       await this.job(space, fields.via, kind, async (job) => {
         const made = await this.make(context, job, 'images', { ...scene, items });
         await this.update(space, (studio) => {
-          studio.images.push(made);
+          studio.images.push({ ...made, description });
           if (items.outfit)
             studio.outfits = [
               items.outfit,
               ...studio.outfits.filter((outfit) => outfit !== items.outfit),
             ].slice(0, OUTFITS);
         });
+      });
+    });
+  }
+  /**
+   * How an image is taken, in the words of the screen: a saved place by the name it has now, one
+   * left empty as the AI's choice.
+   */
+  private sceneItems(personaId: string, scene: Scene): ImageItems {
+    const shot = IMAGE_SHOTS[scene.shot];
+    const open = 'AI가 정함';
+    if (scene.shot === 'air') return { shot, ground: scene.ground || open };
+    const { place, hide, hideText } = scene;
+    const places = this.saved.find((item) => item.personaId === personaId)?.places;
+    return {
+      shot,
+      place:
+        'id' in place
+          ? (places?.find(({ id }) => id === place.id)?.name ?? '')
+          : place.text || open,
+      hide: FACE_HIDES[hide] + (hideText ? ` (${hideText})` : ''),
+    };
+  }
+  changePose(value: unknown): Promise<ImageResult> {
+    return this.run(async (context) => {
+      const { personaId, via, imageId } = makeInput(value, ['imageId']);
+      const space = this.space(context.ownerId, personaId);
+      await this.job(space, via, { kind: 'image', target: null }, async (job) => {
+        // A copy, so that the image can go to the trash meanwhile. Its readers go by the content,
+        // not by the name.
+        const photo = newId();
+        try {
+          const { description } = await this.serial(async () => {
+            const { images } = await this.stored(space);
+            const image = images.find(({ id }) => id === imageId) ?? gone();
+            await copyFile(this.file(space, image.id, image.ext), this.file(space, photo));
+            return image;
+          });
+          const made = await this.make(context, job, 'images', {}, { photo });
+          const items = { ...describedItems('image', description), pose: '' };
+          await this.update(space, (studio) => {
+            studio.images.push({ ...made, description: describe('image', items) });
+          });
+        } finally {
+          const options = { recursive: true, force: true, maxRetries: 5 };
+          await rm(this.file(space, photo), options).catch(() => {});
+        }
       });
     });
   }
@@ -1102,9 +1167,10 @@ export class ImageStudio {
         url: url(id, 'jpg', spots),
         description,
       })),
-      images: studio.images.map(({ id, ext, mediaId }) => ({
+      images: studio.images.map(({ id, ext, description, mediaId }) => ({
         id,
         url: url(id, ext),
+        description,
         ...(mediaId ? { mediaId } : {}),
       })),
       jobs: this.jobs
