@@ -10,12 +10,7 @@ import type {
   DailyView,
   SaveDailyPersonaInput,
 } from '../shared/daily';
-import type {
-  ImageItems,
-  ImageShelf,
-  ImageShot,
-  PersonaImageMethods,
-} from '../shared/persona-images';
+import type { ImageItems, ImageShot, PersonaImageMethods } from '../shared/persona-images';
 import { dailyNeedsTranslation } from './daily-model';
 import { useToast } from './toast';
 
@@ -355,8 +350,8 @@ export function createDailyController(
       return written ? (items ?? null) : null;
     },
     /** A draft without text from images of the image window, in the order given. */
-    createImageDraft(personaId: string, shelf: ImageShelf, imageIds: string[]) {
-      return call('write', () => api.createImageDraft({ personaId, shelf, imageIds }));
+    createImageDraft(personaId: string, imageIds: string[]) {
+      return call('write', () => api.createImageDraft({ personaId, imageIds }));
     },
     deletePost(postId: string) {
       return call('write', () => api.deleteDailyPost({ postId }));

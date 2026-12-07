@@ -5,11 +5,9 @@ import {
   type ImageFormKind,
   type ImageItems,
   type ImageJob,
-  type ImageShelf,
   type ImageShot,
   type ImageStudioView,
   type PersonaImages,
-  type PostImage,
 } from '../shared/persona-images';
 import asphalt from './assets/floor-asphalt.jpg';
 import crosswalk from './assets/floor-crosswalk.jpg';
@@ -186,7 +184,7 @@ export interface ImageDraft {
   floor: string | null;
   floorText: string;
   /** The images chosen for a draft, in the order pressed. */
-  picks: Record<ImageShelf, string[]>;
+  picks: string[];
 }
 export const emptyImageDraft: ImageDraft = {
   items: { person: {}, place: {}, image: {} },
@@ -200,13 +198,13 @@ export const emptyImageDraft: ImageDraft = {
   hideText: '',
   floor: FLOORS[0]!.name,
   floorText: '',
-  picks: { ai: [], photo: [] },
+  picks: [],
 };
 export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   personaId,
   people: [],
   places: [],
-  images: { ai: [], photo: [] },
+  images: [],
   jobs: [],
   running: 0,
   ways: START_WAYS,
@@ -221,23 +219,6 @@ export function withShared(studio: ImageStudioView, last: ImageStudioView): Imag
     places: last.places,
     jobs: [...studio.jobs.filter((job) => !shared(job)), ...last.jobs.filter(shared)],
   };
-}
-
-/** A shelf's images with the ones being made, where each will be; those have no image yet. */
-export function shelfSlides(
-  { images, jobs }: ImageStudioView,
-  shelf: ImageShelf,
-): { id: string; image: PostImage | null }[] {
-  const made = images[shelf];
-  const making = jobs.filter((job) => job.kind === 'image' && job.shelf === shelf);
-  const slide = ({ id }: ImageJob) => ({ id, image: null });
-  return [
-    ...made.flatMap((image) => [
-      { id: image.id, image },
-      ...making.filter((job) => job.target === image.id).map(slide),
-    ]),
-    ...making.filter((job) => !made.some((image) => image.id === job.target)).map(slide),
-  ];
 }
 
 export type PersonaImageState =

@@ -49,7 +49,6 @@ const PENDING = '.pending';
 const newId = () => randomUUID().replaceAll('-', '');
 const extension = (path: string) => extname(path).slice(1).toLowerCase();
 /** A file name of a kind Threads takes as an image. */
-export const isDailyImage = (path: string) => IMAGE_EXTENSIONS.includes(extension(path));
 const signature = (s: Stats) => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -151,7 +150,7 @@ async function digestFile(path: string) {
   return { size, sha256: digest.digest('hex') };
 }
 
-export type DailyFileTools = Pick<DailyMediaOptions, 'webpToPng' | 'imageSize' | 'probeVideo'>;
+type DailyFileTools = Pick<DailyMediaOptions, 'webpToPng' | 'imageSize' | 'probeVideo'>;
 /**
  * Copies one file into `directory` as `<id>.<ext>` like `stageFile` in `local-post.ts`, then checks
  * it against Threads' rules. What it wrote is added to `created`, also when it fails.

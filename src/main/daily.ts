@@ -542,7 +542,7 @@ export class DailyController {
   private translatingPostId: string | null = null;
   private translatingRepliesPostId: string | null = null;
   private composing = false;
-  /** A draft is being made from images, from copying them to emptying their shelf. */
+  /** A draft is being made from images, from copying them to dropping them from the list. */
   private drafting = false;
   /** The items of an image form are being written (2026-12-07). */
   private describing = false;
@@ -1797,22 +1797,21 @@ export class DailyController {
 
   /**
    * Makes a draft without text from images of the image window (2026-12-07). The images stay there
-   * until the draft is kept; then the rest of their shelf goes.
+   * until the draft is kept; then only they go (2026-12-08).
    */
   async createImageDraft(input: unknown): Promise<DailyResult> {
     const { images, media } = this.options;
     if (
       !isObject(input) ||
-      !exactKeys(input, ['personaId', 'shelf', 'imageIds']) ||
+      !exactKeys(input, ['personaId', 'imageIds']) ||
       !uuid(input.personaId) ||
-      (input.shelf !== 'ai' && input.shelf !== 'photo') ||
       !mediaInput(input.imageIds) ||
       !input.imageIds?.length ||
       !images ||
       !media
     )
       return this.respond(invalid);
-    const { personaId, shelf, imageIds } = input;
+    const { personaId, imageIds } = input;
     // A post being written in another language still needs its own attachments.
     if (this.composing || this.mutating || this.drafting)
       return this.respond(() => fail('daily_busy', '진행 중인 작업이 끝난 뒤 시도하세요.'));
@@ -1821,12 +1820,9 @@ export class DailyController {
       let scope: DailyScope | undefined;
       let selectionId: string | null = null;
       let ids: string[] = [];
-      let shown: string[] = [];
       const staged = await this.respond(async (context) => {
         scope = this.scope(context);
-        const chosen = await images.chosen(scope, personaId, shelf, imageIds);
-        const { files } = chosen;
-        shown = chosen.shown;
+        const files = await images.chosen(scope, personaId, imageIds);
         const result = await media.add(
           scope,
           { room: DAILY_MEDIA_LIMIT, paths: files.map((file) => file.path) },
@@ -1854,7 +1850,7 @@ export class DailyController {
             })
           : staged;
       if (scope && result.status === 'ok')
-        await images.clear(scope, personaId, shelf, shown).catch(() => {});
+        await images.clear(scope, personaId, imageIds).catch(() => {});
       else if (scope && selectionId) await media.discard(scope, { selectionId });
       return result;
     } finally {

@@ -66,7 +66,6 @@ export function usePersonaImages(needed: boolean) {
   const run = useCallback(
     async (action: Promise<ImageResult>, done?: string) => {
       const result = await action.catch(() => null);
-      if (result?.status === 'cancelled') return false;
       if (result?.status !== 'ok') {
         notify({
           error: true,

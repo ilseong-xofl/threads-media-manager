@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImageStudioView, PersonRole } from '../shared/persona-images';
 import { ViewError } from './collection';
 import { DailyMediaLibrary, stageDailyFile } from './daily-media';
-import { ImageStudio, imageFolderName } from './image-studio';
+import { ImageStudio } from './image-studio';
 import type { uploadPublicationFile } from './publication-s3-upload';
 import { ServiceApiError, type ServiceApiClient } from './service-api';
 import { SubscriptionLimitError, type SubscriptionImages } from './subscription-image';
@@ -88,23 +88,13 @@ async function setup() {
   const views: ImageStudioView[] = [];
   const download = vi.fn<typeof fetch>(async () => new Response('saved photo'));
   const clock = { now: new Date(2026, 11, 7, 9, 5, 3) };
-  const work: { folder: string | null } = { folder: join(userData, 'work') };
-  await mkdir(join(userData, 'work'));
-  const pickImages = vi.fn<(folder: string) => Promise<string[] | null>>(async () => null);
   const studio = new ImageStudio({
     client: client as unknown as ServiceApiClient,
     userData,
     service: 'https://admin.example.test',
     subscription: { make: subscribe },
     toJpeg,
-    pickImages,
-    workFolder: () => work.folder,
     now: () => clock.now,
-    imageSize: async (path) => ({
-      width: (await readFile(path, 'utf8')).startsWith('small') ? 300 : 1080,
-      height: 1920,
-    }),
-    webpToPng: (source, target) => copyFile(source, target),
     onChange: (view) => views.push(view),
     upload,
     fetch: download,
@@ -122,8 +112,6 @@ async function setup() {
     );
   const peopleFiles = (ownerId?: string) => files(ownerId, 'people');
   const view = async (id = personaId) => (await studio.studio({ personaId: id })).studio!;
-  const photo = join(userData, 'photo.png');
-  await writeFile(photo, 'photo');
   subscribe.mockRejectedValueOnce(new ViewError('codex_login', '로그인'));
   await studio.makePlaceCandidate({ personaId, via: 'subscription', items: {} });
   await studio.studio({ personaId });
@@ -144,15 +132,12 @@ async function setup() {
     toJpeg,
     upload,
     views,
-    pickImages,
-    work,
     userData,
     download,
     folder,
     files,
     peopleFiles,
     view,
-    photo,
   };
 }
 /** The body and the operation of one call for an image. */
@@ -374,7 +359,7 @@ describe('the two ways to make an image', () => {
     expect(t.makeImage).toHaveBeenCalledTimes(1);
     // What is saved on the server is kept as JPEG.
     expect((await t.peopleFiles()).map((name) => name.slice(-4))).toEqual(['.jpg', '.jpg']);
-    for (const images of [[{ url: 'https://example.com/a.jpg' }], [{ field: 'other' }], [{}]]) {
+    for (const images of [[{ url: 'https://example.com/a.jpg' }], [{ field: 'photo' }], [{}]]) {
       t.plan.images = images;
       expect(await t.studio.makeImage(subscription)).toMatchObject({
         problem: { code: 'INVALID_RESPONSE' },
@@ -387,8 +372,8 @@ describe('the two ways to make an image', () => {
     const t = await setup();
     t.toJpeg.mockClear();
     await t.studio.makeImage(subscription);
-    const [{ id, url }] = (await t.view()).images.ai;
-    const { files } = await t.studio.chosen(scope, personaId, 'ai', [id]);
+    const [{ id, url }] = (await t.view()).images;
+    const files = await t.studio.chosen(scope, personaId, [id]);
     expect(files).toEqual([{ path: join(t.folder(), `${id}.png`), name: '이미지 1.png' }]);
     const created: string[] = [];
     const tools = { imageSize: async () => ({ width: 941, height: 1672 }), webpToPng: vi.fn() };
@@ -600,7 +585,7 @@ describe('work under way', () => {
     expect([t.studio.active, t.studio.busy(other)]).toEqual([true, true]);
     release();
     await Promise.all(running);
-    expect((await t.view()).images.ai).toHaveLength(3);
+    expect((await t.view()).images).toHaveLength(3);
     expect([t.studio.active, t.studio.busy(other)]).toEqual([false, false]);
   });
 
@@ -674,7 +659,8 @@ describe('work under way', () => {
     const t = await setup();
     await t.studio.makePersonCandidate({ personaId, via, items: {} });
     await t.studio.makePlaceCandidate({ personaId, via, items: {} });
-    await t.studio.addImages({ personaId, paths: [t.photo] });
+    await t.studio.makeImage({ personaId, via, shot: 'air', ground: '', items: {} });
+    expect(await t.files()).toHaveLength(1);
     await t.studio.remove(
       { service: 'https://admin.example.test', ownerId: 'employee-a' },
       personaId,
@@ -763,11 +749,11 @@ it('refuses malformed input before anything is sent', async () => {
     t.studio.renamePlace({ personaId, placeId, name: '가'.repeat(41) }),
     t.studio.deletePlace({ personaId, placeId: '../person' }),
     t.studio.makePersonCandidate({ personaId, via, photo: true }),
+    t.studio.deleteImage({ personaId, imageId: 'x', path: '/etc/passwd' }),
   ])
     expect(await call).toMatchObject({ status: 'error', problem: { code: 'image_input' } });
   expect(t.makeImage).not.toHaveBeenCalled();
   expect(t.personaImageRequest).not.toHaveBeenCalled();
-  expect(await readFile(t.photo, 'utf8')).toBe('photo');
 });
 
 describe('images for posts', () => {
@@ -806,7 +792,7 @@ describe('images for posts', () => {
         { shot: 'air', ground: '', items: {} },
       ].map((body) => ['images', body]),
     );
-    expect((await t.view()).images.ai).toHaveLength(6);
+    expect((await t.view()).images).toHaveLength(6);
     // ChatGPT is told what was worn last, once each and newest first.
     expect(await t.studio.about(scope, personaId)).toEqual({
       avoid: ['베이지 니트', '검은 코트'],
@@ -825,127 +811,39 @@ describe('images for posts', () => {
     expect(t.makeImage).toHaveBeenCalledTimes(6);
   });
 
-  it('puts a new pose right after its image, which stays', async () => {
+  it('drops only the images of a draft, and keeps the others with their files', async () => {
+    const t = await setup();
+    for (let count = 0; count < 3; count += 1) await t.studio.makeImage({ ...ask, items: {} });
+    const [first, second, third] = (await t.view()).images.map((image) => image.id);
+    const files = await t.studio.chosen(scope, personaId, [third, first]);
+    expect(files).toEqual([
+      { path: join(t.folder(), `${third}.jpg`), name: '이미지 1.jpg' },
+      { path: join(t.folder(), `${first}.jpg`), name: '이미지 2.jpg' },
+    ]);
+    await t.studio.clear(scope, personaId, [third, first]);
+    expect((await t.view()).images.map((image) => image.id)).toEqual([second]);
+    expect(await t.files()).toEqual([`${second}.jpg`]);
+    await expect(t.studio.chosen(scope, personaId, [second, first])).rejects.toThrow(ViewError);
+  });
+
+  it('deletes an image with its file, also while another one is made', async () => {
     const t = await setup();
     await t.studio.makeImage({ ...ask, items: {} });
     await t.studio.makeImage({ ...ask, items: {} });
-    const [first, second] = (await t.view()).images.ai;
+    const [first, second] = (await t.view()).images;
     const { wait, release } = hold();
     t.makeImage.mockImplementationOnce(async () => {
       await wait;
-      return Buffer.from('posed');
+      return Buffer.from('third');
     });
-    const posing = t.studio.changePose({ personaId, via, imageId: first.id, pose: ' 손을 흔듦 ' });
+    const making = t.studio.makeImage({ ...ask, items: {} });
     await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(3));
-    expect((await t.view()).jobs).toMatchObject([{ kind: 'image', target: first.id, shelf: 'ai' }]);
+    expect((await t.studio.deleteImage({ personaId, imageId: first.id })).problem).toBeNull();
+    expect((await t.view()).images).toEqual([second]);
+    expect(await t.files()).toEqual([`${second.id}.jpg`]);
+    expect(await t.studio.respond(new Request(first.url))).toBeNull();
     release();
-    expect((await posing).problem).toBeNull();
-    expect(sent(t.makeImage.mock.calls[2])).toEqual([
-      'images',
-      { photo: base64('image 1'), pose: '손을 흔듦' },
-    ]);
-    const shown = (await t.view()).images.ai.map((image) => image.id);
-    expect([shown.length, shown[0], shown[2]]).toEqual([3, first.id, second.id]);
-    expect(await t.files()).toHaveLength(3);
-  });
-
-  it('saves images under the persona’s name, also two within one second', async () => {
-    const t = await setup();
-    await t.studio.makeImage({ ...ask, items: {} });
-    const [{ id: imageId }] = (await t.view()).images.ai;
-    for (let count = 0; count < 2; count += 1)
-      expect(
-        (await t.studio.saveImage({ personaId, imageId, name: '미카: ../집.' })).problem,
-      ).toBeNull();
-    const folder = join(t.userData, 'work', '일상 이미지', '미카_ .._집');
-    expect((await readdir(folder)).sort()).toEqual([
-      '미카_ .._집_20261207_090503.jpg',
-      '미카_ .._집_20261207_090503_2.jpg',
-    ]);
-    expect(await readFile(join(folder, '미카_ .._집_20261207_090503.jpg'), 'utf8')).toBe('image 1');
-    t.work.folder = null;
-    expect((await t.studio.saveImage({ personaId, imageId, name: '미카' })).problem?.code).toBe(
-      'image_folder',
-    );
-  });
-
-  it('makes any persona name a folder Windows accepts', () => {
-    expect(
-      [
-        '미카',
-        '..',
-        ' . ',
-        'a/b\\c',
-        'CON',
-        'con.txt',
-        'Lpt1',
-        'Console',
-        '엄마 ',
-        'x:*?"<>|\n',
-      ].map(imageFolderName),
-    ).toEqual([
-      '미카',
-      '페르소나',
-      '페르소나',
-      'a_b_c',
-      '_CON',
-      '_con.txt',
-      '_Lpt1',
-      'Console',
-      '엄마',
-      'x________',
-    ]);
-  });
-
-  it('loads images from files by the attachment rules, all of a choice or none', async () => {
-    const t = await setup();
-    const file = async (name: string, text = name) => {
-      await writeFile(join(t.userData, name), text);
-      return join(t.userData, name);
-    };
-    t.pickImages.mockResolvedValueOnce([await file('b.png'), await file('a.webp')]);
-    expect((await t.studio.pickImages({ personaId, name: '미카' })).status).toBe('ok');
-    expect(t.pickImages).toHaveBeenCalledWith(join(t.userData, 'work', '일상 이미지', '미카'));
-    expect((await t.studio.pickImages({ personaId, name: '미카' })).status).toBe('cancelled');
-    for (const [name, code] of [
-      ['small.jpg', 'daily_media_image'],
-      ['clip.mp4', 'image_format'],
-    ])
-      expect(
-        (await t.studio.addImages({ personaId, paths: [await file('c.jpg'), await file(name)] }))
-          .problem?.code,
-      ).toBe(code);
-    expect(await t.files()).toHaveLength(2);
-    await t.studio.addImages({ personaId, paths: [await file('c.jpg')] });
-    const { images } = await t.view();
-    expect(images.photo.map((image) => image.loaded)).toEqual([true, true, true]);
-    const served = await t.studio.respond(new Request(images.photo[1].url));
-    expect([served?.headers.get('content-type'), await served?.text()]).toEqual([
-      'image/png',
-      'a.webp',
-    ]);
-    // A pose made from a loaded image can be saved, and goes on the same shelf.
-    await t.studio.changePose({ personaId, via, imageId: images.photo[0].id, pose: '' });
-    const after = (await t.view()).images;
-    expect(after.photo.map((image) => image.loaded)).toEqual([true, false, true, true]);
-    expect(after.ai).toEqual([]);
-    const ids = [after.photo[3].id, after.photo[1].id];
-    const { files } = await t.studio.chosen(scope, personaId, 'photo', ids);
-    expect(files.map((item) => item.name)).toEqual(['c.jpg', '이미지 2.jpg']);
-  });
-
-  it('empties only the shelf of a draft, and keeps an image finished since then', async () => {
-    const t = await setup();
-    await t.studio.addImages({ personaId, paths: [t.photo] });
-    await t.studio.makeImage({ ...ask, items: {} });
-    const [{ id }] = (await t.view()).images.ai;
-    const { shown } = await t.studio.chosen(scope, personaId, 'ai', [id]);
-    await t.studio.makeImage({ ...ask, items: {} });
-    await t.studio.clear(scope, personaId, 'ai', shown);
-    const { images } = await t.view();
-    expect([images.ai.length, images.photo.length]).toEqual([1, 1]);
-    expect(images.ai[0].id).not.toBe(id);
-    expect(await t.files()).toHaveLength(2);
-    await expect(t.studio.chosen(scope, personaId, 'ai', [id])).rejects.toThrow(ViewError);
+    await making;
+    expect((await t.view()).images).toHaveLength(2);
   });
 });

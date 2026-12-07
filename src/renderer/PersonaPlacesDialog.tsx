@@ -138,7 +138,6 @@ export function PersonaPlacesDialog({
           action="저장"
           initial={asking.place.name}
           limit={PLACE_NAME_LIMIT}
-          required
           busy={busy}
           onSubmit={(name) =>
             void change(

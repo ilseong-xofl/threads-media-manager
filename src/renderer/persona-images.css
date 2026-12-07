@@ -164,49 +164,6 @@ button.persona-image-box {
   min-height: 120px;
   color: #5b6575;
 }
-button.persona-image-box.is-over {
-  border-color: var(--accent);
-  background: #eaeafa;
-}
-.persona-image-box span {
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.6;
-}
-/* What lies inside the box must not end a drag over it. */
-.persona-image-box * {
-  pointer-events: none;
-}
-.persona-image-ask {
-  display: flex;
-  gap: 16px;
-}
-.persona-image-ask > div:last-child {
-  flex: 1;
-  min-width: 0;
-}
-.persona-image-ask .persona-image-shot {
-  flex: none;
-  width: 120px;
-  align-self: start;
-}
-.persona-image-ask .persona-image-shot.is-tall {
-  width: 108px;
-}
-.persona-image-ask .persona-image-note {
-  margin-top: 8px;
-}
-
-.persona-image-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-}
-.persona-image-actions button {
-  min-height: 32px;
-  padding: 4px 10px;
-  font-size: 12px;
-}
 button.persona-image-slide {
   display: block;
   width: 100%;
@@ -383,8 +340,8 @@ button.persona-image-slide:focus-visible {
 }
 
 /*
- * 인물 정하기, 장소 추가 and 이미지 생성 (2026-12-07): tabs, where there are any, switch the whole window; the settings are on the
- * left and what they made is on the right, each scrolling by itself.
+ * 인물 정하기, 장소 추가 and 이미지 생성 (2026-12-07): the settings are on the left and what they made
+ * is on the right, each scrolling by itself.
  */
 .post-modal.image-studio {
   width: min(1120px, calc(100vw - 48px));
@@ -397,30 +354,6 @@ button.persona-image-slide:focus-visible {
   flex-direction: column;
   overflow: hidden;
   padding: 0;
-}
-.image-studio-tabs {
-  display: grid;
-  flex: none;
-  grid-template-columns: 1fr 1fr;
-  border-bottom: 1px solid #e0e3e9;
-  background: #f1f3f7;
-}
-.image-studio-tabs button[role='tab'] {
-  height: 48px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: #5b6575;
-  font-size: 15px;
-  font-weight: 600;
-}
-.image-studio-tabs button[role='tab']:hover {
-  color: #17202e;
-}
-.image-studio-tabs button[role='tab'][aria-selected='true'] {
-  background: #fff;
-  box-shadow: inset 0 -3px #2f6f5b;
-  color: #17202e;
 }
 .image-studio-panes {
   display: grid;
@@ -449,16 +382,6 @@ button.persona-image-slide:focus-visible {
 }
 .image-studio-settings > section + section {
   border-top: 1px solid #e6e9ef;
-}
-.image-studio-settings > button.persona-image-box {
-  width: 100%;
-  height: calc(100% - 40px);
-  flex-direction: column;
-  margin: 20px 0;
-  gap: 8px;
-  padding-inline: 36px;
-  font-size: 15px;
-  word-break: keep-all;
 }
 .image-studio .persona-image-heading.is-form {
   min-height: 32px;
@@ -639,9 +562,6 @@ button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
   line-height: 1.5;
   word-break: keep-all;
 }
-.persona-image-ask .persona-image-limit {
-  margin-top: 8px;
-}
 button.image-studio-green {
   border-color: #2f6f5b;
   background: #2f6f5b;
@@ -727,10 +647,6 @@ button.image-studio-green:hover:not(:disabled) {
 }
 .image-studio .persona-image-skeleton {
   background-image: linear-gradient(90deg, #dde1e9 25%, #eceff4 50%, #dde1e9 75%);
-}
-.image-studio-grid .persona-image-actions button {
-  flex: 1;
-  white-space: nowrap;
 }
 @media (max-width: 1080px) {
   .image-studio-panes {

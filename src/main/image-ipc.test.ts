@@ -16,10 +16,7 @@ const actions = () => ({
   renamePlace: vi.fn(),
   deletePlace: vi.fn(),
   makeImage: vi.fn(),
-  changePose: vi.fn(),
-  saveImage: vi.fn(),
-  pickImages: vi.fn(),
-  addImages: vi.fn(),
+  deleteImage: vi.fn(),
 });
 const routes = [
   [IPC.imageStudio, 'studio'],
@@ -34,10 +31,7 @@ const routes = [
   [IPC.renamePlace, 'renamePlace'],
   [IPC.deletePlace, 'deletePlace'],
   [IPC.makeImage, 'makeImage'],
-  [IPC.changeImagePose, 'changePose'],
-  [IPC.saveImage, 'saveImage'],
-  [IPC.pickImages, 'pickImages'],
-  [IPC.addImages, 'addImages'],
+  [IPC.deleteImage, 'deleteImage'],
 ] as const;
 
 it('routes each fixed channel to its one action', () => {

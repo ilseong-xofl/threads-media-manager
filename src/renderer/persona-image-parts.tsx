@@ -1,34 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import {
-  describedItems,
-  IMAGE_FIELDS,
-  type ImageShelf,
-  type ImageVia,
-} from '../shared/persona-images';
+import { describedItems, IMAGE_FIELDS, type ImageVia } from '../shared/persona-images';
 import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { limitTime } from './persona-image-model';
-import { useToast } from './toast';
 import type { PersonaImagesState } from './use-persona-images';
-
-/** The two lists of the image window: made by AI, or from files. */
-export function ImageTabs({ tab, onChange }: { tab: ImageShelf; onChange(tab: ImageShelf): void }) {
-  return (
-    <div className="image-studio-tabs" role="tablist">
-      {(['ai', 'photo'] as const).map((id) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          aria-selected={tab === id}
-          onClick={() => onChange(id)}
-        >
-          {id === 'ai' ? 'AI로 만들기' : '이미지 불러오기'}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** Says when the subscription works again, while it is used up. */
 function LimitNote({ images: { ways, now } }: { images: PersonaImagesState }) {
@@ -102,61 +77,9 @@ export function StudioPhoto({ url, alt = '' }: { url: string; alt?: string }) {
   );
 }
 
-/** The dashed box images are dropped on, or chosen with a press. */
-export function PhotoBox({
-  title,
-  children,
-  busy,
-  onPick,
-  onDrop,
-}: {
-  title: string;
-  children: ReactNode;
-  busy: boolean;
-  onPick(): void;
-  onDrop(files: File[]): void;
-}) {
-  const notify = useToast();
-  const [over, setOver] = useState(false);
-  useEffect(() => {
-    // A file dropped beside the box must never navigate the app away.
-    const stay = (event: globalThis.DragEvent) => event.preventDefault();
-    window.addEventListener('dragover', stay);
-    window.addEventListener('drop', stay);
-    return () => {
-      window.removeEventListener('dragover', stay);
-      window.removeEventListener('drop', stay);
-    };
-  }, []);
-  return (
-    <button
-      type="button"
-      className={`persona-image-box${over ? ' is-over' : ''}`}
-      disabled={busy}
-      onClick={onPick}
-      onDragOver={(event) => {
-        event.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(event) => {
-        event.preventDefault();
-        setOver(false);
-        const files = Array.from(event.dataTransfer.files);
-        if (files.length === 0)
-          notify({ error: true, message: '내 컴퓨터에 저장된 이미지를 끌어다 놓으세요.' });
-        else onDrop(files);
-      }}
-    >
-      {busy ? '가져오는 중…' : title}
-      <span>{children}</span>
-    </button>
-  );
-}
-
 export interface ImageSlide {
   key: string;
-  /** Brought into view as it appears: one just asked for or loaded. */
+  /** Brought into view as it appears: one just asked for. */
   reveal?: boolean;
   content: ReactNode;
 }
@@ -242,30 +165,32 @@ export function ImageChoice({
     </button>
   );
 }
-/** A person or a place to choose, with what it was made with and a way to delete it. */
+/** A photo to choose, with a way to delete it; a person or a place also says what it was made with. */
 export function CandidateCard({
   fixed,
   onInfo,
   onDelete,
   ...choice
-}: Omit<Parameters<typeof ImageChoice>[0], 'order'> & {
+}: Parameters<typeof ImageChoice>[0] & {
   /** It cannot be deleted now. */
   fixed: boolean;
-  onInfo(): void;
+  onInfo?(): void;
   onDelete(): void;
 }) {
   return (
     <div className="persona-image-candidate">
       <ImageChoice {...choice} />
-      <button
-        type="button"
-        className="daily-icon-button is-info"
-        aria-label={`${choice.name} 정보`}
-        title="정보"
-        onClick={onInfo}
-      >
-        <Icon name="notice" />
-      </button>
+      {onInfo && (
+        <button
+          type="button"
+          className="daily-icon-button is-info"
+          aria-label={`${choice.name} 정보`}
+          title="정보"
+          onClick={onInfo}
+        >
+          <Icon name="notice" />
+        </button>
+      )}
       <button
         type="button"
         className="daily-icon-button"
@@ -279,12 +204,14 @@ export function CandidateCard({
     </div>
   );
 }
-/** Asks before a candidate is deleted. */
+/** Asks before a candidate or an image is deleted. */
 export function CandidateDeleteDialog({
+  title = '후보 삭제',
   name,
   onDelete,
   onClose,
 }: {
+  title?: string;
   name: string;
   /** Deletes it; the window closes after, whether that worked or not. */
   onDelete(): Promise<unknown>;
@@ -292,10 +219,10 @@ export function CandidateDeleteDialog({
 }) {
   const [busy, setBusy] = useState(false);
   return (
-    <ManagedThreadsActionDialog title="후보 삭제" busy={busy} confirmation onClose={onClose}>
+    <ManagedThreadsActionDialog title={title} busy={busy} confirmation onClose={onClose}>
       <div className="managed-threads-confirm-copy">
         <p>
-          <strong>{name}</strong>의 사진을 모두 삭제합니다.
+          <strong>{name}</strong> 사진을 삭제합니다.
         </p>
       </div>
       <div className="threads-actions managed-threads-dialog-actions">
@@ -367,81 +294,57 @@ export function ImageDetailDialog({
   );
 }
 
-/** Asks for one line of text, beside the photo it is about. */
+/** Asks for one line of text. */
 export function ImageTextDialog({
   title,
   label,
   placeholder,
-  note,
   action,
-  photo,
   initial = '',
   limit,
-  required = false,
   busy = false,
-  images,
   onSubmit,
   onClose,
 }: {
   title: string;
   label: string;
   placeholder: string;
-  note?: string;
   /** The name of the button that goes on. */
   action: string;
-  photo?: ReactNode;
   initial?: string;
   limit: number;
-  required?: boolean;
   busy?: boolean;
-  /** Given when the text makes an image, which the API can do too while it is on. */
-  images?: PersonaImagesState;
-  onSubmit(text: string, via: ImageVia): void;
+  onSubmit(text: string): void;
   onClose(): void;
 }) {
   const id = useId();
   const [text, setText] = useState(initial);
-  const usedUp = !!images && images.ways.until !== null;
   return (
     <ManagedThreadsActionDialog title={title} busy={busy} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && !usedUp && (!required || text.trim())) onSubmit(text.trim(), 'subscription');
+          if (!busy && text.trim()) onSubmit(text.trim());
         }}
       >
         <div className="persona-image-ask">
-          {photo}
-          <div>
-            <label htmlFor={id}>{label}</label>
-            <input
-              id={id}
-              className="persona-image-text"
-              value={text}
-              maxLength={limit}
-              autoComplete="off"
-              placeholder={placeholder}
-              disabled={busy}
-              onChange={(event) => setText(event.target.value)}
-            />
-            {note && <p className="persona-image-note">{note}</p>}
-            {images && <LimitNote images={images} />}
-          </div>
+          <label htmlFor={id}>{label}</label>
+          <input
+            id={id}
+            className="persona-image-text"
+            value={text}
+            maxLength={limit}
+            autoComplete="off"
+            placeholder={placeholder}
+            disabled={busy}
+            onChange={(event) => setText(event.target.value)}
+          />
         </div>
         <div className="threads-actions managed-threads-dialog-actions">
           <button type="button" disabled={busy} onClick={onClose}>
             취소
           </button>
-          {images?.ways.api && (
-            <button type="button" className="primary" onClick={() => onSubmit(text.trim(), 'api')}>
-              API 생성
-            </button>
-          )}
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || usedUp || (required && !text.trim())}
-          >
+          <button type="submit" className="primary" disabled={busy || !text.trim()}>
             {busy ? '저장 중…' : action}
           </button>
         </div>

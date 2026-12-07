@@ -15,7 +15,7 @@ import { PersonDialog } from './PersonDialog';
 import { PersonaPlacesDialog } from './PersonaPlacesDialog';
 import { PlaceDialog } from './PlaceDialog';
 import { PostImagesDialog } from './PostImagesDialog';
-import { ImageDetailDialog, ImageTextDialog } from './persona-image-parts';
+import { CandidateDeleteDialog, ImageDetailDialog } from './persona-image-parts';
 import {
   AIR_EXAMPLES,
   emptyImageDraft,
@@ -23,7 +23,6 @@ import {
   IMAGE_EXAMPLES,
   limitTime,
   personaImageState,
-  shelfSlides,
   withShared,
   type ImageDraft,
 } from './persona-image-model';
@@ -232,30 +231,6 @@ it('offers the API only after ChatGPT did not work, and says until when that is'
     angles: 2,
     told: all,
   });
-  for (const [ways, buttons] of [
-    [START_WAYS, [null, true]],
-    [{ until: null, api: true }, [true, true]],
-    [{ until, api: true }, [true, false]],
-  ] as const) {
-    const html = renderToStaticMarkup(
-      createElement(ImageTextDialog, {
-        title: '포즈 변경',
-        label: '',
-        placeholder: '',
-        action: '이미지 생성',
-        limit: 200,
-        images: images({ ways }),
-        onSubmit: vi.fn(),
-        onClose: vi.fn(),
-      }),
-    );
-    expect(
-      ['API 생성', '이미지 생성'].map(
-        (name) => button(html, name) && !button(html, name)!.includes('disabled'),
-      ),
-    ).toEqual(buttons);
-    expect(html.includes(note)).toBe(ways.until !== null);
-  }
 });
 
 it('starts with the first place and its name, and saves one only with a name', () => {
@@ -317,21 +292,8 @@ it('shows the saved photos, the places and a way to add one', () => {
     expect(html).toContain(text);
 });
 
-it('shows an image being made where it will be', () => {
-  const image = (id: string, loaded = false) => ({ id, url: id, loaded });
-  const job = (id: string, target: string | null) =>
-    ({ id, kind: 'image', target, shelf: 'ai' }) as const;
-  const studio: ImageStudioView = {
-    ...emptyImageStudio('persona'),
-    images: { ai: [image('a'), image('b')], photo: [image('c', true)] },
-    jobs: [job('new', null), job('pose', 'a'), { id: 'x', kind: 'place', target: null }],
-  };
-  expect(shelfSlides(studio, 'ai').map((slide) => slide.id)).toEqual(['a', 'pose', 'b', 'new']);
-  expect(shelfSlides(studio, 'photo').map((slide) => slide.id)).toEqual(['c']);
-});
-
 it('numbers the chosen images, and makes a draft only with one', () => {
-  const ai = ['a', 'b', 'c'].map((id) => ({ id, url: id, loaded: false }));
+  const shown = { images: ['a', 'b', 'c'].map((id) => ({ id, url: id })) };
   const render = (...args: Parameters<typeof images>) =>
     renderToStaticMarkup(
       createElement(PostImagesDialog, { ...actions, images: images(...args), onAddPlace: vi.fn() }),
@@ -354,17 +316,35 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(floor).toMatch(/aria-pressed="true"><span><img[^>]*><\/span><b>아스팔트/);
   for (const text of ['바닥', '보도블록', '횡단보도', '직접 입력']) expect(floor).toContain(text);
   for (const text of ['장소', '안방 문 앞', '얼굴 가리기']) expect(floor).not.toContain(text);
-  const shown = { images: { ai, photo: [] } };
-  expect(render(shown)).toContain('3장 · 게시글에 올릴 사진을 누르세요');
-  // An image that is gone no longer counts.
-  const picked = render(shown, { picks: { ai: ['gone', 'c', 'a'], photo: [] } });
+  const all = render(shown);
+  expect(all).toContain('3장 · 게시글에 올릴 사진을 누르세요');
+  // An image can only be chosen and deleted.
+  expect(all).toMatch(/aria-label="이미지 3 삭제"/);
+  for (const text of ['정보', '포즈 변경', '저장', '불러오기', 'role="tab"'])
+    expect(all).not.toContain(text);
+  // One that was deleted no longer counts, and the others are numbered again.
+  const picked = render(shown, { picks: ['gone', 'c', 'a'] });
   expect(picked).toContain('고른 사진 2장');
   expect(picked.match(/persona-image-tick">[^<]*/g)).toEqual(
     ['2', '', '1'].map((order) => `persona-image-tick">${order}`),
   );
   expect(button(picked, '초안 만들기')).not.toContain('disabled');
-  const full = render({ ...shown, running: 4 });
+  // One being made comes last and holds up no deletion.
+  const full = render({ ...shown, running: 4, jobs: [{ id: 'new', kind: 'image', target: null }] });
+  expect(full).toContain('4장');
+  expect(full).toMatch(/aria-label="이미지 3 삭제".*aria-label="만드는 중"/);
+  expect(full).not.toMatch(/aria-label="이미지 1 삭제"[^>]*disabled/);
   expect(button(full, '이미지 생성')).toContain('disabled');
-  expect(button(full, '포즈 변경')).toContain('disabled');
-  expect(button(full, '저장')).not.toContain('disabled');
+});
+
+it('asks before an image is deleted, by its name', () => {
+  const html = renderToStaticMarkup(
+    createElement(CandidateDeleteDialog, {
+      title: '이미지 삭제',
+      name: '이미지 2',
+      onDelete: vi.fn(),
+      onClose: vi.fn(),
+    }),
+  );
+  for (const text of ['이미지 삭제', '<strong>이미지 2</strong>']) expect(html).toContain(text);
 });

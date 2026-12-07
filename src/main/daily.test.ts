@@ -350,10 +350,9 @@ async function setup() {
     busy: vi.fn(() => false),
     remove: vi.fn(async () => {}),
     about: vi.fn(async () => ({ avoid: ['검은 코트'], looks: '성별: 여성' })),
-    chosen: vi.fn(async (_scope: unknown, _personaId: string, _shelf: string, ids: string[]) => ({
-      files: ids.map((id) => ({ path: `/studio/${id}.jpg`, name: `${id.slice(0, 4)}.jpg` })),
-      shown: [...ids, 'other'],
-    })),
+    chosen: vi.fn(async (_scope: unknown, _personaId: string, ids: string[]) =>
+      ids.map((id) => ({ path: `/studio/${id}.jpg`, name: `${id.slice(0, 4)}.jpg` })),
+    ),
     clear: vi.fn(async () => {}),
   };
   /**
@@ -2925,7 +2924,7 @@ describe('images of personas (2026-12-07)', () => {
     const writing = daily.generate({ personaId: mom.id });
     await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
     const imageIds = ['b'.repeat(32), 'a'.repeat(32)];
-    const input = { personaId: mom.id, shelf: 'ai', imageIds };
+    const input = { personaId: mom.id, imageIds };
     const drafting = daily.createImageDraft(input);
     expect(daily.busy).toBe(true);
     expect((await daily.createImageDraft(input)).problem?.code).toBe('daily_busy');
@@ -2939,10 +2938,7 @@ describe('images of personas (2026-12-07)', () => {
       { room: 20, paths: imageIds.map((id) => `/studio/${id}.jpg`) },
       ['bbbb.jpg', 'aaaa.jpg'],
     ]);
-    expect(images.clear).toHaveBeenCalledWith(expect.anything(), mom.id, 'ai', [
-      ...imageIds,
-      'other',
-    ]);
+    expect(images.clear).toHaveBeenCalledWith(expect.anything(), mom.id, imageIds);
     release();
     expect(ok(await writing).posts.filter((post) => post.postKind === 'image')).toHaveLength(1);
   });
@@ -2950,7 +2946,7 @@ describe('images of personas (2026-12-07)', () => {
   it('keeps the images when the draft could not be made', async () => {
     const { daily, persona, images, media, stage, ok } = await setup();
     const mom = await persona();
-    const input = { personaId: mom.id, shelf: 'photo', imageIds: ['a'.repeat(32)] };
+    const input = { personaId: mom.id, imageIds: ['a'.repeat(32)] };
     media.add.mockResolvedValueOnce({
       status: 'error',
       selectionId: null,
@@ -2970,7 +2966,7 @@ describe('images of personas (2026-12-07)', () => {
     expect([failed.status, failed.view.posts]).toEqual(['error', []]);
     expect(media.discard).toHaveBeenCalledWith(expect.anything(), { selectionId });
     for (const wrong of [
-      { ...input, shelf: 'other' },
+      { ...input, shelf: 'ai' },
       { ...input, imageIds: [] },
       { ...input, imageIds: ['../photo'] },
     ])

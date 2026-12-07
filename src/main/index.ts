@@ -654,19 +654,6 @@ const imageStudio: ImageStudio = new ImageStudio({
   userData: app.getPath('userData'),
   service: serviceOrigin ?? 'unconfigured',
   toJpeg: photoToJpeg,
-  workFolder: () => controller.root,
-  pickImages: async (folder) => {
-    if (!window || !(await serviceAccess.allowed())) return null;
-    const choice = await dialog.showOpenDialog(window, {
-      title: '이미지 불러오기',
-      buttonLabel: '이미지 선택',
-      defaultPath: folder,
-      filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
-      properties: ['openFile', 'multiSelections', 'dontAddToRecent'],
-    });
-    return choice.canceled || !(await serviceAccess.allowed()) ? null : choice.filePaths;
-  },
-  webpToPng: (source, target) => webpToPng(source, target),
   onChange: (studio) => {
     if (window && !window.webContents.isDestroyed())
       window.webContents.send(IMAGE_STUDIO_CHANGED, studio);
