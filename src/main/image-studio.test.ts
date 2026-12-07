@@ -450,14 +450,14 @@ describe('the two ways to make an image', () => {
     expect(t.studio.subscribing).toBe(true);
     t.subscribe.mockRejectedValueOnce(new SubscriptionLimitError(at(12)));
     expect(await t.studio.makeImage(subscription)).toMatchObject({
-      problem: { code: 'image_subscription_limit' },
+      problem: { code: 'codex_limit' },
     });
     release();
     expect(await early).toMatchObject({ status: 'ok' });
     expect(t.studio.subscribing).toBe(false);
     expect(t.views.at(-1)!.ways).toEqual({ until: at(12), api: true });
     expect(await t.studio.makeImage(subscription)).toMatchObject({
-      problem: { code: 'image_subscription_limit' },
+      problem: { code: 'codex_limit' },
     });
     expect(t.subscribe).toHaveBeenCalledTimes(2);
     expect(await t.studio.makeImage(api)).toMatchObject({ status: 'ok' });

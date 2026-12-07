@@ -167,7 +167,7 @@ it('makes nothing once the limit is used up, and makes one when it cannot be rea
   const t = await setup();
   t.server.answers = [limits(window(80, 600))];
   await expect(t.ask()).rejects.toMatchObject({
-    code: 'image_subscription_limit',
+    code: 'codex_limit',
     until: NOW + 600_000,
   });
   expect(t.runs).toEqual([]);

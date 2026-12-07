@@ -896,7 +896,8 @@ export class ImageStudio {
     try {
       await this.options.toJpeg(path, this.file(space, kept.id));
     } finally {
-      await rm(path, { force: true });
+      // A virus scanner may hold the file for a moment; the image is kept all the same.
+      await rm(path, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
     }
     return kept;
   }

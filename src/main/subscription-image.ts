@@ -2,7 +2,6 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
-import { SUBSCRIPTION_LIMIT } from '../shared/persona-images';
 import { captionArguments, runProcess } from './caption-generator';
 import type { CodexConnection, CodexExecution } from './codex-connection';
 import { ViewError } from './collection';
@@ -28,10 +27,7 @@ export interface MadeImage {
 /** The subscription is used up, until a time (epoch ms) when that is known. */
 export class SubscriptionLimitError extends ViewError {
   constructor(readonly until: number | null) {
-    super(
-      until === null ? 'codex_limit' : SUBSCRIPTION_LIMIT,
-      '내 구독으로 만들 수 있는 만큼 다 만들었습니다.',
-    );
+    super('codex_limit', '내 구독으로 만들 수 있는 만큼 다 만들었습니다.');
   }
 }
 

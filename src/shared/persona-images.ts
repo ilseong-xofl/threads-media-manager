@@ -109,8 +109,6 @@ export const START_WAYS: ImageWays = { until: null, api: false };
 /** The ways at `now`: once the subscription works again, everything is as at the start. */
 export const currentWays = (ways: ImageWays, now: number): ImageWays =>
   ways.until !== null && now >= ways.until ? START_WAYS : ways;
-/** The subscription is used up until a known time. The windows say so themselves. */
-export const SUBSCRIPTION_LIMIT = 'image_subscription_limit';
 
 export interface PersonaPlace {
   id: string;

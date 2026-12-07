@@ -44,6 +44,7 @@ import { RELEASE_NOTES, releaseNotesToShow } from '../shared/release-notes';
 import { configureRuntime } from './runtime';
 import { SubscriptionImages } from './subscription-image';
 import { configureAutoUpdates } from './updates';
+import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -932,6 +933,11 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
     .whenReady()
     .then(async () => {
       if (process.platform === 'darwin') app.dock?.setIcon(appIconPath);
+      // The app's own Codex folder: what stopped or failed runs left, as nothing is being made yet.
+      await rm(join(app.getPath('userData'), 'codex', 'generated_images'), {
+        recursive: true,
+        force: true,
+      }).catch(() => {});
       // Only the application renderer and managed local media may load in this session.
       session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
         callback(false),
@@ -1026,8 +1032,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
             [IPC.signIn, IPC.signOut, IPC.changePassword].some((c) => c === channel)
           )
             throw new Error('일상 글 작업이 끝난 뒤 계정 작업을 진행하세요.');
-          if (imageStudio.active && [IPC.signIn, IPC.changePassword].some((c) => c === channel))
-            throw new Error('이미지 만들기가 끝난 뒤 계정 작업을 진행하세요.');
+          // Images being made do not hold back a sign-in: they go to the employee who started them.
           if (channel === IPC.signIn || channel === IPC.changePassword) {
             if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'string')
               throw new Error('Invalid auth input');

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   currentWays,
   START_WAYS,
-  SUBSCRIPTION_LIMIT,
   type ImageResult,
   type ImageStudioView,
   type PersonaImages,
@@ -61,8 +60,6 @@ export function usePersonaImages(needed: boolean) {
       const result = await action.catch(() => null);
       if (result?.status === 'cancelled') return false;
       if (result?.status !== 'ok') {
-        // The window says so beside its buttons, with the time.
-        if (result?.problem?.code === SUBSCRIPTION_LIMIT) return false;
         notify({
           error: true,
           message:
