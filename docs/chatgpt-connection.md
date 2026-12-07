@@ -15,7 +15,7 @@
 - Windows 설치 앱에는 공식 Codex CLI **0.158.0** native 배포 파일을 원래 디렉터리 구조로 포함한다. Node/npm이나 전역 PATH, 사용자 Codex 설치를 요구하지 않는다. CLI와 보조 실행기, 동봉 DLL·라이선스를 ASAR 밖 `resources/runtime/codex`에 보관하며 실행 파일은 절대 경로로 호출한다.
 - Mac 개발 실행은 `scripts/macos-codex.json`의 arm64/x64 공식 native 파일을 `build/codex/darwin-<arch>`에 준비한다. `pnpm start`의 Forge preStart에서 다운로드 SHA-256·원래 디렉터리 구조·실행 권한·라이선스·파일별 해시를 검사하며 준비된 정상 파일은 재사용한다. 로그인·상태 조회·캡션 모두 이 절대 경로를 사용하고 Homebrew/PATH의 Codex로 대체하지 않는다. Mac 설치 파일 배포는 범위에 넣지 않는다.
 - Windows 버전·다운로드 SHA-256은 `scripts/windows-runtime.json`으로 고정한다. 빌드 때만 다운로드하고, 설치된 앱은 임의 최신 CLI를 자동 설치하지 않는다. CLI 변경은 앱 배포 때 별도로 검증한다.
-- `codex login`, `login status`, `logout`과 기존 `codex exec`를 숨겨진 자식 프로세스로 실행한다. 별도 OAuth 구현이나 app-server에 의존하지 않는다. 비밀번호·토큰·OAuth URL을 renderer IPC에 전달하거나 로그로 출력하지 않는다.
+- `codex login`, `login status`, `logout`과 기존 `codex exec`를 숨겨진 자식 프로세스로 실행한다. 별도 OAuth 구현에 의존하지 않는다. 페르소나 이미지를 만들기 전에 남은 한도를 읽을 때만 `codex app-server`를 잠깐 실행하고, 읽지 못해도 이미지는 만든다. 비밀번호·토큰·OAuth URL을 renderer IPC에 전달하거나 로그로 출력하지 않는다.
 - 인증 저장 위치는 Electron userData 아래 `codex`다. 로그인과 캡션 생성 모두 같은 `CODEX_HOME`과 `cli_auth_credentials_store="keyring"`, `forced_login_method="chatgpt"`를 사용한다. 외부 API 키·다른 Codex 홈·대체 인증 서버 환경변수는 전달하지 않는다. OS 저장소 오류를 평문 저장으로 우회하지 않는다.
 - 고정 버전의 Windows 기본 구현은 전용 홈의 `secrets/codex_auth.age`에 인증 암호문을 저장하고 OS 자격 증명 저장소에 복호화 키를 보관한다. OS 저장소 항목은 전용 홈 경로 해시로 구분된다. Mac 개발 실행의 직접 keyring 저장도 홈 경로별로 구분된다. 일반 ChatGPT/Codex의 로그인 정보를 복사하거나 로그아웃하지 않는다.
 - 인증은 DB 백업·작업 폴더에 포함하지 않는다. 앱 업데이트에서 userData 경로를 유지하고, 새 컴퓨터에서는 다시 로그인한다. Mac 실행기를 바꿔도 같은 앱 전용 홈과 OS 저장소를 사용하므로 기존 앱 로그인을 유지한다.

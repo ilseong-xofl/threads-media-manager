@@ -379,7 +379,7 @@ button.persona-image-slide:focus-visible {
   width: min(1120px, calc(100vw - 48px));
   height: min(860px, calc(100vh - 48px));
 }
-.image-studio .managed-threads-action-content {
+.image-studio > .managed-threads-action-content {
   display: flex;
   min-height: 0;
   flex: 1;
