@@ -224,7 +224,7 @@ button.persona-image-pill[aria-checked='true'] {
   accent-color: var(--accent);
 }
 
-/* Photos fill their frame, whatever their own shape. */
+/* Photos fill their frame, whatever their own shape; a post's images show whole. */
 .persona-image-shot,
 .persona-image-slide,
 .persona-image-thumb {
@@ -237,6 +237,9 @@ button.persona-image-pill[aria-checked='true'] {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+.persona-image-slide[role='checkbox'] img {
+  object-fit: contain;
 }
 .persona-image-missing {
   display: grid;
