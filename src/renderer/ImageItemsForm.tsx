@@ -10,7 +10,7 @@ import {
 import { acceptsExample, DailyHint, useExample } from './daily-hint';
 import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
-import { IMAGE_EXAMPLES } from './persona-image-model';
+import { IMAGE_EXAMPLES, personItems } from './persona-image-model';
 import { dailyItemsKey, type DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 
@@ -42,7 +42,8 @@ export function ImageItemsForm({
   const typed = images.draft(persona.id).items[kind];
   /** What the persona decides is there from the start and does not count as typed. */
   const known: ImageItems = kind === 'person' ? personaItems(persona.description) : {};
-  const values: ImageItems = { ...known, ...typed };
+  const start = kind === 'person' ? personItems(persona, images.of(persona.id)) : {};
+  const values: ImageItems = { ...start, ...typed };
   const change = (next: ImageItems) =>
     images.edit(persona.id, ({ items }) => ({ items: { ...items, [kind]: next } }));
   const writing = writingItems(daily, persona, kind);
@@ -54,7 +55,7 @@ export function ImageItemsForm({
   const [held, setHeld] = useState<string[] | null>(null);
   async function write() {
     setConfirming(false);
-    change({});
+    change({ ...Object.fromEntries(fields.map(({ key }) => [key, ''])), ...known });
     // Nothing written: what was there comes back.
     change((await daily.writeItems(persona.id, kind)) ?? typed);
   }

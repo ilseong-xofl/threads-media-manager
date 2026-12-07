@@ -1,14 +1,17 @@
 import type { DailyPersona } from '../shared/daily';
-import type {
-  FaceHide,
-  ImageFormKind,
-  ImageItems,
-  ImageJob,
-  ImageShelf,
-  ImageStudioView,
-  PersonaImages,
-  PhotoCrop,
-  PostImage,
+import {
+  describedItems,
+  PERSON_GENDER,
+  personaItems,
+  type FaceHide,
+  type ImageFormKind,
+  type ImageItems,
+  type ImageJob,
+  type ImageShelf,
+  type ImageStudioView,
+  type PersonaImages,
+  type PhotoCrop,
+  type PostImage,
 } from '../shared/persona-images';
 import { fitCrop, integerCrop, type Size } from './crop-model';
 
@@ -188,6 +191,13 @@ export function personaImageState(
     ? { kind: 'ready', face: images.person.face, places: images.places.length }
     : { kind: 'none' };
 }
+
+/** What the person form starts from: the saved person's items over what the persona decides. */
+export const personItems = (persona: DailyPersona, saved: PersonaImages | null): ImageItems => ({
+  ...personaItems(persona.description),
+  ...describedItems(saved?.person?.description ?? ''),
+  gender: PERSON_GENDER,
+});
 
 /** The part of an uploaded photo a place starts from: 9:16, in the middle. */
 export const placeCrop = (photo: Size): PhotoCrop => integerCrop(fitCrop(photo, 9 / 16), photo);

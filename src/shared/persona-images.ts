@@ -55,12 +55,22 @@ export const IMAGE_FIELDS: Record<ImageFormKind, ImageField[]> = {
   }),
 };
 
+/** The items of a person read back from a description's `label: value` lines. */
+export function describedItems(description: string): ImageItems {
+  const lines = description.split('\n');
+  return Object.fromEntries(
+    IMAGE_FIELDS.person.flatMap(({ key, label }) => {
+      const line = lines.find((item) => item.startsWith(`${label}:`));
+      const value = line?.slice(label.length + 1).trim();
+      return value ? [[key, value]] : [];
+    }),
+  );
+}
 /** The person of every persona is a woman (2026-12-07, the user's call). */
 export const PERSON_GENDER = '여성';
 /** The items of a person the persona already decides: the gender, and its own 나이 if it has one. */
 export function personaItems(description: string): ImageItems {
-  const line = description.split('\n').find((item) => item.startsWith('나이:'));
-  const age = line?.slice('나이:'.length).trim();
+  const { age } = describedItems(description);
   return { gender: PERSON_GENDER, ...(age ? { age } : {}) };
 }
 
@@ -82,7 +92,8 @@ export interface PersonaPlace {
 /** What the server keeps for one persona. The photos are shown through `threads-daily:`. */
 export interface PersonaImages {
   personaId: string;
-  person: Record<PersonRole, string> | null;
+  /** `description` is empty for a person made from an uploaded photo. */
+  person: (Record<PersonRole, string> & { description: string }) | null;
   places: PersonaPlace[];
 }
 

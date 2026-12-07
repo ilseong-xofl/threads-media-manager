@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
-import {
-  IMAGE_TEXT_LIMIT,
-  PERSON_ROLE_LABELS,
-  personaItems,
-  type PersonView,
-} from '../shared/persona-images';
+import { IMAGE_TEXT_LIMIT, PERSON_ROLE_LABELS, type PersonView } from '../shared/persona-images';
 import { ImageItemsForm, writingItems } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
@@ -18,6 +13,7 @@ import {
   PhotoBox,
   StudioPhoto,
 } from './persona-image-parts';
+import { personItems } from './persona-image-model';
 import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
@@ -79,8 +75,9 @@ export function PersonDialog({
       '인물을 저장했습니다.',
     );
     if (saved) {
-      images.edit(personaId, ({ items }) => ({ personId: null, items: { ...items, person: {} } }));
+      // What was typed goes only once the new description is there to fill the form.
       await images.refresh();
+      images.edit(personaId, ({ items }) => ({ personId: null, items: { ...items, person: {} } }));
       onSaved();
     } else {
       setSaving(false);
@@ -168,7 +165,7 @@ export function PersonDialog({
                       ? {
                           personaId,
                           items: {
-                            ...personaItems(persona.description),
+                            ...personItems(persona, images.of(personaId)),
                             ...images.draft(personaId).items.person,
                           },
                         }

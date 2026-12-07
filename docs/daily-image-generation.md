@@ -127,6 +127,7 @@
 열 머리의 [인물·장소]로 연다.
 
 - **인물:** 기준 사진 3장과 [인물 다시 정하기]가 있다.
+  - [인물 다시 정하기]로 열면 저장된 인물의 설명이 항목에 모두 채워져 있고, 성별만 빼고 고칠 수 있다. 나이는 저장된 값이 없으면 페르소나의 나이다. 채워진 설명은 적은 내용으로 치므로 [AI 생성]이 먼저 묻는다. 올린 사진으로 만든 인물은 설명이 없어 성별과 페르소나 나이만 채운다(2026-12-07 결정).
 - **장소:** 카드마다 썸네일과 이름이 있고, 이름 바꾸기·삭제가 있다. [장소 추가]가 있다.
 
 ### 장소 추가 창
@@ -238,7 +239,7 @@ PC 로그인 전용이고 본인 페르소나만 다룬다. 큰 본문은 **PC �
 
 | 경로 (`/api/v1`) | 요청 | 답 |
 |---|---|---|
-| `GET /persona-images` | | 내 페르소나 전체의 `{personaId, person: {version, images:[{role, url}]} \| null, places:[{id, name, url}]}` |
+| `GET /persona-images` | | 내 페르소나 전체의 `{personaId, person: {version, description, images:[{role, url}]} \| null, places:[{id, name, url}]}` |
 | `POST /personas/:id/image-uploads` | `{files:[{id, size, sha256}]}` | `{uploads:[{id, method:'PUT', url, headers, expiresAt}]}` |
 | `PUT /personas/:id/person` | `{description, images:[{role, id, size, sha256}]}` (`front`·`face`·`profile`) | `{version}` |
 | `PUT /personas/:id/places/:placeId` | `{name, image?:{id, size, sha256}}` (새 장소는 `image` 필수, 이름만 바꿀 때는 없음) | `{id, name}` |

@@ -95,9 +95,8 @@ interface StoredStudio {
   placePhoto: (StoredPhoto & { cut?: { id: string; crop: PhotoCrop; preview?: string } }) | null;
   /** The images for posts. One made here has no `name`; a loaded one keeps its file's. */
   images: Record<ImageShelf, StoredImage[]>;
-  /** What the images made last wore, newest first, and how the saved person was described. */
+  /** What the images made last wore, newest first. */
   outfits: string[];
-  looks: string;
 }
 interface StoredImage {
   id: string;
@@ -114,7 +113,6 @@ const emptyStudio = (): StoredStudio => ({
   placePhoto: null,
   images: { ai: [], photo: [] },
   outfits: [],
-  looks: '',
 });
 /** How many recent outfits the next one is kept apart from. */
 const OUTFITS = 10;
@@ -216,7 +214,8 @@ export class ImageStudio {
   private readonly files = new Map<string, string>();
   /** The saved photos the server last listed, by an id that stays the same for the same photo. */
   private photos = new Map<string, SavedPhoto>();
-  private placeNames = new Map<string, string[]>();
+  /** The people and places the server last listed. */
+  private saved: PersonaImages[] = [];
   private listing: Promise<PersonaImages[]> | null = null;
 
   constructor(private readonly options: ImageStudioOptions) {}
@@ -234,9 +233,11 @@ export class ImageStudio {
     personaId: string,
     kind: ImageFormKind,
   ): Promise<{ avoid: string[]; looks?: string }> {
+    const saved = this.saved.find((item) => item.personaId === personaId);
     if (kind !== 'image')
-      return { avoid: kind === 'place' ? (this.placeNames.get(personaId) ?? []) : [] };
-    const { outfits, looks } = await this.read(this.space(scope.ownerId, personaId));
+      return { avoid: kind === 'place' ? (saved?.places ?? []).map((place) => place.name) : [] };
+    const { outfits } = await this.read(this.space(scope.ownerId, personaId));
+    const looks = saved?.person?.description;
     return { avoid: outfits, ...(looks ? { looks } : {}) };
   }
   /**
@@ -278,7 +279,7 @@ export class ImageStudio {
     this.current = next;
     this.files.clear();
     this.photos.clear();
-    this.placeNames.clear();
+    this.saved = [];
     this.listing = null;
   }
   /** Stops the images being made; what is already on this PC stays. */
@@ -430,7 +431,6 @@ export class ImageStudio {
         await this.update(space, (studio) => {
           studio.people = [];
           studio.personPhoto = null;
-          studio.looks = person.description;
         });
         this.announce(space);
       }),
@@ -870,7 +870,6 @@ export class ImageStudio {
       return photoUrl(id);
     };
     if (!isObject(raw) || !Array.isArray(raw.personas)) return unreadable();
-    const names = new Map<string, string[]>();
     const personas = raw.personas.map((row: unknown): PersonaImages => {
       if (!isObject(row) || !uuid(row.personaId) || !Array.isArray(row.places)) return unreadable();
       const { personaId, person } = row;
@@ -879,12 +878,10 @@ export class ImageStudio {
           return unreadable();
         return { id: place.id, name: place.name, url: photo(`place\n${place.id}`, place.url) };
       });
-      names.set(
-        personaId,
-        places.map((place) => place.name),
-      );
       if (person === null) return { personaId, person, places };
-      if (!isObject(person) || !Array.isArray(person.images)) return unreadable();
+      if (!isObject(person) || typeof person.description !== 'string') return unreadable();
+      if (!Array.isArray(person.images)) return unreadable();
+      const { description } = person;
       const images: unknown[] = person.images;
       const role = (name: PersonRole) => {
         const image = images.find((item) => isObject(item) && item.role === name);
@@ -895,13 +892,18 @@ export class ImageStudio {
       };
       return {
         personaId,
-        person: { front: role('front'), face: role('face'), profile: role('profile') },
+        person: {
+          description,
+          front: role('front'),
+          face: role('face'),
+          profile: role('profile'),
+        },
         places,
       };
     });
     client.assertBusinessContext(context);
     this.photos = photos;
-    this.placeNames = names;
+    this.saved = personas;
     return personas;
   }
   /** A saved photo, kept in memory once read. An address that ended is asked for again once. */

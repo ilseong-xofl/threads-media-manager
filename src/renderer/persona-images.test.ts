@@ -13,6 +13,7 @@ import {
   emptyImageStudio,
   IMAGE_EXAMPLES,
   personaImageState,
+  personItems,
   placeCrop,
   shelfSlides,
   type ImageDraft,
@@ -30,7 +31,12 @@ const persona: DailyPersona = {
 };
 const saved: PersonaImages = {
   personaId: 'persona',
-  person: { front: 'threads-daily://file/f', face: 'threads-daily://file/c', profile: 'p' },
+  person: {
+    description: '',
+    front: 'threads-daily://file/f',
+    face: 'threads-daily://file/c',
+    profile: 'p',
+  },
   places: [{ id: 'place', name: '안방 문 앞', url: 'threads-daily://file/d' }],
 };
 const candidate = (id: string, face: string | null = null, profile: string | null = null) => ({
@@ -84,6 +90,21 @@ it('starts a place from the middle 9:16 of a photo, or from all of one that is 9
     height: 800,
   });
   expect(placeCrop({ width: 1152, height: 2048 })).toMatchObject({ width: 1152, height: 2048 });
+});
+
+it('fills the person form with the saved description, and the rest from the persona', () => {
+  const known = { ...persona, description: '나이: 27세\n직업: 회사원' };
+  const described = (description: string) =>
+    personItems(known, { ...saved, person: { ...saved.person!, description } });
+  expect(described('성별: 여성\n나이: 32세\n키: 158cm\n머리 색: 검은색: 윤기')).toEqual({
+    gender: '여성',
+    age: '32세',
+    height: '158cm',
+    hairColor: '검은색: 윤기',
+  });
+  // A person made from an uploaded photo has no description.
+  expect(described('')).toEqual({ gender: '여성', age: '27세' });
+  expect(personItems(persona, null)).toEqual({ gender: '여성' });
 });
 
 it('asks for a choice first, and saves a person only with both angles', () => {

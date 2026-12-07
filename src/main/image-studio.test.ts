@@ -260,11 +260,6 @@ describe('people', () => {
     ]);
     expect((await t.view()).people).toEqual([]);
     expect(await t.files()).toEqual([]);
-    const scope = { service: 'https://admin.example.test', ownerId: 'employee-a' };
-    expect(await t.studio.about(scope, personaId, 'image')).toEqual({
-      avoid: [],
-      looks: '성별: 여성\n나이: 32세',
-    });
   });
 });
 
@@ -440,6 +435,7 @@ describe('work under way', () => {
 describe('what the server keeps', () => {
   const person = (version: number) => ({
     version,
+    description: '나이: 32세',
     images: ['front', 'face', 'profile'].map((role) => ({ role, url: s3(`${role}.jpg`) })),
   });
 
@@ -455,6 +451,21 @@ describe('what the server keeps', () => {
     expect((await t.studio.list()).personas![0].person!.face).toBe(face);
     t.saved.personas = [{ personaId, person: person(2), places: [] }];
     expect((await t.studio.list()).personas![0].person!.face).not.toBe(face);
+  });
+
+  it('reads how the saved person was described, for the form and for ChatGPT', async () => {
+    const t = await setup();
+    t.saved.personas = [{ personaId, person: person(1), places: [] }];
+    expect((await t.studio.list()).personas![0].person!.description).toBe('나이: 32세');
+    const scope = { service: 'https://admin.example.test', ownerId: 'employee-a' };
+    expect(await t.studio.about(scope, personaId, 'image')).toEqual({
+      avoid: [],
+      looks: '나이: 32세',
+    });
+    t.saved.personas = [
+      { personaId, person: { ...person(1), description: undefined }, places: [] },
+    ];
+    expect((await t.studio.list()).problem?.code).toBe('INVALID_RESPONSE');
   });
 
   it('tells a list that could not be read from one without a person', async () => {
