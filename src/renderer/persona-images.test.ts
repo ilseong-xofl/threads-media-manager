@@ -136,6 +136,7 @@ it('names a place before it is saved, and offers the person only on a chosen one
   const places = [{ id: 'a', url: 'a', place: '안방 문 앞', preview: null }];
   const render = (...args: Parameters<typeof images>) =>
     renderToStaticMarkup(createElement(PlaceDialog, { ...actions, images: images(...args) }));
+  expect(render({ places })).toContain('aria-label="뒤로 가기"');
   expect(render({ places })).not.toContain('인물 포함');
   const chosen = render({ places }, { placeId: 'a' });
   expect(chosen).toContain('인물 포함');

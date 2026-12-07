@@ -185,6 +185,7 @@ export function PlaceDialog({
       busy={saving || importing}
       focusInput={false}
       onClose={close}
+      onBack={close}
     >
       <ImageTabs photoLabel="이미지 올리기" tab={tab} onChange={setTab} />
       <div className="image-studio-panes">

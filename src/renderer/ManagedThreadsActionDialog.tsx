@@ -24,6 +24,7 @@ export function ManagedThreadsActionDialog({
   className,
   subtitle,
   footer,
+  onBack,
 }: {
   title: string;
   busy: boolean;
@@ -39,6 +40,8 @@ export function ManagedThreadsActionDialog({
   subtitle?: string;
   /** Stays below the content while the content scrolls. */
   footer?: ReactNode;
+  /** An arrow before the title, for a window opened from another one. */
+  onBack?(): void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -99,6 +102,18 @@ export function ManagedThreadsActionDialog({
       onCancel={(event) => cancelManagedThreadsDialog(event, busy, onClose)}
     >
       <div className="managed-threads-action-header">
+        {onBack && (
+          <button
+            type="button"
+            className="icon-button managed-threads-action-back"
+            aria-label="뒤로 가기"
+            title="뒤로 가기"
+            disabled={busy}
+            onClick={onBack}
+          >
+            <Icon name="chevron" />
+          </button>
+        )}
         <h3 id={`${id}-title`}>{title}</h3>
         {subtitle && <span className="managed-threads-action-subtitle">{subtitle}</span>}
         <button
