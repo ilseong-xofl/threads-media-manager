@@ -330,7 +330,7 @@ button.daily-generate.is-first:hover:not(:disabled) {
   background: #4f51c5;
   color: #fff;
 }
-/* Image mode (2026-12-07): making images in the mode's green, the person and places in grey. */
+/* 2026-12-07: making images in image mode's green; 수동 작성 and 인물·장소 in grey. */
 button.daily-generate.is-image {
   border-color: #bcd9ce;
   background: #e6f3ed;

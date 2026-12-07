@@ -890,7 +890,7 @@ function PersonaColumn({
             <>
               <button
                 type="button"
-                className="daily-generate"
+                className="daily-generate is-plain"
                 disabled={!daily.loaded || daily.busy || writing}
                 onClick={onWrite}
               >
