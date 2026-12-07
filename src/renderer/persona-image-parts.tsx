@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { ImageVia } from '../shared/persona-images';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
+import { limitTime } from './persona-image-model';
 import { useToast } from './toast';
+import type { PersonaImagesState } from './use-persona-images';
 
 export type ImageTab = 'ai' | 'photo';
 /** The two ways of a window: made by AI, or from files. */
@@ -26,6 +29,65 @@ export function ImageTabs({
           {id === 'ai' ? 'AI로 만들기' : photoLabel}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Says when the subscription works again, while it is used up. */
+function LimitNote({ images: { ways, now } }: { images: PersonaImagesState }) {
+  return (
+    ways.until !== null && (
+      <p className="persona-image-limit" role="status">
+        내 구독으로 만들 수 있는 만큼 다 만들었습니다. {limitTime(ways.until, now)}부터 다시 만들 수
+        있습니다.
+      </p>
+    )
+  );
+}
+/**
+ * The two ways to make an image (2026-12-07): with the employee's ChatGPT, or with the API, which
+ * can be pressed only after the first did not work.
+ */
+export function MakeButtons({
+  images,
+  label,
+  disabled,
+  title,
+  narrow = false,
+  onMake,
+}: {
+  images: PersonaImagesState;
+  label: string;
+  disabled: boolean;
+  title?: string;
+  /** One below the other, without the note the window already has; the API only while it is on. */
+  narrow?: boolean;
+  onMake(via: ImageVia): void;
+}) {
+  const { until, api } = images.ways;
+  return (
+    <div className={`image-studio-ways${narrow ? ' is-narrow' : ''}`}>
+      {!narrow && <LimitNote images={images} />}
+      <button
+        type="button"
+        className="image-studio-green"
+        disabled={disabled || until !== null}
+        title={title}
+        onClick={() => onMake('subscription')}
+      >
+        {label}
+      </button>
+      {(api || !narrow) && (
+        <button
+          type="button"
+          className={api ? 'image-studio-green' : undefined}
+          disabled={disabled || !api}
+          title={title}
+          onClick={() => onMake('api')}
+        >
+          API로 만들기
+        </button>
+      )}
     </div>
   );
 }
@@ -207,6 +269,7 @@ export function ImageTextDialog({
   limit,
   required = false,
   busy = false,
+  images,
   onSubmit,
   onClose,
 }: {
@@ -221,17 +284,20 @@ export function ImageTextDialog({
   limit: number;
   required?: boolean;
   busy?: boolean;
-  onSubmit(text: string): void;
+  /** Given when the text makes an image, which the API can do too while it is on. */
+  images?: PersonaImagesState;
+  onSubmit(text: string, via: ImageVia): void;
   onClose(): void;
 }) {
   const id = useId();
   const [text, setText] = useState(initial);
+  const usedUp = !!images && images.ways.until !== null;
   return (
     <ManagedThreadsActionDialog title={title} busy={busy} onClose={onClose}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && (!required || text.trim())) onSubmit(text.trim());
+          if (!busy && !usedUp && (!required || text.trim())) onSubmit(text.trim(), 'subscription');
         }}
       >
         <div className="persona-image-ask">
@@ -249,13 +315,23 @@ export function ImageTextDialog({
               onChange={(event) => setText(event.target.value)}
             />
             {note && <p className="persona-image-note">{note}</p>}
+            {images && <LimitNote images={images} />}
           </div>
         </div>
         <div className="threads-actions managed-threads-dialog-actions">
           <button type="button" disabled={busy} onClick={onClose}>
             취소
           </button>
-          <button type="submit" className="primary" disabled={busy || (required && !text.trim())}>
+          {images?.ways.api && (
+            <button type="button" className="primary" onClick={() => onSubmit(text.trim(), 'api')}>
+              API로 만들기
+            </button>
+          )}
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || usedUp || (required && !text.trim())}
+          >
             {busy ? '저장 중…' : action}
           </button>
         </div>

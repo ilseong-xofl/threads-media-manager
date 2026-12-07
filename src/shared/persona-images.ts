@@ -74,15 +74,43 @@ export function personaItems(description: string): ImageItems {
   return { gender: PERSON_GENDER, ...(age ? { age } : {}) };
 }
 
+/**
+ * How every photo of a persona is taken (2026-12-07): from above with the face out of the picture,
+ * or from head to toe. Chosen with the person and saved with it; the names are the server's.
+ */
+export type PersonConcept = 'air' | 'full';
 /** The saved person's photos; the role names are the server's. */
-export type PersonRole = 'front' | 'face' | 'profile';
-export const PERSON_ROLES: PersonRole[] = ['front', 'face', 'profile'];
-export type PersonView = Exclude<PersonRole, 'front'>;
-export const PERSON_ROLE_LABELS: Record<PersonRole, string> = {
-  front: '전신 앞',
-  face: '얼굴 앞',
-  profile: '얼굴 옆',
+export type PersonRole = 'top' | 'front' | 'side' | 'back';
+export type PersonView = 'side' | 'back';
+/** The photos a person of each concept is saved with. */
+export const PERSON_ROLES: Record<PersonConcept, PersonRole[]> = {
+  air: ['top'],
+  full: ['front', 'side', 'back'],
 };
+export const PERSON_ROLE_LABELS: Record<PersonRole, string> = {
+  top: '항공샷',
+  front: '정면',
+  side: '측면',
+  back: '후면',
+};
+/** The items of a form as a concept shows them: seen from above, a person has no face. */
+export const imageFields = (kind: ImageFormKind, concept: PersonConcept) =>
+  IMAGE_FIELDS[kind].filter((field) => concept === 'full' || field.key !== 'face');
+
+/** What makes an image: the employee's own ChatGPT, or the server's OpenAI key. */
+export type ImageVia = 'subscription' | 'api';
+/** Which of the two can be pressed now; the main process decides and keeps it in memory. */
+export interface ImageWays {
+  /** The subscription is used up until this time (epoch ms); null while it can be used. */
+  until: number | null;
+  api: boolean;
+}
+export const START_WAYS: ImageWays = { until: null, api: false };
+/** The ways at `now`: once the subscription works again, everything is as at the start. */
+export const currentWays = (ways: ImageWays, now: number): ImageWays =>
+  ways.until !== null && now >= ways.until ? START_WAYS : ways;
+/** The subscription is used up until a known time. The windows say so themselves. */
+export const SUBSCRIPTION_LIMIT = 'image_subscription_limit';
 
 export interface PersonaPlace {
   id: string;
@@ -92,8 +120,13 @@ export interface PersonaPlace {
 /** What the server keeps for one persona. The photos are shown through `threads-daily:`. */
 export interface PersonaImages {
   personaId: string;
-  /** `description` is empty for a person made from an uploaded photo. */
-  person: (Record<PersonRole, string> & { description: string }) | null;
+  person: {
+    concept: PersonConcept;
+    /** Empty for a person made from an uploaded photo. */
+    description: string;
+    /** In the order of `PERSON_ROLES`. */
+    photos: { role: PersonRole; url: string }[];
+  } | null;
   places: PersonaPlace[];
 }
 
@@ -113,7 +146,9 @@ export interface UploadedPhoto {
 }
 export interface PersonCandidate {
   id: string;
+  concept: PersonConcept;
   url: string;
+  /** Made for `full` only. */
   views: Record<PersonView, string | null>;
 }
 export interface PlaceCandidate {
@@ -152,6 +187,8 @@ export interface ImageJob {
    */
   target: string | null;
   view?: PersonView;
+  /** Of a new person. */
+  concept?: PersonConcept;
   /** Where a post's image will go. */
   shelf?: ImageShelf;
 }
@@ -167,10 +204,16 @@ export interface ImageStudioView {
   jobs: ImageJob[];
   /** Images being made for the employee, every persona counted. */
   running: number;
+  /** The same for every persona. */
+  ways: ImageWays;
 }
 
 export interface PersonaInput {
   personaId: string;
+}
+/** Everything that makes an image says what makes it. */
+export interface MakeInput extends PersonaInput {
+  via: ImageVia;
 }
 export type PhotoUse = 'person' | 'place';
 /** A candidate staff chose, or the cropped part of the uploaded photo. */
@@ -195,21 +238,21 @@ export interface PersonaImageMethods {
   /** The saved people and places of every persona of the employee, from the server. */
   getPersonaImages(): Promise<PersonaImagesResult>;
   getImageStudio(input: PersonaInput): Promise<ImageStudioResult>;
-  /** One front photo of a new person, from the described items or from the uploaded photo. */
+  /** The first photo of a new person, from the described items or from the uploaded photo. */
   makePersonCandidate(
-    input: PersonaInput & ({ items: ImageItems } | { photo: true }),
+    input: MakeInput & { concept: PersonConcept } & ({ items: ImageItems } | { photo: true }),
   ): Promise<ImageResult>;
-  /** The angles a candidate does not have yet: the face first, then the profile made from it. */
-  makePersonViews(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
+  /** The angles a `full` candidate does not have yet. */
+  makePersonViews(input: MakeInput & { candidateId: string }): Promise<ImageResult>;
   /** One angle made again. With a request only that is changed; without one it starts afresh. */
   remakePersonView(
-    input: PersonaInput & { candidateId: string; view: PersonView; request: string },
+    input: MakeInput & { candidateId: string; view: PersonView; request: string },
   ): Promise<ImageResult>;
-  /** Keeps a candidate's three photos on the server and drops every candidate on this PC. */
+  /** Keeps a candidate's photos on the server and drops every candidate on this PC. */
   savePerson(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
-  makePlaceCandidate(input: PersonaInput & { items: ImageItems }): Promise<ImageResult>;
+  makePlaceCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
   /** Puts the saved person into a place to look at. Made once for each place. */
-  previewPlace(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
+  previewPlace(input: MakeInput & { candidateId: string }): Promise<ImageResult>;
   savePlace(input: PersonaInput & { name: string; source: PlaceSource }): Promise<ImageResult>;
   renamePlace(input: PersonaInput & { placeId: string; name: string }): Promise<ImageResult>;
   deletePlace(input: PersonaInput & { placeId: string }): Promise<ImageResult>;
@@ -219,9 +262,9 @@ export interface PersonaImageMethods {
   addImagePhoto(input: PersonaInput & { use: PhotoUse; file: File }): Promise<ImageResult>;
   /** The window it was uploaded in closed without a save. */
   removeImagePhoto(input: PersonaInput & { use: PhotoUse }): Promise<ImageResult>;
-  /** One image of the saved person for a post, at a saved place or a typed one. */
+  /** One image of the saved person for a post, at a saved place or a typed one (`air`: a floor). */
   makeImage(
-    input: PersonaInput & {
+    input: MakeInput & {
       place: { id: string } | { text: string };
       hide: FaceHide;
       /** How the face is hidden, with `own`; empty leaves it to AI. */
@@ -230,7 +273,7 @@ export interface PersonaImageMethods {
     },
   ): Promise<ImageResult>;
   /** The same image in another pose, put right after it. */
-  changeImagePose(input: PersonaInput & { imageId: string; pose: string }): Promise<ImageResult>;
+  changeImagePose(input: MakeInput & { imageId: string; pose: string }): Promise<ImageResult>;
   /** Writes an image into the persona's folder in the work folder; `name` is the persona's. */
   saveImage(input: PersonaInput & { imageId: string; name: string }): Promise<ImageResult>;
   /** Opens the file picker in the persona's folder; the chosen images go to the `photo` shelf. */
@@ -242,5 +285,7 @@ export interface PersonaImageMethods {
   ): Promise<DailyResult>;
   onImageStudio(listener: (studio: ImageStudioView) => void): () => void;
   /** ChatGPT writes every item of a form for the persona. */
-  writeImageItems(input: PersonaInput & { kind: ImageFormKind }): Promise<ImageItemsResult>;
+  writeImageItems(
+    input: PersonaInput & { kind: ImageFormKind; concept: PersonConcept },
+  ): Promise<ImageItemsResult>;
 }

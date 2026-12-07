@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
 import {
   PLACE_NAME_LIMIT,
+  type ImageVia,
   type PhotoCrop,
   type PlaceSource,
   type UploadedPhoto,
@@ -16,6 +17,7 @@ import {
   ImageSkeleton,
   ImageTabs,
   type ImageTab,
+  MakeButtons,
   PhotoBox,
   StudioPhoto,
 } from './persona-image-parts';
@@ -125,6 +127,7 @@ export function PlaceDialog({
     void open(personaId);
   }, [open, personaId]);
   const { places, placePhoto, jobs } = images.studio(personaId);
+  const { until, api } = images.ways;
   const { placeId, placeName, photoName, items } = images.draft(personaId);
   const placeJobs = jobs.filter((job) => job.kind === 'place');
   const making = asked || placeJobs.length > 0;
@@ -140,10 +143,10 @@ export function PlaceDialog({
   /** The candidate asked for last; only its failure takes the box off again. */
   const lastPreview = useRef<string>(undefined);
   /** Puts the person into a candidate; the box goes off again when that does not work. */
-  async function preview(candidateId: string) {
+  async function preview(candidateId: string, via: ImageVia = 'subscription') {
     lastPreview.current = candidateId;
     setWithPerson(true);
-    const made = await run(window.threadsMedia.previewPlace({ personaId, candidateId }));
+    const made = await run(window.threadsMedia.previewPlace({ personaId, via, candidateId }));
     if (!made && lastPreview.current === candidateId) setWithPerson(false);
   }
   async function photo(action: Parameters<typeof run>[0]) {
@@ -152,7 +155,7 @@ export function PlaceDialog({
     setImporting(false);
   }
   const pick = () => void photo(window.threadsMedia.pickImagePhoto({ personaId, use: 'place' }));
-  /** The uploaded photo and its name go; the candidates cost money and stay. */
+  /** The uploaded photo and its name go; the candidates stay. */
   function close() {
     if (placePhoto) void run(window.threadsMedia.removeImagePhoto({ personaId, use: 'place' }));
     images.edit(personaId, () => ({ photoName: '' }));
@@ -201,20 +204,22 @@ export function PlaceDialog({
                   images={images}
                 />
               </div>
-              <div className="image-studio-bar image-studio-make">
-                <button
-                  type="button"
-                  className="image-studio-green"
+              <div className="image-studio-bar">
+                <MakeButtons
+                  images={images}
+                  label={making ? '만드는 중…' : '후보 만들기'}
                   disabled={making || saving || writingItems(daily, persona, 'place')}
-                  onClick={() => {
+                  onMake={(via) => {
                     setAsked(true);
                     void run(
-                      window.threadsMedia.makePlaceCandidate({ personaId, items: items.place }),
+                      window.threadsMedia.makePlaceCandidate({
+                        personaId,
+                        via,
+                        items: items.place,
+                      }),
                     ).then(() => setAsked(false));
                   }}
-                >
-                  {making ? '만드는 중…' : '후보 만들기'}
-                </button>
+                />
               </div>
             </>
           ) : (
@@ -251,7 +256,7 @@ export function PlaceDialog({
                     <input
                       type="checkbox"
                       checked={withPerson}
-                      disabled={saving}
+                      disabled={saving || (until !== null && !withPerson && !chosen.preview)}
                       onChange={(event) => {
                         if (event.target.checked) void preview(chosen.id);
                         else setWithPerson(false);
@@ -259,6 +264,18 @@ export function PlaceDialog({
                     />
                     인물 포함
                   </label>
+                )}
+                {chosen && !chosen.preview && api && (
+                  <button
+                    type="button"
+                    disabled={
+                      saving ||
+                      jobs.some((job) => job.kind === 'preview' && job.target === chosen.id)
+                    }
+                    onClick={() => void preview(chosen.id, 'api')}
+                  >
+                    API로 인물 포함하기
+                  </button>
                 )}
               </div>
               {total === 0 ? (

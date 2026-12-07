@@ -1,8 +1,10 @@
 import type { DailyPersona } from '../shared/daily';
 import {
   describedItems,
+  IMAGE_FIELDS,
   PERSON_GENDER,
   personaItems,
+  START_WAYS,
   type FaceHide,
   type ImageFormKind,
   type ImageItems,
@@ -10,14 +12,19 @@ import {
   type ImageShelf,
   type ImageStudioView,
   type PersonaImages,
+  type PersonConcept,
   type PhotoCrop,
   type PostImage,
 } from '../shared/persona-images';
+import asphalt from './assets/floor-asphalt.jpg';
+import crosswalk from './assets/floor-crosswalk.jpg';
+import paving from './assets/floor-paving.jpg';
 import { fitCrop, integerCrop, type Size } from './crop-model';
 
 /**
  * The examples the empty items show, in the order of `IMAGE_FIELDS`. The people are mothers in
- * their thirties and forties, the personas this is for (2026-12-07).
+ * their thirties and forties, the personas this is for, and their clothes are the close-fitting
+ * ones of stylish accounts (2026-12-07). Each example has one comma at most.
  */
 export const IMAGE_EXAMPLES: Record<ImageFormKind, string[][]> = {
   person: [
@@ -92,35 +99,95 @@ export const IMAGE_EXAMPLES: Record<ImageFormKind, string[][]> = {
   ],
   image: [
     [
-      '회색 후드티, 검은 조거 바지',
-      '흰 운동화',
-      '검은 손목시계',
-      '없음',
-      '한 손을 주머니에 넣음',
-      '장바구니를 들고 있음',
+      '와인색 새틴 슬립 원피스',
+      '누드톤 힐',
+      '얇은 금목걸이',
+      '누드톤',
+      '한쪽 다리를 앞으로',
+      '작은 검은 가방',
     ],
     [
-      '빨간 니트, 검은 치마',
-      '검은 부츠',
+      '베이지 골지 니트, 검은 미니스커트',
+      '검은 롱부츠',
       '작은 금 귀걸이',
       '짙은 빨강',
       '몸을 살짝 옆으로 돌림',
-      '크리스마스 분위기',
+      '어깨에 걸친 코트',
     ],
     [
-      '흰 셔츠, 검은 슬랙스',
-      '검은 구두',
-      '갈색 가죽 가방',
+      '검은 크롭 자켓, 부츠컷 청바지',
+      '앞코가 뾰족한 부츠',
+      '얇은 은목걸이',
       '연한 베이지',
-      '가방을 어깨에 멤',
-      '출근 전 느낌',
+      '한 손을 허리에 올림',
+      '얇은 가죽 벨트',
     ],
   ],
 };
 
+/** Seen from above one hand holds the phone, so only the other hand and the legs pose. */
+const AIR_IMAGES: string[][] = [
+  [
+    '흰색 퍼 자켓, 회색 골지 탱크탑',
+    '앞코가 뾰족한 검은 부츠',
+    '얇은 은목걸이',
+    '누드톤',
+    '자켓 끝을 살짝 잡음',
+    '스터드 벨트',
+  ],
+  [
+    '갈색 스웨이드 자켓, 검은 미니스커트',
+    '검은 롱부츠',
+    '가는 은반지',
+    '짙은 빨강',
+    '한 손을 허리에 올림',
+    '얇은 검은 스타킹',
+  ],
+  [
+    '회색 크롭 후드집업, 검은 부츠컷 레깅스',
+    '베이지 어그 부츠',
+    '얇은 금목걸이',
+    '연한 베이지',
+    '한쪽 다리를 앞으로',
+    '아이스커피를 들고 있음',
+  ],
+];
+const AIR_EXAMPLES: typeof IMAGE_EXAMPLES = {
+  ...IMAGE_EXAMPLES,
+  person: IMAGE_EXAMPLES.person.map((example) =>
+    example.filter((_, index) => IMAGE_FIELDS.person[index]!.key !== 'face'),
+  ),
+  image: AIR_IMAGES,
+};
+/** The examples of a form, in the order of `imageFields`. */
+export const imageExamples = (kind: ImageFormKind, concept: PersonConcept): string[][] =>
+  (concept === 'air' ? AIR_EXAMPLES : IMAGE_EXAMPLES)[kind];
+
+/** The ground of a photo from above; its name is what the server gets. */
+export const FLOORS = [
+  { name: '아스팔트', url: asphalt },
+  { name: '보도블록', url: paving },
+  { name: '횡단보도', url: crosswalk },
+];
+
+/** When the subscription works again: the time alone for today. */
+export function limitTime(until: number, now: number): string {
+  const date = new Date(until);
+  const time = date.toLocaleTimeString('ko-KR', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return date.toDateString() === new Date(now).toDateString()
+    ? time
+    : `${date.getMonth() + 1}월 ${date.getDate()}일 ${time}`;
+}
+
 /** What staff typed and chose for a persona's images, kept while the board is open. */
 export interface ImageDraft {
   items: Record<ImageFormKind, ImageItems>;
+  /** The concept chosen for a new person; null is the saved person's. */
+  concept: PersonConcept | null;
   /** The candidates pressed last. */
   personId: string | null;
   placeId: string | null;
@@ -130,6 +197,9 @@ export interface ImageDraft {
   /** An image for a post: at a saved place, or at the typed one, and how the face is hidden. */
   spotId: string | null;
   spotText: string;
+  /** For a photo from above: one of `FLOORS`, or the typed ground when null. */
+  floor: string | null;
+  floorText: string;
   hide: FaceHide;
   hideText: string;
   /** The images chosen for a draft, in the order pressed. */
@@ -137,12 +207,15 @@ export interface ImageDraft {
 }
 export const emptyImageDraft: ImageDraft = {
   items: { person: {}, place: {}, image: {} },
+  concept: null,
   personId: null,
   placeId: null,
   placeName: '',
   photoName: '',
   spotId: null,
   spotText: '',
+  floor: FLOORS[0]!.name,
+  floorText: '',
   hide: 'none',
   hideText: '',
   picks: { ai: [], photo: [] },
@@ -156,6 +229,7 @@ export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   images: { ai: [], photo: [] },
   jobs: [],
   running: 0,
+  ways: START_WAYS,
 });
 
 /** A shelf's images with the ones being made, where each will be; those have no image yet. */
@@ -176,7 +250,11 @@ export function shelfSlides(
 }
 
 export type PersonaImageState =
-  { kind: 'loading' | 'none' | 'ready' } | { kind: 'failed'; message: string };
+  | { kind: 'loading' }
+  | { kind: 'none' }
+  /** `air`: the person has no places. */
+  | { kind: 'ready'; air: boolean }
+  | { kind: 'failed'; message: string };
 
 /** What the head of a column in image mode shows: no person yet is not the same as not knowing. */
 export function personaImageState(
@@ -192,7 +270,7 @@ export function personaImageState(
   if (problem) return { kind: 'failed', message: problem };
   if (!saved) return { kind: 'loading' };
   const person = saved.find((item) => item.personaId === persona.id)?.person;
-  return { kind: person ? 'ready' : 'none' };
+  return person ? { kind: 'ready', air: person.concept === 'air' } : { kind: 'none' };
 }
 
 /** What the person form starts from: the saved person's items over what the persona decides. */

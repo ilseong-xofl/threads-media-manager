@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ImageResult, ImageStudioView, PersonaImages } from '../shared/persona-images';
+import {
+  currentWays,
+  START_WAYS,
+  SUBSCRIPTION_LIMIT,
+  type ImageResult,
+  type ImageStudioView,
+  type PersonaImages,
+} from '../shared/persona-images';
 import { emptyImageDraft, emptyImageStudio, type ImageDraft } from './persona-image-model';
 import { useToast } from './toast';
 
@@ -15,6 +22,19 @@ export function usePersonaImages(needed: boolean) {
   const [studios, setStudios] = useState<Record<string, ImageStudioView>>({});
   /** Images being made for the employee; the last studio that arrived knows best. */
   const [running, setRunning] = useState(0);
+  /** How images can be made now, told by the last studio too; the time that passes ends a limit. */
+  const [lastWays, setWays] = useState(START_WAYS);
+  const [now, setNow] = useState(Date.now);
+  const ways = currentWays(lastWays, now);
+  useEffect(() => {
+    if (ways.until === null) return;
+    // Looks again every minute: a computer that slept, or a limit weeks away.
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      Math.min(Math.max(ways.until - Date.now(), 0), 60_000),
+    );
+    return () => clearTimeout(timer);
+  }, [ways.until, now]);
   const [drafts, setDrafts] = useState<Record<string, ImageDraft>>({});
   const reads = useRef(0);
   const refresh = useCallback(async () => {
@@ -31,6 +51,8 @@ export function usePersonaImages(needed: boolean) {
   const show = useCallback((studio: ImageStudioView) => {
     setStudios((now) => ({ ...now, [studio.personaId]: studio }));
     setRunning(studio.running);
+    setWays(studio.ways);
+    setNow(Date.now());
   }, []);
   useEffect(() => window.threadsMedia.onImageStudio(show), [show]);
   /** Runs one action; its failure shows as a toast, and so does `done` when it worked. */
@@ -39,6 +61,8 @@ export function usePersonaImages(needed: boolean) {
       const result = await action.catch(() => null);
       if (result?.status === 'cancelled') return false;
       if (result?.status !== 'ok') {
+        // The window says so beside its buttons, with the time.
+        if (result?.problem?.code === SUBSCRIPTION_LIMIT) return false;
         notify({
           error: true,
           message:
@@ -67,6 +91,8 @@ export function usePersonaImages(needed: boolean) {
     saved,
     problem,
     running,
+    ways,
+    now,
     refresh,
     open,
     run,

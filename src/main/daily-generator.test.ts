@@ -13,6 +13,7 @@ import { ViewError } from './collection';
 import {
   DailyGenerator,
   dailyArguments,
+  dailyItemsPrompt,
   parseDailyCaption,
   parseDailyComposition,
   parseDailyPosts,
@@ -368,7 +369,7 @@ describe('daily post generation', () => {
       process.emit('close', 0);
     });
     await expect(
-      generator.writeItems(persona, 'place', { today, avoid: ['안방 문 앞'] }),
+      generator.writeItems(persona, 'place', 'full', { today, avoid: ['안방 문 앞'] }),
     ).resolves.toEqual({ ...items, behind: '회색 현관문 검은 손잡이' });
     const [request] = requests;
     expect(request.args).not.toContain('--image');
@@ -380,7 +381,13 @@ describe('daily post generation', () => {
       avoid: ['안방 문 앞'],
     });
     for (const wrong of [{ ...items, wall: '' }, { ...items, wall: undefined }, { place: '거실' }])
-      expect(() => parseImageItems(wrong, 'place')).toThrow(ViewError);
+      expect(() => parseImageItems(wrong, 'place', 'full')).toThrow(ViewError);
+  });
+  it('leaves the face out from above, and poses only what the camera hand does not need', () => {
+    expect(dailyItemsPrompt('person', 'full')).toContain('face (얼굴)');
+    expect(dailyItemsPrompt('person', 'air')).not.toContain('face (얼굴)');
+    expect(dailyItemsPrompt('image', 'air')).toContain('the other hand and the legs');
+    expect(dailyItemsPrompt('image', 'full')).not.toContain('the other hand and the legs');
   });
   it('takes the gender and the age of a person from the persona, not from the answer', async () => {
     const written = Object.fromEntries(IMAGE_FIELDS.person.map(({ key }) => [key, '남성']));
@@ -389,7 +396,7 @@ describe('daily post generation', () => {
       process.emit('close', 0);
     });
     const write = (description: string) =>
-      generator.writeItems({ ...persona, description }, 'person', { today, avoid: [] });
+      generator.writeItems({ ...persona, description }, 'person', 'full', { today, avoid: [] });
     expect(await write('나이: 27세\n직업: 회사원')).toEqual({
       ...written,
       gender: '여성',

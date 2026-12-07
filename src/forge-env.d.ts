@@ -10,3 +10,8 @@ declare const TMM_USER_DATA_DIR: string;
 declare const TMM_GITHUB_REPOSITORY: string;
 
 declare const TMM_SERVICE_URL: string;
+
+declare module '*.jpg' {
+  const url: string;
+  export default url;
+}

@@ -201,6 +201,12 @@ export function codexCommand(): string {
   return process.platform === 'win32' ? 'codex.exe' : 'codex';
 }
 
+/** The errors of a `--json` run, which go to stdout among its other events. */
+const jsonErrors = (stdout: string) =>
+  stdout
+    .split('\n')
+    .filter((line) => /^\{"type":"(?:error|turn\.failed)"/.test(line))
+    .join('\n');
 function cliError(detail: string, missing = false): ViewError {
   if (missing)
     return new ViewError(
@@ -343,7 +349,7 @@ export function runProcess(
       else if (code !== 0)
         reject(
           cli
-            ? cliError(stderr)
+            ? cliError(args.includes('--json') ? `${stderr}\n${jsonErrors(stdout)}` : stderr)
             : new ViewError(
                 'caption_prepare',
                 '선택한 미디어를 준비하지 못했습니다. 저장 파일을 확인하세요.',

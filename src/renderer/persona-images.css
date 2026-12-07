@@ -68,6 +68,9 @@
 .persona-image-check {
   margin-left: auto;
 }
+.persona-image-heading > .persona-image-check + button {
+  margin-left: 0;
+}
 .persona-image-ask label {
   font-size: 13px;
   font-weight: 600;
@@ -446,6 +449,16 @@ button.persona-image-slide:focus-visible {
   font-size: 15px;
   word-break: keep-all;
 }
+/* Below the concepts it takes the height that is left. */
+.image-studio-settings:has(> section + .persona-image-box) {
+  display: flex;
+  flex-direction: column;
+}
+.image-studio-settings > section + button.persona-image-box {
+  flex: 1 0 auto;
+  height: auto;
+  margin-top: 0;
+}
 .image-studio .persona-image-heading.is-form {
   min-height: 32px;
 }
@@ -476,6 +489,40 @@ button.persona-image-slide:focus-visible {
 .image-studio .persona-image-heading .icon {
   width: 14px;
   height: 14px;
+}
+.image-studio-concepts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+button.image-studio-concept {
+  display: block;
+  min-width: 0;
+  margin: 1px;
+  padding: 9px 11px;
+  border: 1px solid #dfe2ec;
+  border-radius: 10px;
+  background: #fff;
+  color: #666c85;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  word-break: keep-all;
+}
+.image-studio-concept b {
+  display: block;
+  margin-bottom: 3px;
+  color: #30344a;
+  font-size: 13px;
+}
+button.image-studio-concept[aria-checked='true'] {
+  margin: 0;
+  border: 2px solid #5f9c86;
+  background: #eaf4ef;
+}
+.image-studio-concept[aria-checked='true'] b {
+  color: #2f6f5b;
 }
 .image-studio-places,
 .image-studio-hides {
@@ -558,9 +605,36 @@ button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
 .image-studio-bar button {
   min-height: 44px;
 }
-.image-studio-make button,
-.image-studio-angles > button {
-  width: 100%;
+/* The two ways to make an image, with the note about the limit above both. */
+.image-studio-ways {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 8px;
+}
+/* Below the angles, in sight also when they are scrolled. */
+.image-studio-ways.is-narrow {
+  position: sticky;
+  bottom: -14px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px 0 14px;
+  background: #f4f6f9;
+}
+.image-studio-ways button {
+  min-width: 0;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+.image-studio-ways p {
+  grid-column: 1 / -1;
+}
+.persona-image-limit {
+  color: #8a4b12;
+  font-size: 11.5px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.persona-image-ask .persona-image-limit {
+  margin-top: 8px;
 }
 button.image-studio-green {
   border-color: #2f6f5b;
@@ -612,11 +686,6 @@ button.image-studio-green:hover:not(:disabled) {
   padding: 0 20px 14px;
   border-left: 1px solid #e0e3e9;
   scrollbar-width: thin;
-}
-.image-studio-angles > button {
-  margin-top: 12px;
-  padding-inline: 4px;
-  white-space: nowrap;
 }
 /* As high as the form's, whatever it holds. */
 .image-studio-results .persona-image-heading {

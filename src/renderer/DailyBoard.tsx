@@ -853,8 +853,8 @@ function PersonaColumn({
         )}
         <div className="daily-column-actions">
           {mode === 'image' ? (
-            // Posts are written by hand in text mode only (2026-12-07). Images are made by the
-            // server, so ChatGPT writing a post does not hold them up.
+            // Posts are written by hand in text mode only (2026-12-07). ChatGPT writing a post does
+            // not hold images up.
             <>
               <button
                 type="button"
@@ -878,7 +878,7 @@ function PersonaColumn({
                 ) : (
                   <>
                     <Icon name="person" />
-                    {images.kind === 'none' ? '인물 정하기' : '인물·장소'}
+                    {images.kind === 'none' ? '인물 정하기' : images.air ? '인물' : '인물·장소'}
                   </>
                 )}
               </button>

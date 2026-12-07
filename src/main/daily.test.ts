@@ -2874,24 +2874,38 @@ describe('images of personas (2026-12-07)', () => {
       });
       return { outfit: '검은 코트' };
     });
-    const writing = daily.writeImageItems({ personaId: mom.id, kind: 'image' });
+    const writing = daily.writeImageItems({ personaId: mom.id, kind: 'image', concept: 'air' });
     await vi.waitFor(() => expect(writeItems).toHaveBeenCalled());
     expect(daily.active).toBe(true);
     expect((await daily.generate({ personaId: mom.id })).problem?.code).toBe('daily_busy');
-    expect((await daily.writeImageItems({ personaId: mom.id, kind: 'place' })).problem?.code).toBe(
-      'daily_busy',
-    );
+    expect(
+      (await daily.writeImageItems({ personaId: mom.id, kind: 'place', concept: 'air' })).problem
+        ?.code,
+    ).toBe('daily_busy');
     release();
     expect(await writing).toMatchObject({ status: 'ok', items: { outfit: '검은 코트' } });
-    expect(writeItems).toHaveBeenCalledWith(expect.objectContaining({ id: mom.id }), 'image', {
-      today: '2026-11-17',
-      avoid: ['검은 코트'],
-      looks: '성별: 여성',
-    });
-    for (const input of [{ personaId: mom.id }, { personaId: mom.id, kind: 'toString' }])
-      expect((await daily.writeImageItems(input)).status).toBe('error');
+    expect(writeItems).toHaveBeenCalledWith(
+      expect.objectContaining({ id: mom.id }),
+      'image',
+      'air',
+      {
+        today: '2026-11-17',
+        avoid: ['검은 코트'],
+        looks: '성별: 여성',
+      },
+    );
+    for (const input of [
+      { kind: 'image' },
+      { kind: 'toString', concept: 'air' },
+      { kind: 'image', concept: 'side' },
+    ])
+      expect((await daily.writeImageItems({ personaId: mom.id, ...input })).status).toBe('error');
     writeItems.mockRejectedValueOnce(new ViewError('daily_generation', '쓰지 못했습니다.'));
-    const failed = await daily.writeImageItems({ personaId: mom.id, kind: 'image' });
+    const failed = await daily.writeImageItems({
+      personaId: mom.id,
+      kind: 'image',
+      concept: 'air',
+    });
     expect([failed.problem?.code, failed.items]).toEqual(['daily_generation', undefined]);
     expect(daily.active).toBe(false);
   });

@@ -38,6 +38,7 @@ import {
   type ImageFormKind,
   type ImageItems,
   type ImageItemsResult,
+  type PersonConcept,
 } from '../shared/persona-images';
 import { ViewError } from './collection';
 import type { DailyMediaLibrary, StoredDailyMedia } from './daily-media';
@@ -134,6 +135,7 @@ interface Options {
   writeItems?(
     persona: DailyPersona,
     kind: ImageFormKind,
+    concept: PersonConcept,
     known: { today: string; avoid: string[]; looks?: string },
   ): Promise<ImageItems>;
   /** The images of personas not in a post yet (2026-12-07); left out where none are made. */
@@ -1767,8 +1769,9 @@ export class DailyController {
   async writeImageItems(input: unknown): Promise<ImageItemsResult> {
     if (
       !isObject(input) ||
-      !exactKeys(input, ['personaId', 'kind']) ||
+      !exactKeys(input, ['personaId', 'kind', 'concept']) ||
       !uuid(input.personaId) ||
+      (input.concept !== 'air' && input.concept !== 'full') ||
       typeof input.kind !== 'string' ||
       !Object.hasOwn(IMAGE_FIELDS, input.kind) ||
       !this.options.writeItems ||
@@ -1777,7 +1780,7 @@ export class DailyController {
       return this.respond(invalid);
     if (this.generating)
       return this.respond(() => fail('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
-    const { personaId } = input;
+    const { personaId, concept } = input;
     const kind = input.kind as ImageFormKind;
     const { writeItems: write, images } = this.options;
     let items: ImageItems | undefined;
@@ -1788,7 +1791,7 @@ export class DailyController {
         const before = await this.options.store.read(scope);
         const persona = before.personas.find((p) => p.id === personaId);
         if (!persona) return fail('daily_persona', '페르소나를 찾을 수 없습니다.');
-        items = await write(persona, kind, {
+        items = await write(persona, kind, concept, {
           today: localDate(new Date(this.now())),
           ...(await images.about(scope, personaId, kind)),
         });

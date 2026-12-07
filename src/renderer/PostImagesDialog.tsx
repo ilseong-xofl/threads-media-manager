@@ -11,13 +11,14 @@ import {
 import { Icon } from './Icon';
 import { ImageItemsForm, writingItems } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
-import { shelfSlides } from './persona-image-model';
+import { FLOORS, shelfSlides } from './persona-image-model';
 import {
   ImageChoice,
   ImageGrid,
   ImageSkeleton,
   ImageTabs,
   ImageTextDialog,
+  MakeButtons,
   PhotoBox,
   StudioPhoto,
 } from './persona-image-parts';
@@ -52,8 +53,10 @@ export function PostImagesDialog({
   }, [open, personaId]);
   const studio = images.studio(personaId);
   const draft = images.draft(personaId);
-  const { hide, hideText, spotText } = draft;
-  const places = images.of(personaId)?.places ?? [];
+  const { hide, hideText, spotText, floor, floorText } = draft;
+  const saved = images.of(personaId);
+  const concept = saved?.person?.concept ?? 'full';
+  const places = saved?.places ?? [];
   const spot = places.find((place) => place.id === draft.spotId);
   const shelf = studio.images[tab];
   const slides = shelfSlides(studio, tab);
@@ -101,119 +104,177 @@ export function PostImagesDialog({
           {tab === 'ai' ? (
             <>
               <div className="image-studio-settings">
-                <section>
-                  <div className="persona-image-heading is-form">
-                    <h4>장소</h4>
-                    <button type="button" onClick={onAddPlace}>
-                      <Icon name="plus" />
-                      장소 추가
-                    </button>
-                  </div>
-                  <div className="image-studio-places" role="group" aria-label="장소">
-                    <button
-                      type="button"
-                      className="image-studio-option"
-                      aria-pressed={!spot}
-                      onClick={() => images.edit(personaId, () => ({ spotId: null }))}
-                    >
-                      <span>
-                        <Icon name="edit" />
-                      </span>
-                      <b>직접 입력</b>
-                    </button>
-                    {places.map((place) => (
+                {concept === 'air' ? (
+                  <section>
+                    <div className="persona-image-heading is-form">
+                      <h4>바닥</h4>
+                    </div>
+                    <div className="image-studio-places" role="group" aria-label="바닥">
+                      {FLOORS.map(({ name, url }) => (
+                        <button
+                          key={name}
+                          type="button"
+                          className="image-studio-option"
+                          aria-pressed={floor === name}
+                          onClick={() => images.edit(personaId, () => ({ floor: name }))}
+                        >
+                          <span>
+                            <img src={url} alt="" draggable={false} />
+                          </span>
+                          <b>{name}</b>
+                        </button>
+                      ))}
                       <button
-                        key={place.id}
                         type="button"
                         className="image-studio-option"
-                        aria-pressed={place === spot}
-                        title={place.name}
-                        onClick={() => images.edit(personaId, () => ({ spotId: place.id }))}
+                        aria-pressed={floor === null}
+                        onClick={() => images.edit(personaId, () => ({ floor: null }))}
                       >
                         <span>
-                          <StudioPhoto url={place.url} />
+                          <Icon name="edit" />
                         </span>
-                        <b>{place.name}</b>
+                        <b>직접 입력</b>
                       </button>
-                    ))}
-                  </div>
-                  {!spot && (
-                    <input
-                      className="persona-image-text"
-                      aria-label="장소 직접 입력"
-                      value={spotText}
-                      maxLength={IMAGE_TEXT_LIMIT}
-                      autoComplete="off"
-                      placeholder="예: 커피숍 밖 테라스"
-                      onChange={(event) => {
-                        const { value } = event.target;
-                        images.edit(personaId, () => ({ spotText: value }));
-                      }}
-                    />
-                  )}
-                </section>
-                <section>
-                  <div className="persona-image-heading">
-                    <h4>얼굴 가리기</h4>
-                  </div>
-                  <div className="image-studio-hides" role="radiogroup" aria-label="얼굴 가리기">
-                    {(Object.keys(FACE_HIDES) as FaceHide[]).map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        role="radio"
-                        className="image-studio-option"
-                        aria-checked={hide === id}
-                        onClick={() => images.edit(personaId, () => ({ hide: id }))}
+                    </div>
+                    {floor === null && (
+                      <input
+                        className="persona-image-text"
+                        aria-label="바닥 직접 입력"
+                        value={floorText}
+                        maxLength={IMAGE_TEXT_LIMIT}
+                        autoComplete="off"
+                        placeholder="예: 낙엽이 깔린 산책로"
+                        onChange={(event) => {
+                          const { value } = event.target;
+                          images.edit(personaId, () => ({ floorText: value }));
+                        }}
+                      />
+                    )}
+                  </section>
+                ) : (
+                  <>
+                    <section>
+                      <div className="persona-image-heading is-form">
+                        <h4>장소</h4>
+                        <button type="button" onClick={onAddPlace}>
+                          <Icon name="plus" />
+                          장소 추가
+                        </button>
+                      </div>
+                      <div className="image-studio-places" role="group" aria-label="장소">
+                        <button
+                          type="button"
+                          className="image-studio-option"
+                          aria-pressed={!spot}
+                          onClick={() => images.edit(personaId, () => ({ spotId: null }))}
+                        >
+                          <span>
+                            <Icon name="edit" />
+                          </span>
+                          <b>직접 입력</b>
+                        </button>
+                        {places.map((place) => (
+                          <button
+                            key={place.id}
+                            type="button"
+                            className="image-studio-option"
+                            aria-pressed={place === spot}
+                            title={place.name}
+                            onClick={() => images.edit(personaId, () => ({ spotId: place.id }))}
+                          >
+                            <span>
+                              <StudioPhoto url={place.url} />
+                            </span>
+                            <b>{place.name}</b>
+                          </button>
+                        ))}
+                      </div>
+                      {!spot && (
+                        <input
+                          className="persona-image-text"
+                          aria-label="장소 직접 입력"
+                          value={spotText}
+                          maxLength={IMAGE_TEXT_LIMIT}
+                          autoComplete="off"
+                          placeholder="예: 커피숍 밖 테라스"
+                          onChange={(event) => {
+                            const { value } = event.target;
+                            images.edit(personaId, () => ({ spotText: value }));
+                          }}
+                        />
+                      )}
+                    </section>
+                    <section>
+                      <div className="persona-image-heading">
+                        <h4>얼굴 가리기</h4>
+                      </div>
+                      <div
+                        className="image-studio-hides"
+                        role="radiogroup"
+                        aria-label="얼굴 가리기"
                       >
-                        {FACE_HIDES[id]}
-                      </button>
-                    ))}
-                  </div>
-                  {hide === 'own' && (
-                    <input
-                      className="persona-image-text"
-                      aria-label="얼굴 가리는 방법"
-                      value={hideText}
-                      maxLength={IMAGE_TEXT_LIMIT}
-                      autoComplete="off"
-                      placeholder="예: 꽃다발로 얼굴을 가림"
-                      onChange={(event) => {
-                        const { value } = event.target;
-                        images.edit(personaId, () => ({ hideText: value }));
-                      }}
-                    />
-                  )}
-                </section>
+                        {(Object.keys(FACE_HIDES) as FaceHide[]).map((id) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="radio"
+                            className="image-studio-option"
+                            aria-checked={hide === id}
+                            onClick={() => images.edit(personaId, () => ({ hide: id }))}
+                          >
+                            {FACE_HIDES[id]}
+                          </button>
+                        ))}
+                      </div>
+                      {hide === 'own' && (
+                        <input
+                          className="persona-image-text"
+                          aria-label="얼굴 가리는 방법"
+                          value={hideText}
+                          maxLength={IMAGE_TEXT_LIMIT}
+                          autoComplete="off"
+                          placeholder="예: 꽃다발로 얼굴을 가림"
+                          onChange={(event) => {
+                            const { value } = event.target;
+                            images.edit(personaId, () => ({ hideText: value }));
+                          }}
+                        />
+                      )}
+                    </section>
+                  </>
+                )}
                 <ImageItemsForm
                   kind="image"
                   label="이미지 설명"
+                  concept={concept}
                   persona={persona}
                   daily={daily}
                   images={images}
                 />
               </div>
-              <div className="image-studio-bar image-studio-make">
-                <button
-                  type="button"
-                  className="image-studio-green"
+              <div className="image-studio-bar">
+                <MakeButtons
+                  images={images}
+                  label="이미지 만들기"
                   disabled={full || writingItems(daily, persona, 'image')}
                   title={wait}
-                  onClick={() =>
+                  onMake={(via) =>
                     void run(
                       window.threadsMedia.makeImage({
                         personaId,
-                        place: spot ? { id: spot.id } : { text: spotText },
-                        hide,
-                        hideText,
+                        via,
+                        ...(concept === 'air'
+                          ? { place: { text: floor ?? floorText }, hide: 'none', hideText: '' }
+                          : {
+                              place: spot ? { id: spot.id } : { text: spotText },
+                              hide,
+                              hideText,
+                            }),
                         items: draft.items.image,
                       }),
                     )
                   }
-                >
-                  <Icon name="sparkles" />
-                  이미지 만들기
-                </button>
+                />
               </div>
             </>
           ) : (
@@ -331,9 +392,12 @@ export function PostImagesDialog({
             </div>
           }
           limit={IMAGE_TEXT_LIMIT}
-          onSubmit={(pose) => {
+          images={images}
+          onSubmit={(pose, via) => {
             setPosing(null);
-            void run(window.threadsMedia.changeImagePose({ personaId, imageId: posing.id, pose }));
+            void run(
+              window.threadsMedia.changeImagePose({ personaId, via, imageId: posing.id, pose }),
+            );
           }}
           onClose={() => setPosing(null)}
         />

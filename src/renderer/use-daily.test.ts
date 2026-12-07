@@ -517,14 +517,14 @@ describe('daily replies window', () => {
     controller.setEnabled(true);
     const answer = deferred<DailyResult & { items?: Record<string, string> }>();
     api.writeImageItems.mockReturnValueOnce(answer.promise);
-    const writing = controller.writeItems('persona', 'place');
+    const writing = controller.writeItems('persona', 'place', 'full');
     expect(controller.getSnapshot().describing).toBe('persona:place');
     expect(await controller.generate('persona')).toBe(false);
     answer.resolve({ ...ok('written'), items: { place: '현관문 앞' } });
     expect(await writing).toEqual({ place: '현관문 앞' });
     expect(controller.getSnapshot().describing).toBeNull();
     api.writeImageItems.mockRejectedValueOnce(new Error('gone'));
-    expect(await controller.writeItems('persona', 'place')).toBeNull();
+    expect(await controller.writeItems('persona', 'place', 'full')).toBeNull();
   });
 
   it('sends the Korean of a caption with the text, and the AI mark only when it is on', async () => {

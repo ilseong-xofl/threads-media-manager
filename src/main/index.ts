@@ -42,6 +42,7 @@ import { removeFormerShortcuts } from './former-shortcuts';
 import { markReleaseNotesSeen, readSeenReleaseNotes } from './release-notes-store';
 import { RELEASE_NOTES, releaseNotesToShow } from '../shared/release-notes';
 import { configureRuntime } from './runtime';
+import { SubscriptionImages } from './subscription-image';
 import { configureAutoUpdates } from './updates';
 import { homedir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
@@ -312,7 +313,7 @@ const draftDeletions: PostDraftDeleteController = new PostDraftDeleteController(
 const chatGpt: CodexConnection = new CodexConnection(
   join(app.getPath('userData'), 'codex'),
   undefined,
-  () => captions.active || content.active || dailyGenerator.active,
+  () => captions.active || content.active || dailyGenerator.active || imageStudio.subscribing,
 );
 const dailyGenerator = new DailyGenerator(chatGpt);
 const captions = new CaptionGenerator(
@@ -322,14 +323,16 @@ const captions = new CaptionGenerator(
   chatGpt,
   (accountId) => daily.persona(accountId),
 );
+/** An image ChatGPT made opens and has a usual size. */
+const validGeneratedImage = (bytes: Buffer) => {
+  const image = nativeImage.createFromBuffer(bytes);
+  const { width, height } = image.getSize();
+  return !image.isEmpty() && width >= 256 && height >= 256 && width * height <= 40_000_000;
+};
 const content = new ContentGenerator(
   runtimeRoot,
   (root) => controller.refresh(root),
-  (bytes) => {
-    const image = nativeImage.createFromBuffer(bytes);
-    const { width, height } = image.getSize();
-    return !image.isEmpty() && width >= 256 && height >= 256 && width * height <= 40_000_000;
-  },
+  validGeneratedImage,
 );
 
 const localPosts: LocalPostController = new LocalPostController(
@@ -644,8 +647,9 @@ const mobilePublications: MobilePublicationsController = new MobilePublicationsC
 });
 const photoToJpeg = launchPhotoToJpeg(runtimeRoot);
 /** The people, places and images of personas (2026-12-07). */
-const imageStudio = new ImageStudio({
+const imageStudio: ImageStudio = new ImageStudio({
   client: serviceClient,
+  subscription: new SubscriptionImages(chatGpt, validGeneratedImage, app.getVersion()),
   userData: app.getPath('userData'),
   service: serviceOrigin ?? 'unconfigured',
   toJpeg: photoToJpeg,
@@ -689,7 +693,8 @@ const daily: DailyController = new DailyController({
     dailyGenerator.translateReplies(persona, post, replies),
   writeCaption: (persona, recentPosts, photos) =>
     dailyGenerator.writeCaption(persona, recentPosts, photos, photoToJpeg),
-  writeItems: (persona, kind, known) => dailyGenerator.writeItems(persona, kind, known),
+  writeItems: (persona, kind, concept, known) =>
+    dailyGenerator.writeItems(persona, kind, concept, known),
   images: imageStudio,
   openExternal: (url) => shell.openExternal(url, { activate: true }),
   media: dailyMedia,
@@ -1021,10 +1026,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
             [IPC.signIn, IPC.signOut, IPC.changePassword].some((c) => c === channel)
           )
             throw new Error('일상 글 작업이 끝난 뒤 계정 작업을 진행하세요.');
-          if (
-            imageStudio.active &&
-            [IPC.signIn, IPC.signOut, IPC.changePassword].some((c) => c === channel)
-          )
+          if (imageStudio.active && [IPC.signIn, IPC.changePassword].some((c) => c === channel))
             throw new Error('이미지 만들기가 끝난 뒤 계정 작업을 진행하세요.');
           if (channel === IPC.signIn || channel === IPC.changePassword) {
             if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'string')
@@ -1042,7 +1044,11 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
             // A refreshed token must reach this PC or the server before the session ends.
             if (managedAccountMutations > 0)
               throw new Error('계정 관리 작업이 끝난 뒤 로그아웃할 수 있습니다.');
-            return mutateAuth(() => serviceClient.signOut());
+            return mutateAuth(async () => {
+              // An image can take minutes; signing out stops it, as closing the app does.
+              await imageStudio.cancelAndWait();
+              return serviceClient.signOut();
+            });
           }
           if (authMutation) throw new Error('로그인 상태를 확인 중입니다.');
           const requestAuthGeneration = authGeneration;
@@ -1150,7 +1156,11 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
           if (channel.startsWith('tmm:chatgpt:')) {
             if (args.length) throw new Error('Unexpected arguments');
             if (channel === IPC.chatGptState) return chatGpt.state();
-            if (channel === IPC.loginChatGpt) return chatGpt.login();
+            if (channel === IPC.loginChatGpt) {
+              const result = await chatGpt.login();
+              if (result.status === 'ok') imageStudio.resetWays();
+              return result;
+            }
             if (channel === IPC.cancelChatGptLogin) return chatGpt.cancelLogin();
             if (channel === IPC.logoutChatGpt) return chatGpt.logout();
           }

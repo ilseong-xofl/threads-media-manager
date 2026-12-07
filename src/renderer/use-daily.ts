@@ -15,6 +15,7 @@ import type {
   ImageItems,
   ImageShelf,
   PersonaImageMethods,
+  PersonConcept,
 } from '../shared/persona-images';
 import { dailyNeedsTranslation } from './daily-model';
 import { useToast } from './toast';
@@ -341,12 +342,16 @@ export function createDailyController(
       return written ? (caption ?? null) : null;
     },
     /** Every item of an image form, or null when ChatGPT could not write them. */
-    async writeItems(personaId: string, kind: ImageFormKind): Promise<ImageItems | null> {
+    async writeItems(
+      personaId: string,
+      kind: ImageFormKind,
+      concept: PersonConcept,
+    ): Promise<ImageItems | null> {
       let items: ImageItems | undefined;
       const written = await call(
         'describe',
         async () => {
-          const result = await api.writeImageItems({ personaId, kind });
+          const result = await api.writeImageItems({ personaId, kind, concept });
           items = result.items;
           return result;
         },
