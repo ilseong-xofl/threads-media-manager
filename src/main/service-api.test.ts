@@ -213,6 +213,7 @@ describe('service login boundary reused from local-video-manager', () => {
     const base = 'https://admin.example.test/api/v1';
     for (const [args, method, path] of [
       [['list'], 'GET', '/persona-images'],
+      [['plan', id, { operation: 'images' }], 'POST', `/personas/${id}/image-plans`],
       [['uploads', id, { files: [] }], 'POST', `/personas/${id}/image-uploads`],
       [['person', id, { description: '' }], 'PUT', `/personas/${id}/person`],
       [['place', id, { name: '거실' }, place], 'PUT', `/personas/${id}/places/${place}`],
@@ -285,6 +286,7 @@ describe('service login boundary reused from local-video-manager', () => {
       for (const [status, code, expected, message] of [
         [409, 'IMAGE_NOT_CONFIGURED', 'IMAGE_NOT_CONFIGURED', '설정이 없습니다'],
         [422, 'IMAGE_REFUSED', 'IMAGE_REFUSED', '안전 기준'],
+        [409, 'IMAGE_CONCEPT', 'IMAGE_CONCEPT', '컨셉'],
         [429, 'IMAGE_LIMIT', 'IMAGE_LIMIT', '한도'],
         [504, 'IMAGE_TIMEOUT', 'IMAGE_TIMEOUT', '너무 길어'],
         [502, 'IMAGE_FAILED', 'IMAGE_FAILED', '만들지 못했습니다'],
@@ -321,7 +323,7 @@ describe('service login boundary reused from local-video-manager', () => {
       vi.useFakeTimers();
       try {
         const late = expect(make()).rejects.toMatchObject({ code: 'IMAGE_TIMEOUT' });
-        await vi.advanceTimersByTimeAsync(100_000);
+        await vi.advanceTimersByTimeAsync(190_000);
         await late;
       } finally {
         vi.useRealTimers();

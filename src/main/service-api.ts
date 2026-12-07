@@ -65,8 +65,8 @@ function accessState(value: unknown): AppAuthState {
 }
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-/** Google 75s < proxy 90s < this, which also covers the image's bytes. */
-const IMAGE_TIMEOUT = 100_000;
+/** OpenAI 150s < proxy 180s < this, which also covers the image's bytes. */
+const IMAGE_TIMEOUT = 190_000;
 /** Why a persona's image, person or place could not be made or saved (2026-12-07). */
 const imageMessages: Record<string, string> = {
   IMAGE_NOT_CONFIGURED: '서버에 이미지 생성 설정이 없습니다. 관리자에게 확인해 주세요.',
@@ -79,9 +79,11 @@ const imageMessages: Record<string, string> = {
   IMAGE_UNAVAILABLE: '이미지 생성을 쓰려면 서버 업데이트가 필요합니다. 관리자에게 확인해 주세요.',
   STORAGE_NOT_CONFIGURED: '서버의 파일 업로드 설정이 꺼져 있습니다. 관리자에게 확인해 주세요.',
   S3_NOT_CONFIGURED: '서버의 파일 업로드 설정이 꺼져 있습니다. 관리자에게 확인해 주세요.',
+  IMAGE_CONCEPT: '저장된 인물의 컨셉과 맞지 않는 설정입니다. 앱을 껐다 켜 주세요.',
   PERSONA_NOT_FOUND: '서버에서 페르소나를 찾지 못했습니다. 일상 화면을 확인해 주세요.',
 };
-export type PersonaImageOperation = 'list' | 'uploads' | 'person' | 'place' | 'delete-place';
+export type PersonaImageOperation =
+  'list' | 'plan' | 'uploads' | 'person' | 'place' | 'delete-place';
 export type ImageOperation =
   'person-candidates' | 'person-views' | 'place-candidates' | 'place-previews' | 'images';
 const IMAGE_OPERATIONS: ImageOperation[] = [
@@ -795,6 +797,7 @@ export class ServiceApiClient {
   /**
    * The people and places the server keeps for the signed-in user's personas, on fixed paths
    * (2026-12-07). `placeId` names a place and is chosen by this PC, so a repeated save is the same.
+   * `plan` is how to make an image with the employee's ChatGPT.
    */
   async personaImageRequest(
     context: ServiceBusinessContext,
@@ -802,6 +805,7 @@ export class ServiceApiClient {
     personaId?: string,
     body?: unknown,
     placeId?: string,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     this.assertBusinessContext(context);
     const saved = this.businessContexts.get(context)!;
@@ -810,6 +814,7 @@ export class ServiceApiClient {
     this.assertBusinessContext(context);
     const routes = {
       list: ['GET', '/api/v1/persona-images'],
+      plan: ['POST', `/api/v1/personas/${personaId}/image-plans`],
       uploads: ['POST', `/api/v1/personas/${personaId}/image-uploads`],
       person: ['PUT', `/api/v1/personas/${personaId}/person`],
       place: ['PUT', `/api/v1/personas/${personaId}/places/${placeId}`],
@@ -825,7 +830,14 @@ export class ServiceApiClient {
       throw new ServiceApiError('인물·장소 정보를 확인하세요.', 'VALIDATION_FAILED', 400);
     const [method, path] = routes[operation];
     // The server copies and checks the uploaded photos while a person or a place is saved.
-    const response = await this.request(path, method, saved.token, body, body ? 60_000 : undefined);
+    const response = await this.request(
+      path,
+      method,
+      saved.token,
+      body,
+      body ? 60_000 : undefined,
+      signal && AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+    );
     this.assertBusinessContext(context);
     if (!response.ok) {
       if (response.status === 401) {
@@ -839,7 +851,9 @@ export class ServiceApiClient {
           ? '인물·장소를 불러오지 못했습니다.'
           : operation === 'delete-place'
             ? '장소를 삭제하지 못했습니다.'
-            : '저장하지 못했습니다. 잠시 후 시도해 주세요.',
+            : operation === 'plan'
+              ? imageMessages.IMAGE_FAILED
+              : '저장하지 못했습니다. 잠시 후 시도해 주세요.',
       );
     }
     const result = response.status === 204 ? {} : await this.read(response);
