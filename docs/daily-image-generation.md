@@ -10,21 +10,20 @@
 
 실제 생성 시험에서 ChatGPT(Codex)의 사진이 나노바나나보다 나아 생성 방법을 바꾼다. 화면 시안 4장을 사용자가 확인했다.
 
-### 컨셉
+### 인물과 찍는 방식
 
-페르소나마다 [인물 정하기]에서 하나를 고른다. 인물과 함께 저장하고, 바꾸려면 인물을 다시 정한다.
+**인물은 한 사람이고, 항공샷·전신샷은 그 사람을 찍는 방식이다**(2026-12-07 밤, 사용자). 인물을 정할 때는 고르지 않고 이미지를 만들 때마다 고른다. 같은 인물로 두 방식을 오간다.
 
-| | 항공샷 (`air`) | 전신샷 (`full`) |
+- **기준 사진은 3장이다:** 정면 전신(`front`), 옆면 전신(`side`), 얼굴 확대(`face`). 모두 3:4다. 후보를 고르고 옆면과 얼굴 확대까지 만들어야 저장할 수 있다.
+
+| | 전신샷 (`full`, 기본) | 항공샷 (`air`) |
 |---|---|---|
-| 모습 | 야외에서 한 손으로 휴대폰을 높이 들고 위에서 내려찍는다. 얼굴은 화면 밖이다(턱과 입술 아래는 보여도 된다) | 머리부터 발끝까지 나온다. 얼굴은 보이거나 가린다 |
-| 인물 설명 | 얼굴 항목이 없다 | 10개 항목 |
-| 기준 사진 | 1장(`top`, 9:16). 후보를 고르면 바로 저장할 수 있다 | 3장(`front`·`side`·`back`, 3:4). 후보를 고르고 측면·후면까지 만들어야 저장할 수 있다 |
-| 게시글 이미지에서 고르는 것 | 바닥: 아스팔트(기본)·보도블록·횡단보도·직접 입력 | 장소와 얼굴 가리기(지금 그대로) |
-| 인물·장소 창 | 장소가 없다. 열 머리 버튼과 창 제목은 "인물"이다 | 지금 그대로 |
+| 모습 | 머리부터 발끝까지 나온다. 얼굴은 가리거나 보인다 | 한 손으로 휴대폰을 높이 들고 위에서 내려찍는다. 얼굴은 화면 밖이다(턱과 입술 아래는 보여도 된다) |
+| 고르는 것 | 장소와 얼굴 가리기 | 바닥: 아스팔트(기본)·보도블록·횡단보도·직접 입력 |
+| 보내는 기준 사진 | 3장 | 정면과 옆면 2장 |
 
-- 후보는 만든 컨셉에서만 보인다. 저장하면 두 컨셉의 후보를 모두 지운다. 컨셉을 바꿔도 저장된 장소는 지우지 않는다.
-- **인물의 느낌:** SNS에 올라오는 스타일리시하고 몸매가 좋은 성인 여성이다. 옷은 유행하고 몸의 선이 드러나는 것이다. 기준 사진부터 그렇게 입힌다. 예시와 [AI 생성]도 이 기준이다. 나이와 가족 기준은 아래와 같다.
-- 게시글 이미지는 항상 저장한 기준 사진으로 만든다. 기준 사진의 옷·배경·빛은 쓰지 않는다.
+- **얼굴 가리기:** 휴대폰(기본)·카메라·모자·뒷모습·가리지 않기·직접 입력 순서다.
+- 게시글 이미지는 항상 저장한 기준 사진으로 만든다. 기준 사진의 옷·배경·빛은 쓰지 않는다. 옷은 유행하고 몸의 선이 드러나는 것이다.
 
 ### 만드는 방법 두 가지
 
@@ -50,18 +49,16 @@
 | 경로 | 요청 | 답 |
 |---|---|---|
 | `POST /personas/:id/image-plans` (새로) | `{operation, input}`. `operation`은 `person-candidates` `person-views` `place-candidates` `place-previews` `images` 중 하나. `input`은 그 경로의 요청과 같고 사진 필드만 `true`다 | `{prompt, width, height, images:[{field} \| {url}]}`. `images`는 지시문의 번호 순서다. `field`는 `photo`·`front`·`current` 중 하나로 PC가 가진 사진이고, `url`은 저장된 사진의 S3 서명 링크다 |
-| `PUT /personas/:id/person` | `{concept, description, images:[{role, id, size, sha256}]}`. `air`는 `top` 1장, `full`은 `front`·`side`·`back` 3장 | `{version}` |
-| `GET /persona-images` | | `person`에 `concept`가 더해진다 |
-| `POST …/person-candidates` | `{concept, items}` 또는 `{concept, photo}` | 이미지 |
-| `POST …/person-views` | `{view:'side'\|'back', front, current?, request?}` | 이미지 |
-| `POST …/images` | 그대로. 인물이 `air`면 `place`는 `{text}`(바닥)이고 `hide`는 `none`이다 | 이미지 |
+| `PUT /personas/:id/person` | `{description, images:[{role, id, size, sha256}]}`. `front`·`side`·`face` 3장 | `{version}` |
+| `POST …/person-candidates` | `{items}` 또는 `{photo}` | 이미지 |
+| `POST …/person-views` | `{view:'side'\|'face', front, current?, request?}` | 이미지 |
+| `POST …/images` | `{shot:'full', place:{id}\|{text}, hide, hideText?, items}`, `{shot:'air', ground, items}`(`ground`는 빈 글이면 AI가 정한다) 또는 `{photo, pose}` | 이미지 |
 
 - 이미지를 답하는 다섯 경로는 API로 만들 때만 부른다. `image-plans`는 OpenAI 키가 없어도 되고 사용량에 적지 않는다.
-- `air` 인물에 장소 id, 얼굴 가리기, `place-previews`를 보내면 409 `IMAGE_CONCEPT`다.
 - 크기: 3:4는 1152×1536, 9:16은 1008×1792.
 - 시간: 서버가 OpenAI를 기다리는 시간 150초 < 프록시 180초(배포 전 확인) < PC 190초. 구독은 PC가 5분까지 기다린다.
 - 서버의 OpenAI: 사진이 있으면 `POST /v1/images/edits`(multipart `image[]`), 없으면 `POST /v1/images/generations`. `gpt-image-2.6-sunburst`, `quality: high`, `output_format: jpeg`. 키는 자동 답글과 같은 `OPENAI_API_KEY`(와 시험용 `OPENAI_BASE_URL`)다. `moderation_blocked`는 `IMAGE_REFUSED`, 429와 잔액 부족은 `IMAGE_LIMIT`, 401·403은 `IMAGE_NOT_CONFIGURED`다.
-- 나노바나나 코드와 `GEMINI_*` 설정은 뺀다. 0017은 아직 어느 서버에도 적용하지 않았으므로 그 파일을 고친다(`persona_person.concept`).
+- 나노바나나 코드와 `GEMINI_*` 설정은 뺀다. 0017은 아직 어느 서버에도 적용하지 않았으므로 그 파일을 고친다.
 - 출처(2026-12-07 확인): https://developers.openai.com/api/docs/guides/image-generation , https://developers.openai.com/api/docs/pricing , https://learn.chatgpt.com/docs/pricing
 - **배포 전 확인:** OpenAI 키의 Images 권한, 프로젝트 허용 모델에 `gpt-image-2.6-sunburst`, 조직 인증.
 
@@ -322,7 +319,7 @@ PC 로그인 전용이고 본인 페르소나만 다룬다. 큰 본문은 **PC �
 | `DELETE /personas/:id/places/:placeId` | | 204 |
 | `POST /personas/:id/image-plans` | `{operation, input}` | `{prompt, width, height, images:[{field} \| {url}]}` |
 | `POST …/person-candidates` | `{concept, items}` 또는 `{concept, photo}` | 이미지 |
-| `POST …/person-views` | `{view:'side'\|'back', front, current?, request?}` | 이미지 |
+| `POST …/person-views` | `{view:'side'\|'face', front, current?, request?}` | 이미지 |
 | `POST …/place-candidates` | `{items}` | 이미지 |
 | `POST …/place-previews` | `{photo}` | 이미지 |
 | `POST …/images` | `{place:{id}\|{text}, hide, hideText?, items}` 또는 `{photo, pose}` | 이미지 |
@@ -332,7 +329,7 @@ PC 로그인 전용이고 본인 페르소나만 다룬다. 큰 본문은 **PC �
 - **API로 만들 때 보내는 사진:** 만든 것, 불러온 것, 올린 것 모두 PC가 전송용 JPEG로 바꾼다(회전 바로잡기, 긴 변 2048px 이하, 1.5MB 이하, base64). 구독으로 만들 때는 줄이지 않고 ChatGPT에 붙인다. 초안에 붙는 파일과 [저장] 파일은 받은 그대로다.
 - **"이미지" 답:** `image/jpeg` 바이트, `no-store`.
 - **시간:** 서버가 OpenAI를 기다리는 시간 150초 < 프록시 180초(배포 전 확인) < PC 190초(본문까지). PC가 끊으면 OpenAI 요청도 취소한다.
-- **실패:** 409 `IMAGE_NOT_CONFIGURED`, 409 `IMAGE_CONCEPT`(컨셉에 없는 설정), 422 `IMAGE_REFUSED`(안전 필터), 429 `IMAGE_LIMIT`, 504 `IMAGE_TIMEOUT`, 502 `IMAGE_FAILED`, 503 `MIGRATION_REQUIRED`.
+- **실패:** 409 `IMAGE_NOT_CONFIGURED`, 422 `IMAGE_REFUSED`(안전 필터), 429 `IMAGE_LIMIT`, 504 `IMAGE_TIMEOUT`, 502 `IMAGE_FAILED`, 503 `MIGRATION_REQUIRED`.
 - **등록본:** `postKind`에 `image`, 선택 필드 `madeWithAi: true`. 켰을 때만 넣는다.
 - **`items`:** 영어 키 객체. 적은 항목만 넣고 모두 비면 `{}`다. 값은 앞뒤 공백을 뗀 한 줄 1~200자.
   - 인물: `gender` `age` `nationality` `height` `build` `face`(전신샷만) `skin` `hairLength` `hairStyle` `hairColor`
