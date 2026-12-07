@@ -243,7 +243,13 @@ button.persona-image-slide {
 button.persona-image-slide.is-tall {
   aspect-ratio: 9 / 16;
 }
-button.persona-image-slide.is-chosen {
+/* The border means chosen, so the mouse over a photo changes nothing. */
+button.persona-image-slide:hover:not(:disabled) {
+  border-color: transparent;
+  background: #e6e9ef;
+}
+button.persona-image-slide.is-chosen,
+button.persona-image-slide.is-chosen:hover:not(:disabled) {
   border-color: var(--accent);
 }
 button.persona-image-slide:focus-visible {
