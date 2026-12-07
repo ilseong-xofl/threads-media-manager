@@ -1,5 +1,6 @@
 import type { DailyPersona } from '../shared/daily';
 import {
+  IMAGE_FIELDS,
   describedItems,
   PERSON_GENDER,
   personaItems,
@@ -271,6 +272,13 @@ export function personaImageState(
 export const personItems = (persona: DailyPersona, saved: PersonaImages | null): ImageItems => ({
   ...personaItems(persona.description),
   ...describedItems(saved?.person?.description ?? ''),
+  gender: PERSON_GENDER,
+});
+
+/** The person form as a chosen candidate was made, with what it left empty left empty. */
+export const candidateItems = (description: string): ImageItems => ({
+  ...Object.fromEntries(IMAGE_FIELDS.person.map(({ key }) => [key, ''])),
+  ...describedItems(description),
   gender: PERSON_GENDER,
 });
 

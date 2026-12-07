@@ -1235,6 +1235,7 @@ export class ImageStudio {
         .map((person) => ({
           id: person.id,
           url: personUrl(person.id),
+          description: person.description,
           views: {
             side: person.side ? personUrl(person.side) : null,
             face: person.face ? personUrl(person.face) : null,

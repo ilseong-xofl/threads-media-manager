@@ -12,7 +12,7 @@ import {
   MakeButtons,
   StudioPhoto,
 } from './persona-image-parts';
-import { personItems } from './persona-image-model';
+import { candidateItems, personItems } from './persona-image-model';
 import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
@@ -154,9 +154,14 @@ export function PersonDialog({
                               name={`후보 ${number(person.id)}`}
                               chosen={person === chosen}
                               disabled={saving || (!!viewJob && person !== chosen)}
-                              onChoose={() =>
-                                images.edit(personaId, () => ({ personId: person.id }))
-                              }
+                              onChoose={() => {
+                                // Pressed again, what was changed in the form since stays.
+                                if (person === chosen) return;
+                                images.edit(personaId, ({ items }) => ({
+                                  personId: person.id,
+                                  items: { ...items, person: candidateItems(person.description) },
+                                }));
+                              }}
                             />
                             <button
                               type="button"

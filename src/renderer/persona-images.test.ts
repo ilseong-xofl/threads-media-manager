@@ -22,6 +22,7 @@ import {
   IMAGE_EXAMPLES,
   limitTime,
   personaImageState,
+  candidateItems,
   personItems,
   placeCrop,
   shelfSlides,
@@ -54,6 +55,7 @@ const saved: PersonaImages = {
 const candidate = (id: string, side: string | null = null, face: string | null = null) => ({
   id,
   url: id,
+  description: '성별: 여성',
   views: { side, face },
 });
 const daily = { writing: false, describing: null } as unknown as DailyState;
@@ -124,6 +126,9 @@ it('fills the person form with the saved description, and the rest from the pers
   });
   expect(described('성별: 여성')).toEqual({ gender: '여성', age: '27세' });
   expect(personItems(persona, null)).toEqual({ gender: '여성' });
+  // A chosen candidate fills all of it: nothing of the saved person stays.
+  const values = { ...described('나이: 32세\n키: 158cm'), ...candidateItems('나이: 38세') };
+  expect(values).toMatchObject({ gender: '여성', age: '38세', height: '' });
 });
 
 it('asks for a choice first, and saves a person only with both angles', () => {

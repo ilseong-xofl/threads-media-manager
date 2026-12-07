@@ -138,6 +138,8 @@ export interface UploadedPhoto {
 export interface PersonCandidate {
   id: string;
   url: string;
+  /** The items it was made with. */
+  description: string;
   views: Record<PersonView, string | null>;
 }
 export interface PlaceCandidate {
