@@ -51,6 +51,8 @@ export function PostImagesDialog({
   const personaId = persona.id;
   const { open, run } = images;
   const [drafting, setDrafting] = useState(false);
+  /** [포즈 변경] was just pressed here; the jobs tell it a moment later. */
+  const [asking, setAsking] = useState(false);
   /** The drafts made since the window opened. */
   const [drafted, setDrafted] = useState(0);
   /** The image [삭제] asks about; it keeps its name once it is gone from the list. */
@@ -73,9 +75,13 @@ export function PostImagesDialog({
   const used = made.filter((image) => inUse(image.mediaId));
   const picks = draft.picks.filter((id) => free.some((image) => image.id === id));
   const full = images.running >= IMAGE_JOB_LIMIT;
-  const wait = full
-    ? `이미지는 한 번에 ${IMAGE_JOB_LIMIT}장까지 만듭니다. 만드는 중인 이미지가 끝나면 누를 수 있습니다.`
-    : undefined;
+  // One new pose at a time, with nothing else made or deleted meanwhile (2026-12-08).
+  const posing = asking || making.some((job) => job.target !== null);
+  const wait = posing
+    ? '포즈를 바꾸는 중입니다. 끝나면 누를 수 있습니다.'
+    : full
+      ? `이미지는 한 번에 ${IMAGE_JOB_LIMIT}장까지 만듭니다. 만드는 중인 이미지가 끝나면 누를 수 있습니다.`
+      : undefined;
 
   const pick = (next: string[]) => images.edit(personaId, () => ({ picks: next }));
   function choose(id: string) {
@@ -110,7 +116,7 @@ export function PostImagesDialog({
           order={picks.indexOf(id) + 1}
           used={isUsed}
           disabled={drafting}
-          fixed={drafting}
+          fixed={drafting || posing}
           onChoose={() => choose(id)}
           onInfo={() => setReading(description)}
           onDelete={() => setDeleting({ id, name })}
@@ -119,11 +125,14 @@ export function PostImagesDialog({
             images={images}
             name={name}
             action="포즈 변경"
-            disabled={full || drafting}
+            disabled={full || posing || drafting}
             wait={wait}
-            onMake={(via) =>
-              void run(window.threadsMedia.changeImagePose({ personaId, via, imageId: id }))
-            }
+            onMake={(via) => {
+              setAsking(true);
+              void run(
+                window.threadsMedia.changeImagePose({ personaId, via, imageId: id }),
+              ).finally(() => setAsking(false));
+            }}
           />
         </CandidateCard>
       ),
@@ -310,7 +319,7 @@ export function PostImagesDialog({
               <MakeButtons
                 images={images}
                 label="이미지 생성"
-                disabled={full || writingItems(daily, persona)}
+                disabled={full || posing || writingItems(daily, persona)}
                 title={wait}
                 onMake={(via) =>
                   void run(

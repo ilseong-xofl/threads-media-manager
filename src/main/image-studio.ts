@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DAILY_MEDIA_SCHEME } from '../shared/contracts';
 import {
+  AI_CHOICE,
   currentWays,
   DESCRIBED_FIELDS,
   describedItems,
@@ -663,8 +664,7 @@ export class ImageStudio {
    */
   private sceneItems(personaId: string, scene: Scene): ImageItems {
     const shot = IMAGE_SHOTS[scene.shot];
-    const open = 'AI가 정함';
-    if (scene.shot === 'air') return { shot, ground: scene.ground || open };
+    if (scene.shot === 'air') return { shot, ground: scene.ground || AI_CHOICE };
     const { place, hide, hideText } = scene;
     const places = this.saved.find((item) => item.personaId === personaId)?.places;
     return {
@@ -672,15 +672,16 @@ export class ImageStudio {
       place:
         'id' in place
           ? (places?.find(({ id }) => id === place.id)?.name ?? '')
-          : place.text || open,
+          : place.text || AI_CHOICE,
       hide: FACE_HIDES[hide] + (hideText ? ` (${hideText})` : ''),
     };
   }
   changePose(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const { personaId, via, imageId } = makeInput(value, ['imageId']);
+      if (typeof imageId !== 'string') return invalid();
       const space = this.space(context.ownerId, personaId);
-      await this.job(space, via, { kind: 'image', target: null }, async (job) => {
+      await this.job(space, via, { kind: 'image', target: imageId }, async (job) => {
         // A copy, so that the image can go to the trash meanwhile. Its readers go by the content,
         // not by the name.
         const photo = newId();

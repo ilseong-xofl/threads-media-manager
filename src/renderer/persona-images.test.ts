@@ -107,7 +107,7 @@ it('tells no person apart from a list that is not known, and from a persona the 
   });
 });
 
-it('shows what a person or a place was made with, without what was left empty', () => {
+it('shows what was made with which items, and every item of an image', () => {
   const render = (kind: ImageFormKind, description: string) =>
     renderToStaticMarkup(createElement(ImageDetailDialog, { kind, description, onClose: vi.fn() }));
   const html = render('person', '성별: 여성\n키: 158cm\n머리 색: 검은색: 윤기');
@@ -120,7 +120,8 @@ it('shows what a person or a place was made with, without what was left empty', 
   const post = render('image', '찍는 방식: 전신샷\n얼굴 가리기: 직접 입력 (꽃다발)\n의상: 니트');
   for (const text of ['이미지 설명', '전신샷', '직접 입력 (꽃다발)', '<span>니트</span>'])
     expect(post).toContain(text);
-  expect(post).not.toContain('포즈:');
+  expect(post.match(/AI가 정함/g)).toHaveLength(5);
+  expect(post).toMatch(/의상:.*신발:.*액세서리:.*매니큐어:.*포즈:.*그 밖에:/);
   expect(render('place', '')).toContain('설명을 비워 두고 만든 후보입니다.');
 });
 
@@ -366,6 +367,21 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(full).toMatch(
     /aria-label="이미지 1 포즈 변경" title="이미지는 한 번에 4장까지[^>]*disabled/,
   );
+  // While a pose is changed nothing else is made or deleted; choosing and drafting go on.
+  const posing = render(
+    {
+      ...shown,
+      jobs: [{ id: 'new', kind: 'image', target: 'a' }],
+      ways: { until: null, api: true },
+    },
+    { picks: ['b'] },
+  );
+  for (const name of ['1 포즈 변경', '3 포즈 변경', '1 API 포즈 변경', '1 삭제', '3 삭제'])
+    expect(posing).toMatch(new RegExp(`aria-label="이미지 ${name}"[^>]*disabled`));
+  for (const name of ['이미지 생성', 'API 생성'])
+    expect(button(posing, name)).toContain('disabled');
+  expect(posing).not.toMatch(/aria-label="이미지 1( 정보)?"[^>]*disabled/);
+  expect(button(posing, '초안 만들기')).not.toContain('disabled');
   const limited = render({ ...shown, ways: { until: NOW + 1, api: true } });
   expect(limited).toMatch(/aria-label="이미지 1 포즈 변경"[^>]*disabled/);
   expect(limited).toMatch(/aria-label="이미지 1 API 포즈 변경"/);

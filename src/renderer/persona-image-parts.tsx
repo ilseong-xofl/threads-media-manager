@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
+  AI_CHOICE,
   DESCRIBED_FIELDS,
   describedItems,
+  IMAGE_FIELDS,
   type ImageFormKind,
   type ImageVia,
 } from '../shared/persona-images';
@@ -334,7 +336,9 @@ export function ImageDetailDialog({
   description: string;
   onClose(): void;
 }) {
-  const items = describedItems(kind, description);
+  // An image shows each of its items, also one left empty (2026-12-08).
+  const empty = kind === 'image' ? IMAGE_FIELDS.image.map(({ key }) => [key, AI_CHOICE]) : [];
+  const items = { ...Object.fromEntries(empty), ...describedItems(kind, description) };
   return (
     <ManagedThreadsActionDialog
       title={DETAIL_TITLES[kind]}
