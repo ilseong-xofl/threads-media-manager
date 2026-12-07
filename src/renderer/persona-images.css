@@ -232,7 +232,7 @@ button.persona-image-slide.is-used {
   top: 12px;
   bottom: auto;
 }
-.persona-image-candidate button.is-info:has(+ .is-zoom) {
+.persona-image-candidate button.daily-icon-button.is-info:not(.is-zoom) {
   right: 48px;
 }
 .persona-image-candidate button.daily-icon-button,

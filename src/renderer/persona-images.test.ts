@@ -148,6 +148,7 @@ it('starts with the first candidate, and saves a person only with both angles', 
     '옆면</span>',
     '얼굴 확대</span>',
     '후보 1 정보',
+    '후보 1 확대',
     '후보 1 삭제',
   ])
     expect(all).toContain(text);
@@ -260,7 +261,13 @@ it('starts with the first place and its name, and saves one only with a name', (
   expect(start).not.toMatch(/value="[^"]/);
   expect(button(start, '저장')).toContain('disabled');
   const all = render({ places });
-  for (const text of ['2곳</span>', '후보 1 정보', '후보 2 삭제', 'value="안방 문 앞"'])
+  for (const text of [
+    '2곳</span>',
+    '후보 1 정보',
+    '후보 1 확대',
+    '후보 2 삭제',
+    'value="안방 문 앞"',
+  ])
     expect(all).toContain(text);
   expect(all).toMatch(/aria-checked="true" aria-label="후보 1"/);
   expect(button(all, '저장')).not.toContain('disabled');

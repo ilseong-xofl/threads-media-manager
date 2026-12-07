@@ -230,11 +230,10 @@ export function ImageChoice({
     </button>
   );
 }
-/** A photo to choose, with what it was made with and a way to delete it. */
+/** A photo to choose, with what it was made with, a larger view and a way to delete it. */
 export function CandidateCard({
   fixed,
   onInfo,
-  onZoom,
   onDelete,
   children,
   ...choice
@@ -242,12 +241,11 @@ export function CandidateCard({
   /** It cannot be deleted now. */
   fixed: boolean;
   onInfo(): void;
-  /** Shows it large, from a button in the corner. */
-  onZoom?(): void;
   onDelete(): void;
   /** More to press on the photo. */
   children?: ReactNode;
 }) {
+  const [zoomed, setZoomed] = useState(false);
   return (
     <div className="persona-image-candidate">
       <ImageChoice {...choice} />
@@ -260,17 +258,15 @@ export function CandidateCard({
       >
         <Icon name="notice" />
       </button>
-      {onZoom && (
-        <button
-          type="button"
-          className="daily-icon-button is-info is-zoom"
-          aria-label={`${choice.name} 확대`}
-          title="확대"
-          onClick={onZoom}
-        >
-          <Icon name="zoom" />
-        </button>
-      )}
+      <button
+        type="button"
+        className="daily-icon-button is-info is-zoom"
+        aria-label={`${choice.name} 확대`}
+        title="확대"
+        onClick={() => setZoomed(true)}
+      >
+        <Icon name="zoom" />
+      </button>
       {children}
       <button
         type="button"
@@ -282,19 +278,14 @@ export function CandidateCard({
       >
         <Icon name="trash" />
       </button>
+      {zoomed && (
+        <ImageZoomDialog url={choice.url} name={choice.name} onClose={() => setZoomed(false)} />
+      )}
     </div>
   );
 }
 /** A photo as large as the window allows; a press anywhere or Esc closes it. */
-export function ImageZoomDialog({
-  url,
-  name,
-  onClose,
-}: {
-  url: string;
-  name: string;
-  onClose(): void;
-}) {
+function ImageZoomDialog({ url, name, onClose }: { url: string; name: string; onClose(): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Closed while still in the page, so that the focus goes back to the button pressed.
   useLayoutEffect(() => {
