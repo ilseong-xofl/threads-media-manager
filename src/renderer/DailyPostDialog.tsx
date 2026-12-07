@@ -225,7 +225,9 @@ export function DailyPostDialog({
                   placeholder="선택 · 예: Mom Threads"
                   onChange={(event) => setTopic(event.target.value)}
                 />
-                <p className="daily-form-note">글에 붙일 Threads 토픽입니다.</p>
+                {postKind !== 'image' && (
+                  <p className="daily-form-note">글에 붙일 Threads 토픽입니다.</p>
+                )}
               </div>
             </div>
           )}

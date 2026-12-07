@@ -621,6 +621,10 @@ button.daily-card-translate:hover:not(:disabled) {
   min-width: 0;
   gap: 8px;
 }
+/* An image post has no kind to choose: its topic takes the row (2026-12-07, the user's call). */
+.daily-post-topic:only-child {
+  grid-column: 1 / -1;
+}
 .daily-form .daily-post-topic label {
   margin-top: 0;
 }
