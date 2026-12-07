@@ -234,7 +234,7 @@ export interface PersonaImageMethods {
   ): Promise<ImageResult>;
   /** Deletes a candidate with its angles from this PC; not while it is saved or its angles made. */
   deletePersonCandidate(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
-  /** Keeps a candidate's photos on the server as the persona's person; the candidates stay. */
+  /** Keeps a candidate's photos on the server as the persona's person; the others stay candidates. */
   savePerson(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   makePlaceCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
   /** Puts the saved person into a place to look at. Made once for each place. */

@@ -95,7 +95,7 @@ export interface ImageStudioOptions extends DailyFileTools {
  * same on every try.
  */
 interface StoredStudio {
-  /** Kept until staff delete them, also once one is saved (2026-12-07). */
+  /** Kept until staff delete them (2026-12-07). */
   people: {
     id: string;
     /** The items it was made with, as the server keeps them. */
@@ -103,6 +103,8 @@ interface StoredStudio {
     /** The other angles. */
     side?: string;
     face?: string;
+    /** The persona whose person it is now: no candidate until that persona takes another. */
+    usedBy?: string;
   }[];
   places: { id: string; place: string; preview?: string }[];
   /** `cut` is the part last used as the place, kept so that a repeated save is the same save. */
@@ -376,10 +378,11 @@ export class ImageStudio {
     await Promise.allSettled([...this.pending]);
     this.closing = new AbortController();
   }
-  /** Deletes what a removed persona had here; the people stay. */
+  /** Deletes what a removed persona had here; its person is a candidate again. */
   async remove(scope: DailyScope, personaId: string): Promise<void> {
     const { directory } = this.space(scope.ownerId, personaId);
     await this.serial(() => rm(directory, { recursive: true, force: true }));
+    await this.use(this.space(scope.ownerId, personaId, PEOPLE), null);
   }
 
   /** The image behind a `threads-daily://file/<id>` address, or null when it is not one of these. */
@@ -464,6 +467,14 @@ export class ImageStudio {
       await this.personJob(space, via, kind, (job) => this.makeView(context, job, view, wanted));
     });
   }
+  /** Takes a candidate off the list as the persona's person, and puts the one before it back. */
+  private use(space: Space, id: string | null): Promise<void> {
+    return this.update(space, ({ people }) => {
+      for (const person of people)
+        if (person.id === id) person.usedBy = space.personaId;
+        else if (person.usedBy === space.personaId) delete person.usedBy;
+    });
+  }
   /** The people are one list, so one of them or of their angles is made at a time. */
   private personJob(...[space, via, kind, work]: Parameters<ImageStudio['job']>): Promise<void> {
     if (this.making(space, 'person', 'view'))
@@ -534,6 +545,8 @@ export class ImageStudio {
             description,
             images: uploaded.map((file, index) => ({ role: PERSON_ROLES[index], ...file })),
           });
+          await this.use(space, id);
+          this.announce(space);
         } finally {
           this.savingPeople.delete(saving);
         }
@@ -1217,14 +1230,16 @@ export class ImageStudio {
       images.map(({ id, ext, name }) => ({ id, url: url(id, ext), loaded: name !== undefined }));
     return {
       personaId,
-      people: studio.people.map((person) => ({
-        id: person.id,
-        url: personUrl(person.id),
-        views: {
-          side: person.side ? personUrl(person.side) : null,
-          face: person.face ? personUrl(person.face) : null,
-        },
-      })),
+      people: studio.people
+        .filter((person) => !person.usedBy)
+        .map((person) => ({
+          id: person.id,
+          url: personUrl(person.id),
+          views: {
+            side: person.side ? personUrl(person.side) : null,
+            face: person.face ? personUrl(person.face) : null,
+          },
+        })),
       places: studio.places.map((place) => ({
         id: place.id,
         url: url(place.id),

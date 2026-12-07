@@ -277,7 +277,7 @@ describe('people', () => {
     expect(await t.peopleFiles()).toEqual([]);
   });
 
-  it('saves the three photos and keeps every candidate; a repeated save sends the same', async () => {
+  it('saves the three photos and takes only that candidate off the list; a repeated save sends the same', async () => {
     const t = await setup();
     await t.studio.makePersonCandidate({
       personaId,
@@ -307,15 +307,25 @@ describe('people', () => {
         images: ['front', 'side', 'face'].map((role, index) => ({ role, ...files[index] })),
       },
     ]);
-    expect((await t.view()).people).toHaveLength(2);
-    expect(await t.peopleFiles()).toHaveLength(4);
-    // Another persona takes the same one.
+    const ids = async (of = personaId) => (await t.view(of)).people.map(({ id }) => id);
+    const [second] = await ids();
+    expect(await ids(randomUUID())).toEqual([second]);
+    // The persona takes the other one: the first is a candidate again, with its angles.
+    await t.studio.makePersonViews({ personaId, via, candidateId: second });
+    expect(await t.studio.savePerson({ personaId, candidateId: second })).toMatchObject({
+      status: 'ok',
+    });
+    expect(await ids()).toEqual([candidateId]);
+    expect(await t.peopleFiles()).toHaveLength(6);
+    // Another persona can take it.
     const other = randomUUID();
-    expect((await t.view(other)).people).toEqual((await t.view()).people);
     expect(await t.studio.savePerson({ personaId: other, candidateId })).toMatchObject({
       status: 'ok',
     });
     expect(t.personaImageRequest.mock.lastCall!.slice(1)).toEqual(['person', other, person[3]]);
+    expect(await ids()).toEqual([]);
+    await t.studio.remove({ service: 'https://admin.example.test', ownerId: 'employee-a' }, other);
+    expect(await ids()).toEqual([candidateId]);
   });
 
   it('shows a person being made to every persona and makes one at a time, but holds up no place', async () => {
