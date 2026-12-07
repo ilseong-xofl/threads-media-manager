@@ -303,11 +303,14 @@ button.persona-image-slide.is-used {
   left: 12px;
   padding: 3px 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.5);
   color: #17202e;
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
+}
+.is-used .persona-image-tag {
+  background: rgba(255, 255, 255, 0.88);
 }
 .persona-image-skeleton {
   aspect-ratio: 3 / 4;
