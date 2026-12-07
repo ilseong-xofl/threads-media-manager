@@ -32,7 +32,7 @@ export interface MobilePublication {
    * Daily posts (2026-11-30): the kind the send carried, null for a send without one. Absent from
    * servers before kinds.
    */
-  postKind?: 'daily' | 'ad' | null;
+  postKind?: 'daily' | 'ad' | 'image' | null;
 }
 export interface PendingMobilePublication {
   requestId: string;

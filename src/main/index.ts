@@ -658,6 +658,19 @@ const imageStudio = new ImageStudio({
     });
     return choice.canceled || !(await serviceAccess.allowed()) ? null : choice.filePaths[0];
   },
+  workFolder: () => controller.root,
+  pickImages: async (folder) => {
+    if (!window || !(await serviceAccess.allowed())) return null;
+    const choice = await dialog.showOpenDialog(window, {
+      title: '이미지 불러오기',
+      buttonLabel: '이미지 선택',
+      defaultPath: folder,
+      filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+      properties: ['openFile', 'multiSelections', 'dontAddToRecent'],
+    });
+    return choice.canceled || !(await serviceAccess.allowed()) ? null : choice.filePaths;
+  },
+  webpToPng: (source, target) => webpToPng(source, target),
   onChange: (studio) => {
     if (window && !window.webContents.isDestroyed())
       window.webContents.send(IMAGE_STUDIO_CHANGED, studio);
@@ -673,11 +686,7 @@ const daily: DailyController = new DailyController({
   composeAnswer: (persona, korean) => dailyGenerator.composeAnswer(persona, korean),
   translateReplies: (persona, post, replies) =>
     dailyGenerator.translateReplies(persona, post, replies),
-  writeItems: (persona, kind, today) =>
-    dailyGenerator.writeItems(persona, kind, {
-      today,
-      avoid: kind === 'place' ? imageStudio.places(persona.id) : [],
-    }),
+  writeItems: (persona, kind, known) => dailyGenerator.writeItems(persona, kind, known),
   images: imageStudio,
   openExternal: (url) => shell.openExternal(url, { activate: true }),
   media: dailyMedia,

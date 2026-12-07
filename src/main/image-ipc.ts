@@ -16,6 +16,11 @@ export interface ImageActions {
   deletePlace: Action;
   pickPhoto: Action;
   addPhoto: Action;
+  makeImage: Action;
+  changePose: Action;
+  saveImage: Action;
+  pickImages: Action;
+  addImages: Action;
 }
 
 /** Called only after the main frame and service-access checks. No arbitrary endpoint IPC. */
@@ -54,6 +59,16 @@ export function handleImageRequest(
       return images.pickPhoto(args[0]);
     case IPC.addImagePhoto:
       return images.addPhoto(args[0]);
+    case IPC.makeImage:
+      return images.makeImage(args[0]);
+    case IPC.changeImagePose:
+      return images.changePose(args[0]);
+    case IPC.saveImage:
+      return images.saveImage(args[0]);
+    case IPC.pickImages:
+      return images.pickImages(args[0]);
+    case IPC.addImages:
+      return images.addImages(args[0]);
     default:
       throw new Error('Unknown image request');
   }

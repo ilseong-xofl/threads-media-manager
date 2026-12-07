@@ -122,9 +122,13 @@ interface Options {
     replies: { id: string; text: string }[],
   ): Promise<{ id: string; korean: string }[]>;
   /** Writes every item of an image form for the persona. Throws a readable ViewError. */
-  writeItems?(persona: DailyPersona, kind: ImageFormKind, today: string): Promise<ImageItems>;
-  /** The images of personas not saved yet (2026-12-07); left out where none are made. */
-  images?: Pick<ImageStudio, 'busy' | 'remove'>;
+  writeItems?(
+    persona: DailyPersona,
+    kind: ImageFormKind,
+    known: { today: string; avoid: string[]; looks?: string },
+  ): Promise<ImageItems>;
+  /** The images of personas not in a post yet (2026-12-07); left out where none are made. */
+  images?: Pick<ImageStudio, 'busy' | 'remove' | 'about' | 'chosen' | 'clear'>;
   /** Opens an https address in the user's browser. */
   openExternal(url: string): Promise<void>;
   now?: () => Date;
@@ -1702,14 +1706,15 @@ export class DailyController {
       !uuid(input.personaId) ||
       typeof input.kind !== 'string' ||
       !Object.hasOwn(IMAGE_FIELDS, input.kind) ||
-      !this.options.writeItems
+      !this.options.writeItems ||
+      !this.options.images
     )
       return this.respond(invalid);
     if (this.generating)
       return this.respond(() => fail('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
     const { personaId } = input;
     const kind = input.kind as ImageFormKind;
-    const write = this.options.writeItems;
+    const { writeItems: write, images } = this.options;
     let items: ImageItems | undefined;
     this.describing = true;
     try {
@@ -1718,7 +1723,10 @@ export class DailyController {
         const before = await this.options.store.read(scope);
         const persona = before.personas.find((p) => p.id === personaId);
         if (!persona) return fail('daily_persona', '페르소나를 찾을 수 없습니다.');
-        items = await write(persona, kind, localDate(new Date(this.now())));
+        items = await write(persona, kind, {
+          today: localDate(new Date(this.now())),
+          ...(await images.about(scope, personaId, kind)),
+        });
         this.assert(context);
         return this.options.store.read(scope);
       });
@@ -1726,6 +1734,68 @@ export class DailyController {
     } finally {
       this.describing = false;
     }
+  }
+
+  /**
+   * Makes a draft without text from images of the image window (2026-12-07). The images stay there
+   * until the draft is kept; then the rest of their shelf goes.
+   */
+  async createImageDraft(input: unknown): Promise<DailyResult> {
+    const { images, media } = this.options;
+    if (
+      !isObject(input) ||
+      !exactKeys(input, ['personaId', 'shelf', 'imageIds']) ||
+      !uuid(input.personaId) ||
+      (input.shelf !== 'ai' && input.shelf !== 'photo') ||
+      !mediaInput(input.imageIds) ||
+      !input.imageIds?.length ||
+      !images ||
+      !media
+    )
+      return this.respond(invalid);
+    const { personaId, shelf, imageIds } = input;
+    // A post being written in another language still needs its own attachments.
+    if (this.composing || this.mutating)
+      return this.respond(() => fail('daily_busy', '진행 중인 작업이 끝난 뒤 시도하세요.'));
+    let scope: DailyScope | undefined;
+    let selectionId: string | null = null;
+    let ids: string[] = [];
+    let shown: string[] = [];
+    const staged = await this.respond(async (context) => {
+      scope = this.scope(context);
+      const chosen = await images.chosen(scope, personaId, shelf, imageIds);
+      const { files } = chosen;
+      shown = chosen.shown;
+      const result = await media.add(
+        scope,
+        { room: DAILY_MEDIA_LIMIT, paths: files.map((file) => file.path) },
+        files.map((file) => file.name),
+      );
+      if (!result.selectionId)
+        return fail(
+          result.problem?.code ?? 'daily_media_failed',
+          result.problem?.message ?? '사진을 첨부하지 못했습니다. 잠시 후 시도해 주세요.',
+        );
+      selectionId = result.selectionId;
+      ids = result.media.map((file) => file.id);
+      this.assert(context);
+      return this.options.store.read(scope);
+    });
+    const result =
+      staged.status === 'ok'
+        ? await this.addPost({
+            personaId,
+            text: '',
+            fromKorean: false,
+            postKind: 'image',
+            media: ids,
+            selectionId,
+          })
+        : staged;
+    if (scope && result.status === 'ok')
+      await images.clear(scope, personaId, shelf, shown).catch(() => {});
+    else if (scope && selectionId) await media.discard(scope, { selectionId });
+    return result;
   }
 
   /**
@@ -1753,7 +1823,8 @@ export class DailyController {
       (input.selectionId !== undefined && !mediaId(input.selectionId))
     )
       return this.respond(invalid);
-    if (this.generating)
+    // An image draft holds nothing ChatGPT is writing, so it is added meanwhile (2026-12-07).
+    if (input.postKind === 'image' && !input.fromKorean ? this.composing : this.generating)
       return this.respond(() => fail('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
     // Checked before ChatGPT is asked to write a Korean draft in the persona's language.
     const topic = typeof input.topic === 'string' ? dailyTopicValue(input.topic) : '';

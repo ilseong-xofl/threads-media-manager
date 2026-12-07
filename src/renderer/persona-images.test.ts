@@ -7,12 +7,14 @@ import { PersonDialog } from './PersonDialog';
 import { PersonaImageRow } from './PersonaImageRow';
 import { PersonaPlacesDialog } from './PersonaPlacesDialog';
 import { PlaceDialog } from './PlaceDialog';
+import { PostImagesDialog } from './PostImagesDialog';
 import {
   emptyImageDraft,
   emptyImageStudio,
   IMAGE_EXAMPLES,
   personaImageState,
   placeCrop,
+  shelfSlides,
   type ImageDraft,
 } from './persona-image-model';
 import type { DailyState } from './use-daily';
@@ -40,6 +42,7 @@ const daily = { writing: false, describing: null } as unknown as DailyState;
 const images = (studio: Partial<ImageStudioView> = {}, draft: Partial<ImageDraft> = {}) =>
   ({
     problem: null,
+    running: studio.running ?? 0,
     of: () => saved,
     studio: () => ({ ...emptyImageStudio('persona'), ...studio }),
     draft: () => ({ ...emptyImageDraft, ...draft }),
@@ -133,4 +136,43 @@ it('shows the saved photos, the places and a way to add one', () => {
   expect(html).toContain('인물 1명 · 장소 1곳');
   for (const text of ['전신 앞', '얼굴 앞', '얼굴 옆', '안방 문 앞', '＋ 장소 추가'])
     expect(html).toContain(text);
+});
+
+it('shows an image being made where it will be', () => {
+  const image = (id: string, loaded = false) => ({ id, url: id, loaded });
+  const job = (id: string, target: string | null) =>
+    ({ id, kind: 'image', target, shelf: 'ai' }) as const;
+  const studio: ImageStudioView = {
+    ...emptyImageStudio('persona'),
+    images: { ai: [image('a'), image('b')], photo: [image('c', true)] },
+    jobs: [job('new', null), job('pose', 'a'), { id: 'x', kind: 'place', target: null }],
+  };
+  expect(shelfSlides(studio, 'ai').map((slide) => slide.id)).toEqual(['a', 'pose', 'b', 'new']);
+  expect(shelfSlides(studio, 'photo').map((slide) => slide.id)).toEqual(['c']);
+});
+
+it('numbers the chosen images, and makes a draft only with one', () => {
+  const ai = ['a', 'b', 'c'].map((id) => ({ id, url: id, loaded: false }));
+  const render = (...args: Parameters<typeof images>) =>
+    renderToStaticMarkup(
+      createElement(PostImagesDialog, { ...actions, images: images(...args), onAddPlace: vi.fn() }),
+    );
+  const start = render();
+  for (const text of ['미카 · 이미지 생성', '직접 입력', '안방 문 앞', '장소 추가', '가리지 않기'])
+    expect(start).toContain(text);
+  expect(button(start, '이미지 만들기')).not.toContain('disabled');
+  expect(button(start, '초안 만들기')).toContain('disabled');
+  const shown = { images: { ai, photo: [] } };
+  expect(render(shown)).toContain('3장 · 게시글에 올릴 사진을 누르세요');
+  // An image that is gone no longer counts.
+  const picked = render(shown, { picks: { ai: ['gone', 'c', 'a'], photo: [] } });
+  expect(picked).toContain('고른 사진 2장');
+  expect(picked.match(/persona-image-tick">[^<]*/g)).toEqual(
+    ['2', '', '1'].map((order) => `persona-image-tick">${order}`),
+  );
+  expect(button(picked, '초안 만들기')).not.toContain('disabled');
+  const full = render({ ...shown, running: 4 });
+  expect(button(full, '이미지 만들기')).toContain('disabled');
+  expect(button(full, '포즈 변경')).toContain('disabled');
+  expect(button(full, '저장')).not.toContain('disabled');
 });

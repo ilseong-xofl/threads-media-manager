@@ -104,13 +104,36 @@ export interface PlaceCandidate {
   /** The same place with the person in it, only to look at; null until it is made. */
   preview: string | null;
 }
+/** The two lists of the image window, each with its own choices: made by AI, or from files. */
+export type ImageShelf = 'ai' | 'photo';
+export interface PostImage {
+  id: string;
+  url: string;
+  /** Came from a file, so there is nothing to save. */
+  loaded: boolean;
+}
+/** How a post's image hides the face; the names are the server's. */
+export type FaceHide = 'none' | 'phone' | 'camera' | 'hat' | 'back' | 'own';
+export const FACE_HIDES: Record<FaceHide, string> = {
+  none: '가리지 않기',
+  phone: '휴대폰',
+  camera: '카메라',
+  hat: '모자',
+  back: '뒷모습',
+  own: '직접 입력',
+};
 /** One image being made. */
 export interface ImageJob {
   id: string;
-  kind: 'person' | 'view' | 'place' | 'preview';
-  /** The candidate whose angle or preview is made; null for an uploaded place. */
+  kind: 'person' | 'view' | 'place' | 'preview' | 'image';
+  /**
+   * The candidate whose angle or preview is made, or the image whose pose is changed; null for an
+   * uploaded place and for anything new.
+   */
   target: string | null;
   view?: PersonView;
+  /** Where a post's image will go. */
+  shelf?: ImageShelf;
 }
 /** The images one persona has on this PC that are not saved or used yet. */
 export interface ImageStudioView {
@@ -119,6 +142,8 @@ export interface ImageStudioView {
   personPhoto: UploadedPhoto | null;
   places: PlaceCandidate[];
   placePhoto: (UploadedPhoto & { preview: { crop: PhotoCrop; url: string } | null }) | null;
+  /** The images for posts, in the order shown. */
+  images: Record<ImageShelf, PostImage[]>;
   jobs: ImageJob[];
   /** Images being made for the employee, every persona counted. */
   running: number;
@@ -172,6 +197,27 @@ export interface PersonaImageMethods {
   pickImagePhoto(input: PersonaInput & { use: PhotoUse }): Promise<ImageResult>;
   /** Takes a dropped photo; the preload reads its native path. */
   addImagePhoto(input: PersonaInput & { use: PhotoUse; file: File }): Promise<ImageResult>;
+  /** One image of the saved person for a post, at a saved place or a typed one. */
+  makeImage(
+    input: PersonaInput & {
+      place: { id: string } | { text: string };
+      hide: FaceHide;
+      /** How the face is hidden, with `own`; empty leaves it to AI. */
+      hideText: string;
+      items: ImageItems;
+    },
+  ): Promise<ImageResult>;
+  /** The same image in another pose, put right after it. */
+  changeImagePose(input: PersonaInput & { imageId: string; pose: string }): Promise<ImageResult>;
+  /** Writes an image into the persona's folder in the work folder; `name` is the persona's. */
+  saveImage(input: PersonaInput & { imageId: string; name: string }): Promise<ImageResult>;
+  /** Opens the file picker in the persona's folder; the chosen images go to the `photo` shelf. */
+  pickImages(input: PersonaInput & { name: string }): Promise<ImageResult>;
+  addImages(input: PersonaInput & { files: File[] }): Promise<ImageResult>;
+  /** Makes a draft without text from the chosen images, in their order, and empties the shelf. */
+  createImageDraft(
+    input: PersonaInput & { shelf: ImageShelf; imageIds: string[] },
+  ): Promise<DailyResult>;
   onImageStudio(listener: (studio: ImageStudioView) => void): () => void;
   /** ChatGPT writes every item of a form for the persona. */
   writeImageItems(input: PersonaInput & { kind: ImageFormKind }): Promise<ImageItemsResult>;

@@ -45,6 +45,7 @@ function setup() {
     sendDailyAnswers: vi.fn(),
     cancelDailyAnswer: vi.fn(),
     writeImageItems: vi.fn(),
+    createImageDraft: vi.fn(),
   };
   const effects = { notify: vi.fn() };
   return { api, effects, controller: createDailyController(api, effects) };

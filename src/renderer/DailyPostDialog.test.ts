@@ -47,6 +47,12 @@ it('opens a draft on its own kind', () => {
   expect(render({ text: '예전 글', translation: null })).toMatch(selected('일상'));
 });
 
+it('keeps an image post what it is, with its topic (2026-12-07)', () => {
+  const html = render({ text: '', translation: null, postKind: 'image' });
+  expect(html).not.toContain('글 종류');
+  expect(html).toContain('토픽');
+});
+
 it('has no 글 종류 in an answer window', () => {
   const reply: DailyReply = {
     threadsId: '1',

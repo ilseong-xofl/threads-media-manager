@@ -5,6 +5,7 @@ import {
   type DailyMedia,
   type DailyPersona,
   type DailyPost,
+  type DailyPostKind,
   type DailyUpload,
   type SaveDailyPersonaInput,
 } from '../shared/daily';
@@ -18,6 +19,7 @@ import { PersonaImageRow } from './PersonaImageRow';
 import { PersonaPlacesDialog } from './PersonaPlacesDialog';
 import { PersonDialog } from './PersonDialog';
 import { PlaceDialog } from './PlaceDialog';
+import { PostImagesDialog } from './PostImagesDialog';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { MentManagerModal } from './MentManagerModal';
 import { useToast } from './toast';
@@ -63,8 +65,10 @@ type Dialog =
   | { kind: 'replies'; postId: string }
   | { kind: 'delete'; postId: string }
   | { kind: 'ments' }
-  /** 인물 정하기, 인물·장소 and 장소 추가 of a persona in image mode (2026-12-07). */
-  | { kind: 'person' | 'places' | 'place'; personaId: string };
+  /** 인물 정하기, 인물·장소 and 이미지 생성 of a persona in image mode (2026-12-07). */
+  | { kind: 'person' | 'places' | 'images'; personaId: string }
+  /** 장소 추가, and the window it goes back to. */
+  | { kind: 'place'; personaId: string; from: 'places' | 'images' };
 
 export function DailyBoard({
   daily,
@@ -198,7 +202,10 @@ export function DailyBoard({
       persona.id === (dialog?.kind === 'write' ? dialog.personaId : dialogPost?.personaId),
   );
   const imagePersona =
-    dialog?.kind === 'person' || dialog?.kind === 'places' || dialog?.kind === 'place'
+    dialog?.kind === 'person' ||
+    dialog?.kind === 'places' ||
+    dialog?.kind === 'images' ||
+    dialog?.kind === 'place'
       ? personas.find((persona) => persona.id === dialog.personaId)
       : undefined;
   const closeDialog = () => setDialog(null);
@@ -363,22 +370,32 @@ export function DailyBoard({
   } else if (dialog?.kind === 'ments') {
     dialogElement = <MentManagerModal onClose={closeDialog} />;
   } else if (imagePersona) {
-    const openPlaces = () => setDialog({ kind: 'places', personaId: imagePersona.id });
+    const personaId = imagePersona.id;
+    const addPlace = (from: 'places' | 'images') => () =>
+      setDialog({ kind: 'place', personaId, from });
     const shared = { persona: imagePersona, images };
     if (dialog?.kind === 'person')
       dialogElement = (
         <PersonDialog {...shared} daily={daily} onSaved={closeDialog} onClose={closeDialog} />
       );
-    else if (dialog?.kind === 'place')
+    else if (dialog?.kind === 'place') {
+      const back = () => setDialog({ kind: dialog.from, personaId });
+      dialogElement = <PlaceDialog {...shared} daily={daily} onSaved={back} onClose={back} />;
+    } else if (dialog?.kind === 'images')
       dialogElement = (
-        <PlaceDialog {...shared} daily={daily} onSaved={openPlaces} onClose={openPlaces} />
+        <PostImagesDialog
+          {...shared}
+          daily={daily}
+          onAddPlace={addPlace('images')}
+          onClose={closeDialog}
+        />
       );
     else
       dialogElement = (
         <PersonaPlacesDialog
           {...shared}
-          onPerson={() => setDialog({ kind: 'person', personaId: imagePersona.id })}
-          onAddPlace={() => setDialog({ kind: 'place', personaId: imagePersona.id })}
+          onPerson={() => setDialog({ kind: 'person', personaId })}
+          onAddPlace={addPlace('places')}
           onClose={closeDialog}
         />
       );
@@ -523,7 +540,14 @@ export function DailyBoard({
                 images={personaImageState(persona, images.saved, images.problem)}
                 onPerson={() => setDialog({ kind: 'person', personaId: persona.id })}
                 onPlaces={() => setDialog({ kind: 'places', personaId: persona.id })}
-                onImage={() => notify({ message: '이미지 생성은 아직 준비 중입니다.' })}
+                onImage={() => {
+                  if (daily.view.mediaReady) setDialog({ kind: 'images', personaId: persona.id });
+                  else
+                    notify({
+                      error: true,
+                      message: '설정에서 작업 폴더를 지정하면 이미지를 만들 수 있습니다.',
+                    });
+                }}
                 onReloadImages={() => {
                   // A persona the server lacks is sent there as the board is read.
                   void refresh();
@@ -610,13 +634,12 @@ function DailyUploading({ upload }: { upload: DailyUpload }) {
   );
 }
 
-/** A post's kind as a mark on its card (2026-12-01): 일상 and 광고 in their own colors. */
+const postKindNames: Record<DailyPostKind, string> = { daily: '일상', ad: '광고', image: '이미지' };
+/** A post's kind as a mark on its card (2026-12-01), each in its own color. */
 function DailyKind({ post }: { post: DailyPost }) {
   if (post.postKind === null) return null;
   return (
-    <span className={`daily-card-kind is-${post.postKind}`}>
-      {post.postKind === 'ad' ? '광고' : '일상'}
-    </span>
+    <span className={`daily-card-kind is-${post.postKind}`}>{postKindNames[post.postKind]}</span>
   );
 }
 /** The top line of a card: its kind on the left and, where it can be deleted, the trash. */

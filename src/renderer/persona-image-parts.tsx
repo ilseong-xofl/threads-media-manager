@@ -220,7 +220,7 @@ export function ImageChoice({
   onChoose,
 }: {
   url: string;
-  /** 후보 n, also read aloud. */
+  /** 후보 n, also read aloud; only read aloud when several can be chosen. */
   name: string;
   /** Shown in place of the name, e.g. while the person is put in. */
   note?: string;
@@ -243,7 +243,7 @@ export function ImageChoice({
     >
       <StudioPhoto url={url} />
       <span className="persona-image-tick">{chosen ? order || '✓' : ''}</span>
-      <span className="persona-image-tag">{note ?? name}</span>
+      {order === undefined && <span className="persona-image-tag">{note ?? name}</span>}
     </button>
   );
 }

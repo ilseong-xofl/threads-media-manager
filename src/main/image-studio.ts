@@ -1,17 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { constants } from 'node:fs';
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { DAILY_MEDIA_SCHEME } from '../shared/contracts';
 import {
   IMAGE_FIELDS,
   IMAGE_JOB_LIMIT,
   IMAGE_TEXT_LIMIT,
+  FACE_HIDES,
   PERSON_ROLES,
   PLACE_NAME_LIMIT,
   type ImageFormKind,
   type ImageItems,
   type ImageJob,
   type ImageResult,
+  type ImageShelf,
   type ImageStudioResult,
   type ImageStudioView,
   type PersonaImages,
@@ -22,7 +25,12 @@ import {
   type PhotoUse,
 } from '../shared/persona-images';
 import { ViewError } from './collection';
-import { DailyMediaLibrary } from './daily-media';
+import {
+  DailyMediaLibrary,
+  isDailyImage,
+  stageDailyFile,
+  type DailyFileTools,
+} from './daily-media';
 import type { DailyScope } from './daily-store';
 import { exactKeys, isObject } from './managed-threads-store';
 import { uuid } from './mobile-publication-data';
@@ -48,7 +56,7 @@ type Client = Pick<
   | 'personaImageRequest'
   | 'makeImage'
 >;
-export interface ImageStudioOptions {
+export interface ImageStudioOptions extends DailyFileTools {
   client: Client;
   userData: string;
   service: string;
@@ -56,6 +64,11 @@ export interface ImageStudioOptions {
   toJpeg(source: string, destination: string, crop?: PhotoCrop): Promise<PhotoSize>;
   /** Opens the OS file picker for one photo; null when it is closed without choosing. */
   pickPhoto(): Promise<string | null>;
+  /** The work folder in use now, or null when none is set. */
+  workFolder(): string | null;
+  /** Opens the OS file picker for images in `folder`; null when it is closed without choosing. */
+  pickImages(folder: string): Promise<string[] | null>;
+  now?: () => Date;
   /** A persona's studio changed; only called for the employee who is signed in. */
   onChange(view: ImageStudioView): void;
   upload?: typeof uploadPublicationFile;
@@ -79,6 +92,16 @@ interface StoredStudio {
   places: { id: string; place: string; preview?: string }[];
   /** `cut` is the part last used as the place, kept so that a repeated save is the same save. */
   placePhoto: (StoredPhoto & { cut?: { id: string; crop: PhotoCrop; preview?: string } }) | null;
+  /** The images for posts. One made here has no `name`; a loaded one keeps its file's. */
+  images: Record<ImageShelf, StoredImage[]>;
+  /** What the images made last wore, newest first, and how the saved person was described. */
+  outfits: string[];
+  looks: string;
+}
+interface StoredImage {
+  id: string;
+  ext: string;
+  name?: string;
 }
 interface StoredPhoto extends PhotoSize {
   id: string;
@@ -88,7 +111,12 @@ const emptyStudio = (): StoredStudio => ({
   personPhoto: null,
   places: [],
   placePhoto: null,
+  images: { ai: [], photo: [] },
+  outfits: [],
+  looks: '',
 });
+/** How many recent outfits the next one is kept apart from. */
+const OUTFITS = 10;
 
 /** One persona's folder of one employee. */
 interface Space {
@@ -108,8 +136,6 @@ interface SavedPhoto {
 const newId = () => randomUUID().replaceAll('-', '');
 /** The UUID an image's id was made from. */
 const uuidOf = (id: string) => id.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
-const imageId = (value: unknown): value is string =>
-  typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
 const photoUrl = (id: string) => `${DAILY_MEDIA_SCHEME}://file/${id}`;
 const sameCrop = (a: PhotoCrop, b: PhotoCrop) =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -199,9 +225,45 @@ export class ImageStudio {
   busy(personaId: string): boolean {
     return this.jobs.some((job) => job.space.personaId === personaId);
   }
-  /** The names of the places saved for a persona, as last read. */
-  places(personaId: string): string[] {
-    return this.placeNames.get(personaId) ?? [];
+  /** What ChatGPT keeps apart from, or goes by, as it writes the items of a form. */
+  async about(
+    scope: DailyScope,
+    personaId: string,
+    kind: ImageFormKind,
+  ): Promise<{ avoid: string[]; looks?: string }> {
+    if (kind !== 'image')
+      return { avoid: kind === 'place' ? (this.placeNames.get(personaId) ?? []) : [] };
+    const { outfits, looks } = await this.read(this.space(scope.ownerId, personaId));
+    return { avoid: outfits, ...(looks ? { looks } : {}) };
+  }
+  /**
+   * The files of chosen images in the order given, with the names their attachments show, and
+   * every image on their shelf now.
+   */
+  async chosen(scope: DailyScope, personaId: string, shelf: ImageShelf, ids: string[]) {
+    const space = this.space(scope.ownerId, personaId);
+    const images = (await this.read(space)).images[shelf];
+    const files = ids.map((id, index) => {
+      const image = images.find((item) => item.id === id) ?? gone();
+      return {
+        path: this.file(space, id, image.ext),
+        name: image.name ?? `이미지 ${index + 1}.${image.ext}`,
+      };
+    });
+    return { files, shown: images.map((image) => image.id) };
+  }
+  /** Drops the images `shown` as a draft was made of some; one finished since then stays. */
+  async clear(
+    scope: DailyScope,
+    personaId: string,
+    shelf: ImageShelf,
+    shown: string[],
+  ): Promise<void> {
+    const space = this.space(scope.ownerId, personaId);
+    await this.update(space, (studio) => {
+      studio.images[shelf] = studio.images[shelf].filter((image) => !shown.includes(image.id));
+    });
+    this.announce(space);
   }
   /** Who is signed in. Anyone else's photos leave the memory. */
   owner(ownerId: string | null): void {
@@ -239,7 +301,7 @@ export class ImageStudio {
       const data = path ? await readFile(path) : await this.savedPhoto(id);
       return new Response(new Uint8Array(data), {
         headers: {
-          'Content-Type': 'image/jpeg',
+          'Content-Type': path?.endsWith('.png') ? 'image/png' : 'image/jpeg',
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         },
@@ -370,6 +432,7 @@ export class ImageStudio {
         await this.update(space, (studio) => {
           studio.people = [];
           studio.personPhoto = null;
+          studio.looks = person.description;
         });
         this.announce(space);
       }),
@@ -485,6 +548,147 @@ export class ImageStudio {
     this.announce(space);
   }
 
+  makeImage(value: unknown): Promise<ImageResult> {
+    return this.run(async (context) => {
+      const fields = input(value, ['place', 'hide', 'hideText', 'items']);
+      const { place, hide } = fields;
+      if (!isObject(place) || typeof hide !== 'string' || !Object.hasOwn(FACE_HIDES, hide))
+        return invalid();
+      const spot = exactKeys(place, ['id'])
+        ? uuid(place.id)
+          ? { id: place.id }
+          : invalid()
+        : exactKeys(place, ['text'])
+          ? { text: line(place.text) }
+          : invalid();
+      const hideText = line(fields.hideText);
+      const items = imageItems('image', fields.items);
+      const space = this.space(context.ownerId, fields.personaId);
+      await this.job(space, { kind: 'image', target: null, shelf: 'ai' }, async (job) => {
+        const id = await this.make(context, job, 'images', {
+          place: spot,
+          hide,
+          ...(hide === 'own' && hideText ? { hideText } : {}),
+          items,
+        });
+        await this.update(space, (studio) => {
+          studio.images.ai.push({ id, ext: 'jpg' });
+          if (items.outfit)
+            studio.outfits = [
+              items.outfit,
+              ...studio.outfits.filter((outfit) => outfit !== items.outfit),
+            ].slice(0, OUTFITS);
+        });
+      });
+    });
+  }
+  changePose(value: unknown): Promise<ImageResult> {
+    return this.run(async (context) => {
+      const { personaId, imageId: target, pose: typed } = input(value, ['imageId', 'pose']);
+      const pose = line(typed);
+      const space = this.space(context.ownerId, personaId);
+      const { shelf, image } = await this.image(space, target);
+      await this.job(space, { kind: 'image', target: image.id, shelf }, async (job) => {
+        const photo = await this.encoded(space, image.id, image.ext);
+        const id = await this.make(context, job, 'images', { photo, pose });
+        await this.update(space, (studio) => {
+          const images = studio.images[shelf];
+          const at = images.findIndex((item) => item.id === image.id);
+          // A draft made meanwhile emptied the shelf; the new image still shows there.
+          images.splice(at < 0 ? images.length : at + 1, 0, { id, ext: 'jpg' });
+        });
+      });
+    });
+  }
+  saveImage(value: unknown): Promise<ImageResult> {
+    return this.run(async (context) => {
+      const { personaId, imageId: target, name } = input(value, ['imageId', 'name']);
+      const space = this.space(context.ownerId, personaId);
+      const { image } = await this.image(space, target);
+      const folder = await this.folder(name);
+      const now = (this.options.now ?? (() => new Date()))();
+      const two = (part: number) => String(part).padStart(2, '0');
+      const date = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
+      const time = `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+      const file = join(folder, `${basename(folder)}_${date}_${time}`);
+      for (let copy = 1; ; copy += 1)
+        try {
+          await copyFile(
+            this.file(space, image.id, image.ext),
+            `${file}${copy > 1 ? `_${copy}` : ''}.${image.ext}`,
+            constants.COPYFILE_EXCL,
+          );
+          return;
+        } catch (error) {
+          // Another image saved within the same second.
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || copy === 100) throw error;
+        }
+    });
+  }
+  pickImages(value: unknown): Promise<ImageResult> {
+    return this.run(async (context) => {
+      const { personaId, name } = input(value, ['name']);
+      const paths = await this.options.pickImages(await this.folder(name));
+      if (!paths?.length) return 'cancelled';
+      await this.load(this.space(context.ownerId, personaId), paths);
+    });
+  }
+  addImages(value: unknown): Promise<ImageResult> {
+    return this.run(async (context) => {
+      const { personaId, paths } = input(value, ['paths']);
+      if (
+        !Array.isArray(paths) ||
+        paths.length < 1 ||
+        !paths.every((path) => typeof path === 'string' && path !== '')
+      )
+        return invalid();
+      await this.load(this.space(context.ownerId, personaId), paths as string[]);
+    });
+  }
+  /** Copies image files behind the loaded ones, by the rules of a post's attachments; all or none. */
+  private async load(space: Space, paths: string[]) {
+    if (!paths.every(isDailyImage))
+      fail('image_format', '이미지만 불러올 수 있습니다. JPG·PNG·WEBP 파일을 고르세요.');
+    if (paths.length > 100) fail('image_count', '이미지는 한 번에 100장까지 불러올 수 있습니다.');
+    await mkdir(space.directory, { recursive: true, mode: 0o700 });
+    const created: string[] = [];
+    const loaded: StoredImage[] = [];
+    const { signal } = new AbortController();
+    try {
+      for (const path of paths) {
+        const file = await stageDailyFile(path, space.directory, this.options, signal, created);
+        loaded.push({ id: file.id, ext: file.ext, name: file.name });
+      }
+    } catch (error) {
+      await Promise.all(created.map((path) => rm(path, { force: true }).catch(() => {})));
+      throw error;
+    }
+    await this.update(space, (studio) => {
+      studio.images.photo.push(...loaded);
+    });
+    this.announce(space);
+  }
+  private async image(
+    space: Space,
+    id: unknown,
+  ): Promise<{ shelf: ImageShelf; image: StoredImage }> {
+    const { images } = await this.read(space);
+    for (const shelf of ['ai', 'photo'] as const) {
+      const image = images[shelf].find((item) => item.id === id);
+      if (image) return { shelf, image };
+    }
+    return gone();
+  }
+  /** The persona's folder of saved images in the work folder, made when it is not there. */
+  private async folder(name: unknown): Promise<string> {
+    if (typeof name !== 'string') return invalid();
+    const root = this.options.workFolder();
+    if (!root) return fail('image_folder', '작업 폴더를 먼저 지정해 주세요.');
+    const folder = join(root, '일상 이미지', imageFolderName(name));
+    await mkdir(folder, { recursive: true });
+    return folder;
+  }
+
   // The work shared by the actions above.
 
   private async run(
@@ -513,7 +717,7 @@ export class ImageStudio {
   /** Runs `work` as one of the employee's images being made, within the limit. */
   private job(
     space: Space,
-    kind: Pick<ImageJob, 'kind' | 'target' | 'view'>,
+    kind: Omit<ImageJob, 'id'>,
     work: (job: Job) => Promise<void>,
   ): Promise<void> {
     if (this.running(space) >= IMAGE_JOB_LIMIT)
@@ -722,18 +926,18 @@ export class ImageStudio {
       directory: join(this.options.userData, 'image-studio', partition, personaId),
     };
   }
-  private file(space: Space, id: string): string {
-    return join(space.directory, `${id}.jpg`);
+  private file(space: Space, id: string, ext = 'jpg'): string {
+    return join(space.directory, `${id}.${ext}`);
   }
   /** One of this PC's photos as the request carries it. */
   private async prepared(space: Space, id: string): Promise<string> {
     return (await readFile(this.file(space, id))).toString('base64');
   }
   /** Like `prepared`, for an image the server made: it is made small enough to send first. */
-  private async encoded(space: Space, id: string): Promise<string> {
+  private async encoded(space: Space, id: string, ext?: string): Promise<string> {
     const small = newId();
     try {
-      await this.options.toJpeg(this.file(space, id), this.file(space, small));
+      await this.options.toJpeg(this.file(space, id, ext), this.file(space, small));
       return await this.prepared(space, small);
     } finally {
       await rm(this.file(space, small), { force: true });
@@ -744,7 +948,7 @@ export class ImageStudio {
     this.queue = next.catch(() => {});
     return next;
   }
-  private async load(space: Space): Promise<StoredStudio> {
+  private async stored(space: Space): Promise<StoredStudio> {
     let text: string;
     try {
       text = await readFile(join(space.directory, 'studio.json'), 'utf8');
@@ -760,7 +964,7 @@ export class ImageStudio {
     }
   }
   private read(space: Space): Promise<StoredStudio> {
-    return this.serial(() => this.load(space));
+    return this.serial(() => this.stored(space));
   }
   /**
    * Changes `studio.json` and deletes the images it no longer names, `made` too when what it was
@@ -772,18 +976,18 @@ export class ImageStudio {
     made?: string,
   ): Promise<void> {
     return this.serial(async () => {
-      const studio = await this.load(space);
-      const before = [...imagesOf(studio), ...(made ? [made] : [])];
+      const studio = await this.stored(space);
+      const before = [...imagesOf(studio), ...(made ? [`${made}.jpg`] : [])];
       change(studio);
       const path = join(space.directory, 'studio.json');
       await mkdir(space.directory, { recursive: true, mode: 0o700 });
       await writeFile(`${path}.tmp`, JSON.stringify(studio), { mode: 0o600 });
       await rename(`${path}.tmp`, path);
       const kept = new Set(imagesOf(studio));
-      for (const id of before)
-        if (!kept.has(id)) {
-          this.files.delete(id);
-          await rm(this.file(space, id), { force: true }).catch(() => {});
+      for (const name of before)
+        if (!kept.has(name)) {
+          this.files.delete(name.slice(0, 32));
+          await rm(join(space.directory, name), { force: true }).catch(() => {});
         }
     });
   }
@@ -796,13 +1000,15 @@ export class ImageStudio {
     );
   }
   private view(space: Space, studio: StoredStudio): ImageStudioView {
-    const url = (id: string) => {
-      this.files.set(id, this.file(space, id));
+    const url = (id: string, ext?: string) => {
+      this.files.set(id, this.file(space, id, ext));
       return photoUrl(id);
     };
     const { personPhoto, placePhoto } = studio;
     const photo = ({ id, width, height }: StoredPhoto) => ({ id, url: url(id), width, height });
     const cut = placePhoto?.cut;
+    const shelf = (images: StoredImage[]) =>
+      images.map(({ id, ext, name }) => ({ id, url: url(id, ext), loaded: name !== undefined }));
     return {
       personaId: space.personaId,
       people: studio.people.map((person) => ({
@@ -824,22 +1030,41 @@ export class ImageStudio {
         ...photo(placePhoto),
         preview: cut?.preview ? { crop: cut.crop, url: url(cut.preview) } : null,
       },
+      images: { ai: shelf(studio.images.ai), photo: shelf(studio.images.photo) },
       jobs: this.jobs
         .filter((job) => job.space.directory === space.directory)
-        .map(({ id, kind, target, view }) => ({ id, kind, target, ...(view ? { view } : {}) })),
+        .map(({ id, kind, target, view, shelf: to }) => ({
+          id,
+          kind,
+          target,
+          ...(view ? { view } : {}),
+          ...(to ? { shelf: to } : {}),
+        })),
       running: this.running(space),
     };
   }
 }
 
-/** Every image a studio names. */
-function imagesOf({ people, personPhoto, places, placePhoto }: StoredStudio): string[] {
+/** The file names of every image a studio names. */
+function imagesOf({ people, personPhoto, places, placePhoto, images }: StoredStudio): string[] {
   return [
-    ...people.flatMap((person) => [person.id, person.face, person.profile]),
-    personPhoto?.id,
-    ...places.flatMap((place) => [place.id, place.preview]),
-    placePhoto?.id,
-    placePhoto?.cut?.id,
-    placePhoto?.cut?.preview,
-  ].filter(imageId);
+    ...[
+      ...people.flatMap((person) => [person.id, person.face, person.profile]),
+      personPhoto?.id,
+      ...places.flatMap((place) => [place.id, place.preview]),
+      placePhoto?.id,
+      placePhoto?.cut?.id,
+      placePhoto?.cut?.preview,
+    ].flatMap((id) => (id ? [`${id}.jpg`] : [])),
+    ...[...images.ai, ...images.photo].map(({ id, ext }) => `${id}.${ext}`),
+  ];
+}
+
+/** A persona's name as a folder Windows accepts. */
+export function imageFolderName(name: string): string {
+  const safe = name.replace(/[<>:"/\\|?*\p{Cc}\p{Cs}]/gu, '_').replace(/^\s+|[\s.]+$/g, '');
+  if (!safe) return '페르소나';
+  return /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i.test(safe)
+    ? `_${safe}`
+    : safe;
 }

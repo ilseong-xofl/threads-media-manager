@@ -25,7 +25,7 @@ const languageNames: Record<CaptionLanguage, string> = {
   en: '영어',
 };
 /** The 글 종류 tabs at the top of a post's window (2026-11-30), with the line under them. */
-const postKinds: { value: DailyPostKind; label: string; note: string }[] = [
+const postKinds: { value: 'daily' | 'ad'; label: string; note: string }[] = [
   { value: 'daily', label: '일상', note: '일상 글은 댓글에 AI 답글이 자동으로 달립니다.' },
   {
     value: 'ad',
@@ -154,33 +154,36 @@ export function DailyPostDialog({
           {/* A post's kind and topic share the top row (2026-12-01); an answer has neither. */}
           {!replyTo && (
             <div className="daily-post-head">
-              <div className="daily-post-kind">
-                <span className="daily-post-kind-label" aria-hidden="true">
-                  글 종류
-                </span>
-                {/* One of two values, so pressed buttons rather than tabs (2026-11-30). */}
-                <div
-                  className="daily-post-tabs daily-post-kind-tabs"
-                  role="group"
-                  aria-label="글 종류"
-                >
-                  {postKinds.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={postKind === option.value}
-                      className={postKind === option.value ? 'is-active' : ''}
-                      disabled={working}
-                      onClick={() => setPostKind(option.value)}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
+              {/* An image post stays one (2026-12-07). */}
+              {postKind !== 'image' && (
+                <div className="daily-post-kind">
+                  <span className="daily-post-kind-label" aria-hidden="true">
+                    글 종류
+                  </span>
+                  {/* One of two values, so pressed buttons rather than tabs (2026-11-30). */}
+                  <div
+                    className="daily-post-tabs daily-post-kind-tabs"
+                    role="group"
+                    aria-label="글 종류"
+                  >
+                    {postKinds.map((option) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={postKind === option.value}
+                        className={postKind === option.value ? 'is-active' : ''}
+                        disabled={working}
+                        onClick={() => setPostKind(option.value)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="daily-form-note">
+                    {postKinds.find((option) => option.value === postKind)!.note}
+                  </p>
                 </div>
-                <p className="daily-form-note">
-                  {postKinds.find((option) => option.value === postKind)!.note}
-                </p>
-              </div>
+              )}
               <div className="daily-post-topic">
                 <label htmlFor={`${id}-topic`}>토픽</label>
                 <input

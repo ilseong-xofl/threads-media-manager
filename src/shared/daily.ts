@@ -76,10 +76,11 @@ export const dailyMode = (persona: { mode?: unknown }): DailyMode =>
 export type DailyPostState = 'draft' | 'waiting' | 'published';
 /**
  * What a post is for (2026-11-30). `daily`: AI answers its replies on the phone. `ad`: its replies
- * are only fetched; staff answer them on this PC. The server keeps the same name.
+ * are only fetched; staff answer them on this PC. `image` (2026-12-07): made in the image window,
+ * its replies as with `ad`. The server keeps the same name.
  */
-export type DailyPostKind = 'daily' | 'ad';
-export const DAILY_POST_KINDS: readonly DailyPostKind[] = ['daily', 'ad'];
+export type DailyPostKind = 'daily' | 'ad' | 'image';
+export const DAILY_POST_KINDS: readonly DailyPostKind[] = ['daily', 'ad', 'image'];
 /**
  * Why a sent post is still waiting. `unconfirmed`: the server has no record of the send yet.
  * `check_phone`: the phone sent it and got no answer. `failed`: Meta refused it.

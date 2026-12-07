@@ -343,7 +343,16 @@ async function setup() {
   const openExternal = vi.fn<(url: string) => Promise<void>>(async () => {});
   const writeItems = vi.fn(async () => ({ outfit: '흰 셔츠' }));
   /** The studio of images being chosen (2026-12-07). */
-  const images = { busy: vi.fn(() => false), remove: vi.fn(async () => {}) };
+  const images = {
+    busy: vi.fn(() => false),
+    remove: vi.fn(async () => {}),
+    about: vi.fn(async () => ({ avoid: ['검은 코트'], looks: '성별: 여성' })),
+    chosen: vi.fn(async (_scope: unknown, _personaId: string, _shelf: string, ids: string[]) => ({
+      files: ids.map((id) => ({ path: `/studio/${id}.jpg`, name: `${id.slice(0, 4)}.jpg` })),
+      shown: [...ids, 'other'],
+    })),
+    clear: vi.fn(async () => {}),
+  };
   /**
    * The attachment library of this PC (2026-11-24), kept in memory: what dialogs staged, what
    * saves kept and removed, and the bytes the upload preparation would copy now.
@@ -2869,17 +2878,89 @@ describe('images of personas (2026-12-07)', () => {
     );
     release();
     expect(await writing).toMatchObject({ status: 'ok', items: { outfit: '검은 코트' } });
-    expect(writeItems).toHaveBeenCalledWith(
-      expect.objectContaining({ id: mom.id }),
-      'image',
-      '2026-11-17',
-    );
+    expect(writeItems).toHaveBeenCalledWith(expect.objectContaining({ id: mom.id }), 'image', {
+      today: '2026-11-17',
+      avoid: ['검은 코트'],
+      looks: '성별: 여성',
+    });
     for (const input of [{ personaId: mom.id }, { personaId: mom.id, kind: 'toString' }])
       expect((await daily.writeImageItems(input)).status).toBe('error');
     writeItems.mockRejectedValueOnce(new ViewError('daily_generation', '쓰지 못했습니다.'));
     const failed = await daily.writeImageItems({ personaId: mom.id, kind: 'image' });
     expect([failed.problem?.code, failed.items]).toEqual(['daily_generation', undefined]);
     expect(daily.active).toBe(false);
+  });
+
+  it('makes a draft without text from images, also while ChatGPT writes', async () => {
+    const { daily, ok, persona, draft, images, media, stage, generate } = await setup();
+    const mom = await persona();
+    await draft(mom.id);
+    const staged = stage('이미지 1.jpg', '이미지 2.jpg');
+    media.add.mockResolvedValueOnce({
+      status: 'ok',
+      selectionId: staged.selectionId,
+      media: staged.ids.map((id) => ({ id })),
+      problem: null,
+    });
+    const write = generate.getMockImplementation()!;
+    let release = () => {};
+    generate.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return write(...args);
+    });
+    const writing = daily.generate({ personaId: mom.id });
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+    const imageIds = ['b'.repeat(32), 'a'.repeat(32)];
+    const view = ok(await daily.createImageDraft({ personaId: mom.id, shelf: 'ai', imageIds }));
+    const made = view.posts.filter((post) => post.postKind === 'image');
+    expect(made).toMatchObject([
+      { state: 'draft', text: '', media: staged.ids.map((id) => ({ id })) },
+    ]);
+    expect(media.add.mock.lastCall!.slice(1)).toEqual([
+      { room: 20, paths: imageIds.map((id) => `/studio/${id}.jpg`) },
+      ['bbbb.jpg', 'aaaa.jpg'],
+    ]);
+    expect(images.clear).toHaveBeenCalledWith(expect.anything(), mom.id, 'ai', [
+      ...imageIds,
+      'other',
+    ]);
+    release();
+    expect(ok(await writing).posts.filter((post) => post.postKind === 'image')).toHaveLength(1);
+  });
+
+  it('keeps the images when the draft could not be made', async () => {
+    const { daily, persona, images, media, stage, ok } = await setup();
+    const mom = await persona();
+    const input = { personaId: mom.id, shelf: 'photo', imageIds: ['a'.repeat(32)] };
+    media.add.mockResolvedValueOnce({
+      status: 'error',
+      selectionId: null,
+      media: [],
+      problem: { code: 'daily_media_folder', message: '작업 폴더를 지정하세요.' },
+    });
+    expect((await daily.createImageDraft(input)).problem?.code).toBe('daily_media_folder');
+    // The files were copied, but the draft was not kept.
+    const { selectionId } = stage('이미지 1.jpg');
+    media.add.mockResolvedValueOnce({
+      status: 'ok',
+      selectionId,
+      media: [{ id: 'f'.repeat(32) }],
+      problem: null,
+    });
+    const failed = await daily.createImageDraft(input);
+    expect([failed.status, failed.view.posts]).toEqual(['error', []]);
+    expect(media.discard).toHaveBeenCalledWith(expect.anything(), { selectionId });
+    for (const wrong of [
+      { ...input, shelf: 'other' },
+      { ...input, imageIds: [] },
+      { ...input, imageIds: ['../photo'] },
+    ])
+      expect((await daily.createImageDraft(wrong)).status).toBe('error');
+    expect(media.add).toHaveBeenCalledTimes(2);
+    expect(images.clear).not.toHaveBeenCalled();
+    ok(await daily.state());
   });
 
   it('keeps a persona while its images are made, and removes its images with it', async () => {

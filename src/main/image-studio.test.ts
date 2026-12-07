@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImageStudioView, PhotoCrop } from '../shared/persona-images';
 import { ViewError } from './collection';
 import { DailyMediaLibrary } from './daily-media';
-import { ImageStudio } from './image-studio';
+import { ImageStudio, imageFolderName } from './image-studio';
 import type { uploadPublicationFile } from './publication-s3-upload';
 import { ServiceApiError, type ServiceApiClient } from './service-api';
 
@@ -74,12 +74,23 @@ async function setup() {
   const views: ImageStudioView[] = [];
   const pickPhoto = vi.fn<() => Promise<string | null>>(async () => null);
   const download = vi.fn<typeof fetch>(async () => new Response('saved photo'));
+  const work: { folder: string | null } = { folder: join(userData, 'work') };
+  await mkdir(join(userData, 'work'));
+  const pickImages = vi.fn<(folder: string) => Promise<string[] | null>>(async () => null);
   const studio = new ImageStudio({
     client: client as unknown as ServiceApiClient,
     userData,
     service: 'https://admin.example.test',
     toJpeg,
     pickPhoto,
+    pickImages,
+    workFolder: () => work.folder,
+    now: () => new Date(2026, 11, 7, 9, 5, 3),
+    imageSize: async (path) => ({
+      width: (await readFile(path, 'utf8')).startsWith('small') ? 300 : 1080,
+      height: 1920,
+    }),
+    webpToPng: (source, target) => copyFile(source, target),
     onChange: (view) => views.push(view),
     upload,
     fetch: download,
@@ -92,7 +103,7 @@ async function setup() {
       personaId,
     );
   const files = async (ownerId?: string) =>
-    (await readdir(folder(ownerId)).catch(() => [])).filter((name) => name.endsWith('.jpg'));
+    (await readdir(folder(ownerId)).catch(() => [])).filter((name) => /\.(jpg|png)$/.test(name));
   const view = async () => (await studio.studio({ personaId })).studio!;
   const photo = join(userData, 'photo.png');
   await writeFile(photo, 'photo');
@@ -107,6 +118,9 @@ async function setup() {
     upload,
     views,
     pickPhoto,
+    pickImages,
+    work,
+    userData,
     download,
     files,
     view,
@@ -246,6 +260,11 @@ describe('people', () => {
     ]);
     expect((await t.view()).people).toEqual([]);
     expect(await t.files()).toEqual([]);
+    const scope = { service: 'https://admin.example.test', ownerId: 'employee-a' };
+    expect(await t.studio.about(scope, personaId, 'image')).toEqual({
+      avoid: [],
+      looks: '성별: 여성\n나이: 32세',
+    });
   });
 });
 
@@ -454,4 +473,170 @@ it('refuses malformed input before anything is sent', async () => {
   expect(t.makeImage).not.toHaveBeenCalled();
   expect(t.personaImageRequest).not.toHaveBeenCalled();
   expect(await readFile(t.photo, 'utf8')).toBe('photo');
+});
+
+describe('images for posts', () => {
+  const ask = { personaId, place: { text: ' 커피숍 밖 테라스 ' }, hide: 'none', hideText: '' };
+  const scope = { service: 'https://admin.example.test', ownerId: 'employee-a' };
+
+  it('sends the place, how the face is hidden and the filled items', async () => {
+    const t = await setup();
+    const items = { outfit: '베이지 니트', nails: '' };
+    const inputs = [
+      { ...ask, items },
+      { ...ask, place: { id: placeId }, hide: 'own', hideText: ' 꽃다발로 가림 ', items: {} },
+      { ...ask, place: { text: '' }, hide: 'own', items: { outfit: '검은 코트' } },
+      { ...ask, hide: 'phone', hideText: '남은 글', items },
+    ];
+    for (const input of inputs) expect((await t.studio.makeImage(input)).problem).toBeNull();
+    expect(t.makeImage.mock.calls.map(sent)).toEqual([
+      [
+        'images',
+        { place: { text: '커피숍 밖 테라스' }, hide: 'none', items: { outfit: '베이지 니트' } },
+      ],
+      ['images', { place: { id: placeId }, hide: 'own', hideText: '꽃다발로 가림', items: {} }],
+      ['images', { place: { text: '' }, hide: 'own', items: { outfit: '검은 코트' } }],
+      [
+        'images',
+        { place: { text: '커피숍 밖 테라스' }, hide: 'phone', items: { outfit: '베이지 니트' } },
+      ],
+    ]);
+    expect((await t.view()).images.ai).toHaveLength(4);
+    // ChatGPT is told what was worn last, once each and newest first.
+    expect(await t.studio.about(scope, personaId, 'image')).toEqual({
+      avoid: ['베이지 니트', '검은 코트'],
+    });
+    for (const wrong of [
+      { ...ask, items, hide: 'toString' },
+      { ...ask, items, place: { id: 'somewhere' } },
+      { ...ask, items, place: { id: placeId, text: '' } },
+      { ...ask, items: { gender: '여성' } },
+    ])
+      expect((await t.studio.makeImage(wrong)).problem?.code).toBe('image_input');
+    expect(t.makeImage).toHaveBeenCalledTimes(4);
+  });
+
+  it('puts a new pose right after its image, which stays', async () => {
+    const t = await setup();
+    await t.studio.makeImage({ ...ask, items: {} });
+    await t.studio.makeImage({ ...ask, items: {} });
+    const [first, second] = (await t.view()).images.ai;
+    const { wait, release } = hold();
+    t.makeImage.mockImplementationOnce(async () => {
+      await wait;
+      return Buffer.from('posed');
+    });
+    const posing = t.studio.changePose({ personaId, imageId: first.id, pose: ' 손을 흔듦 ' });
+    await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(3));
+    expect((await t.view()).jobs).toMatchObject([{ kind: 'image', target: first.id, shelf: 'ai' }]);
+    release();
+    expect((await posing).problem).toBeNull();
+    expect(sent(t.makeImage.mock.calls[2])).toEqual([
+      'images',
+      { photo: base64('image 1'), pose: '손을 흔듦' },
+    ]);
+    const shown = (await t.view()).images.ai.map((image) => image.id);
+    expect([shown.length, shown[0], shown[2]]).toEqual([3, first.id, second.id]);
+    expect(await t.files()).toHaveLength(3);
+  });
+
+  it('saves images under the persona’s name, also two within one second', async () => {
+    const t = await setup();
+    await t.studio.makeImage({ ...ask, items: {} });
+    const [{ id: imageId }] = (await t.view()).images.ai;
+    for (let count = 0; count < 2; count += 1)
+      expect(
+        (await t.studio.saveImage({ personaId, imageId, name: '미카: ../집.' })).problem,
+      ).toBeNull();
+    const folder = join(t.userData, 'work', '일상 이미지', '미카_ .._집');
+    expect((await readdir(folder)).sort()).toEqual([
+      '미카_ .._집_20261207_090503.jpg',
+      '미카_ .._집_20261207_090503_2.jpg',
+    ]);
+    expect(await readFile(join(folder, '미카_ .._집_20261207_090503.jpg'), 'utf8')).toBe('image 1');
+    t.work.folder = null;
+    expect((await t.studio.saveImage({ personaId, imageId, name: '미카' })).problem?.code).toBe(
+      'image_folder',
+    );
+  });
+
+  it('makes any persona name a folder Windows accepts', () => {
+    expect(
+      [
+        '미카',
+        '..',
+        ' . ',
+        'a/b\\c',
+        'CON',
+        'con.txt',
+        'Lpt1',
+        'Console',
+        '엄마 ',
+        'x:*?"<>|\n',
+      ].map(imageFolderName),
+    ).toEqual([
+      '미카',
+      '페르소나',
+      '페르소나',
+      'a_b_c',
+      '_CON',
+      '_con.txt',
+      '_Lpt1',
+      'Console',
+      '엄마',
+      'x________',
+    ]);
+  });
+
+  it('loads images from files by the attachment rules, all of a choice or none', async () => {
+    const t = await setup();
+    const file = async (name: string, text = name) => {
+      await writeFile(join(t.userData, name), text);
+      return join(t.userData, name);
+    };
+    t.pickImages.mockResolvedValueOnce([await file('b.png'), await file('a.webp')]);
+    expect((await t.studio.pickImages({ personaId, name: '미카' })).status).toBe('ok');
+    expect(t.pickImages).toHaveBeenCalledWith(join(t.userData, 'work', '일상 이미지', '미카'));
+    expect((await t.studio.pickImages({ personaId, name: '미카' })).status).toBe('cancelled');
+    for (const [name, code] of [
+      ['small.jpg', 'daily_media_image'],
+      ['clip.mp4', 'image_format'],
+    ])
+      expect(
+        (await t.studio.addImages({ personaId, paths: [await file('c.jpg'), await file(name)] }))
+          .problem?.code,
+      ).toBe(code);
+    expect(await t.files()).toHaveLength(2);
+    await t.studio.addImages({ personaId, paths: [await file('c.jpg')] });
+    const { images } = await t.view();
+    expect(images.photo.map((image) => image.loaded)).toEqual([true, true, true]);
+    const served = await t.studio.respond(new Request(images.photo[1].url));
+    expect([served?.headers.get('content-type'), await served?.text()]).toEqual([
+      'image/png',
+      'a.webp',
+    ]);
+    // A pose made from a loaded image can be saved, and goes on the same shelf.
+    await t.studio.changePose({ personaId, imageId: images.photo[0].id, pose: '' });
+    const after = (await t.view()).images;
+    expect(after.photo.map((image) => image.loaded)).toEqual([true, false, true, true]);
+    expect(after.ai).toEqual([]);
+    const ids = [after.photo[3].id, after.photo[1].id];
+    const { files } = await t.studio.chosen(scope, personaId, 'photo', ids);
+    expect(files.map((item) => item.name)).toEqual(['c.jpg', '이미지 2.jpg']);
+  });
+
+  it('empties only the shelf of a draft, and keeps an image finished since then', async () => {
+    const t = await setup();
+    await t.studio.addImages({ personaId, paths: [t.photo] });
+    await t.studio.makeImage({ ...ask, items: {} });
+    const [{ id }] = (await t.view()).images.ai;
+    const { shown } = await t.studio.chosen(scope, personaId, 'ai', [id]);
+    await t.studio.makeImage({ ...ask, items: {} });
+    await t.studio.clear(scope, personaId, 'ai', shown);
+    const { images } = await t.view();
+    expect([images.ai.length, images.photo.length]).toEqual([1, 1]);
+    expect(images.ai[0].id).not.toBe(id);
+    expect(await t.files()).toHaveLength(2);
+    await expect(t.studio.chosen(scope, personaId, 'ai', [id])).rejects.toThrow(ViewError);
+  });
 });

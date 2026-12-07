@@ -9,7 +9,12 @@ import type {
   DailyView,
   SaveDailyPersonaInput,
 } from '../shared/daily';
-import type { ImageFormKind, ImageItems, PersonaImageMethods } from '../shared/persona-images';
+import type {
+  ImageFormKind,
+  ImageItems,
+  ImageShelf,
+  PersonaImageMethods,
+} from '../shared/persona-images';
 import { dailyNeedsTranslation } from './daily-model';
 import { useToast } from './toast';
 
@@ -70,7 +75,7 @@ export function createDailyController(
     DailyMethods,
     'pickDailyMedia' | 'addDailyMedia' | 'discardDailyMedia' | 'onDailyUpload'
   > &
-    Pick<PersonaImageMethods, 'writeImageItems'>,
+    Pick<PersonaImageMethods, 'writeImageItems' | 'createImageDraft'>,
   effects: { notify(message: string, error?: boolean): void },
 ) {
   let state: DailyViewState = {
@@ -323,6 +328,10 @@ export function createDailyController(
       );
       return written ? (items ?? null) : null;
     },
+    /** A draft without text from images of the image window, in the order given. */
+    createImageDraft(personaId: string, shelf: ImageShelf, imageIds: string[]) {
+      return call('write', () => api.createImageDraft({ personaId, shelf, imageIds }));
+    },
     deletePost(postId: string) {
       return call('write', () => api.deleteDailyPost({ postId }));
     },
@@ -406,6 +415,7 @@ export function useDaily(enabled: boolean) {
         sendDailyAnswers: (input) => window.threadsMedia.sendDailyAnswers(input),
         cancelDailyAnswer: (input) => window.threadsMedia.cancelDailyAnswer(input),
         writeImageItems: (input) => window.threadsMedia.writeImageItems(input),
+        createImageDraft: (input) => window.threadsMedia.createImageDraft(input),
       },
       { notify: (message, error) => notifyRef.current({ message, error }) },
     ),

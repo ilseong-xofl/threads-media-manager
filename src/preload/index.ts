@@ -98,6 +98,26 @@ const api: ThreadsMediaApi = {
       };
     }
   },
+  makeImage: (input) => ipcRenderer.invoke(IPC.makeImage, input),
+  changeImagePose: (input) => ipcRenderer.invoke(IPC.changeImagePose, input),
+  saveImage: (input) => ipcRenderer.invoke(IPC.saveImage, input),
+  pickImages: (input) => ipcRenderer.invoke(IPC.pickImages, input),
+  addImages: async ({ files, ...input }) => {
+    try {
+      const paths = files.map((file) => webUtils.getPathForFile(file));
+      if (paths.some((path) => !path)) throw new Error('No native file');
+      return await ipcRenderer.invoke(IPC.addImages, { ...input, paths });
+    } catch {
+      return {
+        status: 'error',
+        problem: {
+          code: 'image_drop',
+          message: '내 컴퓨터에 저장된 이미지를 끌어다 놓으세요.',
+        },
+      };
+    }
+  },
+  createImageDraft: (input) => ipcRenderer.invoke(IPC.createImageDraft, input),
   onImageStudio: (listener) => {
     const callback = (_event: unknown, studio: ImageStudioView) => listener(studio);
     ipcRenderer.on(IMAGE_STUDIO_CHANGED, callback);

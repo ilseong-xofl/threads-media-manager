@@ -31,6 +31,7 @@ interface DailyActions {
   addMedia(input: unknown): Promise<DailyMediaResult>;
   discardMedia(input: unknown): Promise<void>;
   writeImageItems(input: unknown): Promise<ImageItemsResult>;
+  createImageDraft(input: unknown): Promise<DailyResult>;
 }
 
 /** Called only after the main frame and service-access checks. No arbitrary endpoint IPC. */
@@ -61,6 +62,8 @@ export function handleDailyRequest(
       return daily.translatePost(args[0]);
     case IPC.writeImageItems:
       return daily.writeImageItems(args[0]);
+    case IPC.createImageDraft:
+      return daily.createImageDraft(args[0]);
     case IPC.deleteDailyPost:
       return daily.deletePost(args[0]);
     case IPC.sendDailyPost:

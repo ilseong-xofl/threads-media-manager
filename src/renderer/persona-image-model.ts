@@ -1,10 +1,14 @@
 import type { DailyPersona } from '../shared/daily';
 import type {
+  FaceHide,
   ImageFormKind,
   ImageItems,
+  ImageJob,
+  ImageShelf,
   ImageStudioView,
   PersonaImages,
   PhotoCrop,
+  PostImage,
 } from '../shared/persona-images';
 import { fitCrop, integerCrop, type Size } from './crop-model';
 
@@ -117,6 +121,13 @@ export interface ImageDraft {
   /** The name of the place to save: of a candidate, and of the uploaded photo. */
   placeName: string;
   photoName: string;
+  /** An image for a post: at a saved place, or at the typed one, and how the face is hidden. */
+  spotId: string | null;
+  spotText: string;
+  hide: FaceHide;
+  hideText: string;
+  /** The images chosen for a draft, in the order pressed. */
+  picks: Record<ImageShelf, string[]>;
 }
 export const emptyImageDraft: ImageDraft = {
   items: { person: {}, place: {}, image: {} },
@@ -124,6 +135,11 @@ export const emptyImageDraft: ImageDraft = {
   placeId: null,
   placeName: '',
   photoName: '',
+  spotId: null,
+  spotText: '',
+  hide: 'none',
+  hideText: '',
+  picks: { ai: [], photo: [] },
 };
 export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   personaId,
@@ -131,9 +147,27 @@ export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   personPhoto: null,
   places: [],
   placePhoto: null,
+  images: { ai: [], photo: [] },
   jobs: [],
   running: 0,
 });
+
+/** A shelf's images with the ones being made, where each will be; those have no image yet. */
+export function shelfSlides(
+  { images, jobs }: ImageStudioView,
+  shelf: ImageShelf,
+): { id: string; image: PostImage | null }[] {
+  const made = images[shelf];
+  const making = jobs.filter((job) => job.kind === 'image' && job.shelf === shelf);
+  const slide = ({ id }: ImageJob) => ({ id, image: null });
+  return [
+    ...made.flatMap((image) => [
+      { id: image.id, image },
+      ...making.filter((job) => job.target === image.id).map(slide),
+    ]),
+    ...making.filter((job) => !made.some((image) => image.id === job.target)).map(slide),
+  ];
+}
 
 export type PersonaImageState =
   | { kind: 'unsynced' | 'loading' | 'none' }

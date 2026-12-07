@@ -505,6 +505,9 @@ button.daily-card-translate:hover:not(:disabled) {
 .daily-card-kind.is-daily {
   color: #0f766e;
 }
+.daily-card-kind.is-image {
+  color: #be185d;
+}
 /* The kind on the left and the trash on the right of a card's top line (2026-12-01). The trash
    keeps its click area without making the line taller than the mark. */
 .daily-card-head {

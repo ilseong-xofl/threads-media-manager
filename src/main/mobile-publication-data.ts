@@ -105,7 +105,7 @@ export function parsePublication(v: unknown, minMedia = 1): MobilePublication {
     !(
       v.postKind === undefined ||
       v.postKind === null ||
-      ['daily', 'ad'].includes(v.postKind as string)
+      ['daily', 'ad', 'image'].includes(v.postKind as string)
     )
   )
     return fail();
@@ -166,7 +166,7 @@ export interface PublicationRequest {
   /** Daily posts only (2026-11-23), and only when the post has a topic. */
   topic?: string;
   /** Daily posts only (2026-11-30); absent in requests saved before kinds existed. */
-  postKind?: 'daily' | 'ad';
+  postKind?: 'daily' | 'ad' | 'image';
   comment: MobilePublication['comment'];
   media: MobilePublicationMedia[];
 }

@@ -47,6 +47,9 @@ const HEX = /^[a-f0-9]{32}$/;
 const STORED_PATH = /^media\/files\/([a-f0-9]{32})\/([a-f0-9]{32})\.(jpg|jpeg|png|mp4|mov)$/;
 const PENDING = '.pending';
 const newId = () => randomUUID().replaceAll('-', '');
+const extension = (path: string) => extname(path).slice(1).toLowerCase();
+/** A file name of a kind Threads takes as an image. */
+export const isDailyImage = (path: string) => IMAGE_EXTENSIONS.includes(extension(path));
 const signature = (s: Stats) => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -148,6 +151,120 @@ async function digestFile(path: string) {
   return { size, sha256: digest.digest('hex') };
 }
 
+export type DailyFileTools = Pick<DailyMediaOptions, 'webpToPng' | 'imageSize' | 'probeVideo'>;
+/**
+ * Copies one file into `directory` as `<id>.<ext>` like `stageFile` in `local-post.ts`, then checks
+ * it against Threads' rules. What it wrote is added to `created`, also when it fails.
+ */
+export async function stageDailyFile(
+  source: string,
+  directory: string,
+  tools: DailyFileTools,
+  signal: AbortSignal,
+  created: string[],
+  name = basename(source),
+) {
+  const refuse = (code: string, reason: string) =>
+    new ViewError(code, `'${name}' 파일은 ${reason}`);
+  const changed = () =>
+    new ViewError(
+      'daily_media_changed',
+      `'${name}' 파일이 복사하는 동안 바뀌었습니다. 다시 첨부하세요.`,
+    );
+  try {
+    let ext = extension(source);
+    const kind: 'image' | 'video' = IMAGE_EXTENSIONS.includes(ext) ? 'image' : 'video';
+    const before = await lstat(source);
+    if (!before.isFile() || before.isSymbolicLink())
+      throw refuse(
+        'daily_media_file',
+        '바로가기나 폴더입니다. 실제 이미지·영상 파일을 첨부하세요.',
+      );
+    if (before.size <= 0) throw refuse('daily_media_file', '비어 있습니다.');
+    if (kind === 'video' && before.size > VIDEO_LIMIT)
+      throw refuse('daily_media_size', '1GB를 넘습니다. Threads 영상은 1GB 이하여야 합니다.');
+    if (kind === 'image' && before.size > (ext === 'webp' ? WEBP_LIMIT : IMAGE_LIMIT))
+      throw refuse('daily_media_size', '8MB를 넘습니다. Threads 이미지는 8MB 이하여야 합니다.');
+    const id = newId();
+    let path = join(directory, `${id}.${ext}`);
+    const handle = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    let size = 0;
+    let sha256: string;
+    try {
+      if (signature(before) !== signature(await handle.stat())) throw changed();
+      const digest = createHash('sha256');
+      const verify = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          size += chunk.length;
+          if (size > before.size) return callback(changed());
+          digest.update(chunk);
+          callback(null, chunk);
+        },
+      });
+      created.push(path);
+      await pipeline(
+        handle.createReadStream({ autoClose: false }),
+        verify,
+        createWriteStream(path, { flags: 'wx', mode: 0o600 }),
+        { signal },
+      );
+      if (size !== before.size || signature(before) !== signature(await handle.stat()))
+        throw changed();
+      sha256 = digest.digest('hex');
+    } finally {
+      await handle.close();
+    }
+    if (kind === 'image') {
+      if (ext === 'webp') {
+        const png = join(directory, `${id}.png`);
+        created.push(png);
+        try {
+          await tools.webpToPng(path, png);
+        } catch {
+          throw refuse(
+            'daily_media_image',
+            'PNG로 바꾸지 못했습니다. 손상되지 않은 파일을 첨부하세요.',
+          );
+        }
+        await rm(path, { force: true });
+        ext = 'png';
+        path = png;
+        ({ size, sha256 } = await digestFile(png));
+        if (size > IMAGE_LIMIT)
+          throw refuse(
+            'daily_media_size',
+            'PNG로 바꾸면 8MB를 넘습니다. Threads 이미지는 8MB 이하여야 합니다.',
+          );
+      }
+      const dimensions = await (tools.imageSize ?? nativeImageSize)(path).catch(() => null);
+      if (!dimensions || !(dimensions.width > 0) || !(dimensions.height > 0))
+        throw refuse(
+          'daily_media_image',
+          '열 수 없는 이미지입니다. 손상되지 않은 파일을 첨부하세요.',
+        );
+      const { width, height } = dimensions;
+      if (width < 320)
+        throw refuse(
+          'daily_media_image',
+          '가로가 320픽셀보다 작습니다. Threads 이미지는 가로 320픽셀 이상이어야 합니다.',
+        );
+      if (Math.max(width, height) / Math.min(width, height) > 10)
+        throw refuse('daily_media_image', '가로세로 비율이 10:1을 넘습니다.');
+    } else {
+      const probe = await (tools.probeVideo ?? ffprobe)(path).catch(() => null);
+      if (!threadsVideo(probe))
+        throw refuse(
+          'daily_media_video',
+          'Threads 영상 조건에 맞지 않습니다. 5분 이하, H.264 또는 HEVC 영상과 AAC 음성, 초당 23~60프레임, 가로세로 비율 10:1 이하여야 합니다. ffprobe 실행 환경도 확인하세요.',
+        );
+    }
+    return { id, kind, ext, size, sha256, name };
+  } catch (error) {
+    if (error instanceof ViewError || signal.aborted) throw error;
+    throw refuse('daily_media_failed', '첨부하지 못했습니다. 파일 상태와 저장 공간을 확인하세요.');
+  }
+}
+
 interface Selection {
   id: string;
   /** `<root>/media/files/<id>`. */
@@ -184,13 +301,8 @@ export class DailyMediaLibrary {
   /** The id of a selection being created, not yet in `space.selection`. */
   private creating: string | null = null;
   private registering: Promise<unknown> = Promise.resolve();
-  private readonly imageSize: NonNullable<DailyMediaOptions['imageSize']>;
-  private readonly probeVideo: NonNullable<DailyMediaOptions['probeVideo']>;
 
-  constructor(private readonly options: DailyMediaOptions) {
-    this.imageSize = options.imageSize ?? nativeImageSize;
-    this.probeVideo = options.probeVideo ?? ffprobe;
-  }
+  constructor(private readonly options: DailyMediaOptions) {}
 
   /** The partition folder name: 32 hex of sha256 of `${service}\n${ownerId}`. */
   static partition(scope: DailyScope): string {
@@ -212,8 +324,11 @@ export class DailyMediaLibrary {
     return this.begin(scope, input, null);
   }
 
-  /** IPC: stages dropped files (`{ selectionId?, room, paths }`) into the dialog's selection. */
-  add(scope: DailyScope, input: unknown): Promise<DailyMediaResult> {
+  /**
+   * IPC: stages dropped files (`{ selectionId?, room, paths }`) into the dialog's selection.
+   * `names` are shown in place of the file names; only the main process gives them.
+   */
+  add(scope: DailyScope, input: unknown, names?: string[]): Promise<DailyMediaResult> {
     if (
       !object(input) ||
       !['paths,room', 'paths,room,selectionId'].includes(keys(input)) ||
@@ -229,13 +344,14 @@ export class DailyMediaLibrary {
       )
     )
       return Promise.resolve(failed(inputError()));
-    return this.begin(scope, input, [...(input.paths as string[])]);
+    return this.begin(scope, input, [...(input.paths as string[])], names);
   }
 
   private begin(
     scope: DailyScope,
     input: Record<string, unknown>,
     paths: string[] | null,
+    names?: string[],
   ): Promise<DailyMediaResult> {
     const { room, selectionId } = input;
     if (
@@ -260,6 +376,7 @@ export class DailyMediaLibrary {
       room as number,
       selectionId as string | undefined,
       paths,
+      names,
     ).finally(() => {
       this.pending = null;
       this.abort = null;
@@ -282,6 +399,7 @@ export class DailyMediaLibrary {
     room: number,
     selectionId: string | undefined,
     chosen: string[] | null,
+    names?: string[],
   ): Promise<DailyMediaResult> {
     let fresh: Selection | null = null;
     const created: string[] = [];
@@ -337,7 +455,15 @@ export class DailyMediaLibrary {
       const added: StoredDailyMedia[] = [];
       for (const path of paths) {
         this.assertCurrent(space, generation);
-        added.push(await this.stage(path, selection, signal, created));
+        const { ext, ...file } = await stageDailyFile(
+          path,
+          selection.directory,
+          this.options,
+          signal,
+          created,
+          names?.[added.length],
+        );
+        added.push({ ...file, relativePath: `media/files/${selection.id}/${file.id}.${ext}` });
       }
       this.assertCurrent(space, generation);
       for (const file of added) selection.files.set(file.id, file);
@@ -360,125 +486,6 @@ export class DailyMediaLibrary {
         await Promise.all(created.map((path) => rm(path, { force: true }).catch(() => {})));
         if (fresh) await removeDirectory(fresh.directory).catch(() => {});
       }
-    }
-  }
-
-  /** Copies one file like `stageFile` in `local-post.ts`, then checks it against Threads' rules. */
-  private async stage(
-    source: string,
-    selection: Selection,
-    signal: AbortSignal,
-    created: string[],
-  ): Promise<StoredDailyMedia> {
-    const name = basename(source);
-    const refuse = (code: string, reason: string) =>
-      new ViewError(code, `'${name}' 파일은 ${reason}`);
-    const changed = () =>
-      new ViewError(
-        'daily_media_changed',
-        `'${name}' 파일이 복사하는 동안 바뀌었습니다. 다시 첨부하세요.`,
-      );
-    try {
-      let ext = extension(source);
-      const kind: 'image' | 'video' = IMAGE_EXTENSIONS.includes(ext) ? 'image' : 'video';
-      const before = await lstat(source);
-      if (!before.isFile() || before.isSymbolicLink())
-        throw refuse(
-          'daily_media_file',
-          '바로가기나 폴더입니다. 실제 이미지·영상 파일을 첨부하세요.',
-        );
-      if (before.size <= 0) throw refuse('daily_media_file', '비어 있습니다.');
-      if (kind === 'video' && before.size > VIDEO_LIMIT)
-        throw refuse('daily_media_size', '1GB를 넘습니다. Threads 영상은 1GB 이하여야 합니다.');
-      if (kind === 'image' && before.size > (ext === 'webp' ? WEBP_LIMIT : IMAGE_LIMIT))
-        throw refuse('daily_media_size', '8MB를 넘습니다. Threads 이미지는 8MB 이하여야 합니다.');
-      const id = newId();
-      let path = join(selection.directory, `${id}.${ext}`);
-      const handle = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      let size = 0;
-      let sha256: string;
-      try {
-        if (signature(before) !== signature(await handle.stat())) throw changed();
-        const digest = createHash('sha256');
-        const verify = new Transform({
-          transform(chunk: Buffer, _encoding, callback) {
-            size += chunk.length;
-            if (size > before.size) return callback(changed());
-            digest.update(chunk);
-            callback(null, chunk);
-          },
-        });
-        created.push(path);
-        await pipeline(
-          handle.createReadStream({ autoClose: false }),
-          verify,
-          createWriteStream(path, { flags: 'wx', mode: 0o600 }),
-          { signal },
-        );
-        if (size !== before.size || signature(before) !== signature(await handle.stat()))
-          throw changed();
-        sha256 = digest.digest('hex');
-      } finally {
-        await handle.close();
-      }
-      if (kind === 'image') {
-        if (ext === 'webp') {
-          const png = join(selection.directory, `${id}.png`);
-          created.push(png);
-          try {
-            await this.options.webpToPng(path, png);
-          } catch {
-            throw refuse(
-              'daily_media_image',
-              'PNG로 바꾸지 못했습니다. 손상되지 않은 파일을 첨부하세요.',
-            );
-          }
-          await rm(path, { force: true });
-          ext = 'png';
-          path = png;
-          ({ size, sha256 } = await digestFile(png));
-          if (size > IMAGE_LIMIT)
-            throw refuse(
-              'daily_media_size',
-              'PNG로 바꾸면 8MB를 넘습니다. Threads 이미지는 8MB 이하여야 합니다.',
-            );
-        }
-        const dimensions = await this.imageSize(path).catch(() => null);
-        if (!dimensions || !(dimensions.width > 0) || !(dimensions.height > 0))
-          throw refuse(
-            'daily_media_image',
-            '열 수 없는 이미지입니다. 손상되지 않은 파일을 첨부하세요.',
-          );
-        const { width, height } = dimensions;
-        if (width < 320)
-          throw refuse(
-            'daily_media_image',
-            '가로가 320픽셀보다 작습니다. Threads 이미지는 가로 320픽셀 이상이어야 합니다.',
-          );
-        if (Math.max(width, height) / Math.min(width, height) > 10)
-          throw refuse('daily_media_image', '가로세로 비율이 10:1을 넘습니다.');
-      } else {
-        const probe = await this.probeVideo(path).catch(() => null);
-        if (!threadsVideo(probe))
-          throw refuse(
-            'daily_media_video',
-            'Threads 영상 조건에 맞지 않습니다. 5분 이하, H.264 또는 HEVC 영상과 AAC 음성, 초당 23~60프레임, 가로세로 비율 10:1 이하여야 합니다. ffprobe 실행 환경도 확인하세요.',
-          );
-      }
-      return {
-        id,
-        kind,
-        relativePath: `media/files/${selection.id}/${id}.${ext}`,
-        size,
-        sha256,
-        name,
-      };
-    } catch (error) {
-      if (error instanceof ViewError || signal.aborted) throw error;
-      throw refuse(
-        'daily_media_failed',
-        '첨부하지 못했습니다. 파일 상태와 저장 공간을 확인하세요.',
-      );
     }
   }
 
@@ -696,8 +703,6 @@ export class DailyMediaLibrary {
 }
 
 class Cancelled extends Error {}
-
-const extension = (path: string) => extname(path).slice(1).toLowerCase();
 
 const inputError = () => new ViewError('daily_media_input', '첨부할 파일을 확인하세요.');
 const folderError = () =>
