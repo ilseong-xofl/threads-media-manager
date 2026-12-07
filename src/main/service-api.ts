@@ -205,7 +205,8 @@ export class ServiceApiClient {
   }
   /**
    * Only the fixed account endpoints are available; no arbitrary URL or Meta transport. `id` is the
-   * account ID, or the reservation ID for 'meta-outcome'.
+   * account ID, or the reservation ID for 'meta-outcome'. For 'unfix' (2026-11-30) `body` is
+   * `{ fixedAt }`, sent as the query of a DELETE without a body.
    */
   async managedThreadsRequest(
     context: ServiceBusinessContext,
@@ -217,7 +218,8 @@ export class ServiceApiClient {
       | 'delete'
       | 'profile'
       | 'meta-reserve'
-      | 'meta-outcome',
+      | 'meta-outcome'
+      | 'unfix',
     id?: string,
     body?: unknown,
   ): Promise<unknown> {
@@ -227,29 +229,39 @@ export class ServiceApiClient {
       throw new ServiceApiError('로그인이 변경되었습니다.', 'AUTH_CHANGED', 401);
     this.assertBusinessContext(context);
     const noId = ['list', 'create', 'meta-reserve'];
-    const withId = ['credential', 'replace', 'delete', 'profile', 'meta-outcome'];
+    const withId = ['credential', 'replace', 'delete', 'profile', 'meta-outcome', 'unfix'];
+    const fixedAt = object(body) ? body.fixedAt : undefined;
     if (
       (!noId.includes(operation) && !withId.includes(operation)) ||
       (withId.includes(operation) && !/^[A-Za-z0-9_-]{1,80}$/.test(id ?? '')) ||
-      (noId.includes(operation) && id !== undefined)
+      (noId.includes(operation) && id !== undefined) ||
+      (operation === 'unfix' &&
+        (typeof fixedAt !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(fixedAt)))
     )
       throw new ServiceApiError('요청 정보를 확인해 주세요.', 'VALIDATION_FAILED', 400);
     const path =
       operation === 'meta-reserve' || operation === 'meta-outcome'
         ? `/api/v1/threads/meta-requests${id ? `/${id}/outcome` : ''}`
-        : '/api/v1/threads/accounts' +
-          (id
-            ? `/${id}${operation === 'delete' ? '' : operation === 'profile' ? '/profile' : '/credential'}`
-            : '');
+        : operation === 'unfix'
+          ? `/api/v1/threads/accounts/${id}/device?fixedAt=${encodeURIComponent(fixedAt as string)}`
+          : '/api/v1/threads/accounts' +
+            (id
+              ? `/${id}${operation === 'delete' ? '' : operation === 'profile' ? '/profile' : '/credential'}`
+              : '');
     const method =
       operation === 'replace'
         ? 'PUT'
-        : operation === 'delete'
+        : operation === 'delete' || operation === 'unfix'
           ? 'DELETE'
           : ['create', 'profile', 'meta-reserve', 'meta-outcome'].includes(operation)
             ? 'POST'
             : 'GET';
-    const response = await this.request(path, method, saved.token, body);
+    const response = await this.request(
+      path,
+      method,
+      saved.token,
+      operation === 'unfix' ? undefined : body,
+    );
     this.assertBusinessContext(context);
     if (!response.ok) {
       if (response.status === 401) {
@@ -295,6 +307,7 @@ export class ServiceApiClient {
               'ALREADY_REGISTERED',
               'ACCOUNT_IDENTITY_MISMATCH',
               'CREDENTIAL_UNAVAILABLE',
+              'DEVICE_FIXING_CHANGED',
             ].includes(failure.error.code)))
       )
         throw new ServiceApiError(
@@ -540,7 +553,8 @@ export class ServiceApiClient {
       throw new ServiceApiError('로그인이 변경되었습니다.', 'AUTH_CHANGED', 401);
     this.assertBusinessContext(context);
     const paths = {
-      summary: () => '/api/v1/replies?libraryId=daily',
+      // `autoRuns=1` (2026-12-01): each post also brings its latest auto-reply run.
+      summary: () => '/api/v1/replies?libraryId=daily&autoRuns=1',
       get: () => `/api/v1/publications/${id}/replies`,
       answer: () => `/api/v1/publications/${id}/answers`,
       cancel: () => `/api/v1/answers/${id}/cancel`,
@@ -597,6 +611,7 @@ export class ServiceApiClient {
             : '글을 찾을 수 없습니다. 일상 화면을 다시 확인하세요.',
         REPLY_NOT_FOUND: '답글을 달 댓글을 찾을 수 없습니다. 댓글 창을 다시 열어 주세요.',
         ANSWER_PENDING: '이 댓글에는 휴대폰에서 아직 올리지 않은 답글이 있습니다.',
+        ANSWER_EXISTS: '이 댓글에는 이미 자동 답글이 올라갔습니다.',
         ANSWER_CONFLICT: '서버에 다른 내용으로 저장된 답글입니다. 댓글 창을 다시 열어 주세요.',
         ANSWER_NOT_CANCELLABLE:
           '휴대폰이 이미 올리려고 한 답글이라 취소할 수 없습니다. 휴대폰에서 [재등록] 또는 [등록 완료]를 눌러 주세요.',

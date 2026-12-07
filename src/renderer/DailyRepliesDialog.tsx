@@ -6,6 +6,7 @@ import type { DailyState } from './use-daily';
 import {
   dailyAnswerDrafts,
   dailyAnswerNote,
+  dailyAutoRunDetail,
   dailyReplyMedia,
   dailyReplyRows,
   dailyRepliesTranslatable,
@@ -41,12 +42,17 @@ export function DailyRepliesDialog({
   const translating = daily.translatingRepliesPostId === post.id;
   const fetchedAt = thread ? thread.fetchedAt : (post.replies?.fetchedAt ?? null);
   const drafts = thread ? dailyAnswerDrafts(thread) : [];
+  // The server lists only the newest 500 replies but every answer (2026-12-01): one whose reply
+  // fell out of the list still shows, so a failed or waiting one can be cancelled.
+  const listed = new Set(thread?.replies.map((reply) => reply.threadsId));
+  const earlier = thread?.answers.filter((answer) => !listed.has(answer.replyThreadsId)) ?? [];
   // ChatGPT writes one thing at a time, and nothing is changed by hand meanwhile.
   const locked = !daily.loaded || daily.busy || daily.writing;
   const closeSub = () => setSub(null);
   function answerCell(reply: DailyReply) {
-    const answer = thread?.answers.find((item) => item.replyThreadsId === reply.threadsId);
-    if (!answer)
+    // An AI answer may stand beside a staff one (2026-12-01): each is shown.
+    const answers = thread?.answers.filter((item) => item.replyThreadsId === reply.threadsId) ?? [];
+    if (answers.length === 0)
       return (
         <div className="daily-answer is-empty">
           <button
@@ -59,11 +65,16 @@ export function DailyRepliesDialog({
           </button>
         </div>
       );
+    return answers.map((answer) => answerBlock(reply, answer));
+  }
+  /** `reply` is null for an answer whose reply is no longer listed: it cannot be edited here. */
+  function answerBlock(reply: DailyReply | null, answer: DailyAnswer) {
     const note = dailyAnswerNote(answer);
     return (
-      <div className={`daily-answer is-${answer.state}`}>
+      <div key={answer.id} className={`daily-answer is-${answer.state}`}>
         <p className="daily-answer-label">
           {answer.state === 'draft' ? '답글 초안' : '내 답글'}
+          {answer.auto && <span className="daily-reply-tag is-auto">자동</span>}
           {note && <span className="daily-card-note">{note}</span>}
         </p>
         <p className="daily-card-body">{answer.text}</p>
@@ -83,13 +94,15 @@ export function DailyRepliesDialog({
               >
                 삭제
               </button>
-              <button
-                type="button"
-                disabled={locked}
-                onClick={() => setSub({ kind: 'write', reply, answer })}
-              >
-                수정
-              </button>
+              {reply && (
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => setSub({ kind: 'write', reply, answer })}
+                >
+                  수정
+                </button>
+              )}
             </>
           ) : (
             answer.state !== 'unknown' && (
@@ -189,6 +202,9 @@ export function DailyRepliesDialog({
             {fetchedAt ? `${dailyTime(fetchedAt)} 조회 · ` : ''}휴대폰에서 [댓글 가져오기]를 누르면
             새 댓글이 들어옵니다.
           </p>
+          {post.autoRun && (
+            <p className="daily-form-note">최근 자동 처리: {dailyAutoRunDetail(post.autoRun)}</p>
+          )}
         </div>
         <div className="daily-replies-list">
           {!thread ? (
@@ -212,6 +228,7 @@ export function DailyRepliesDialog({
                       {orphan && <span className="daily-reply-tag">대댓글</span>}
                       {fresh && <span className="daily-reply-tag is-fresh">새 댓글</span>}
                       {reply.ownedByMe && <span className="daily-reply-tag is-mine">내 답글</span>}
+                      {reply.auto && <span className="daily-reply-tag is-auto">자동</span>}
                       {persona.language !== 'ko' &&
                         !reply.ownedByMe &&
                         reply.text.trim() !== '' && (
@@ -257,6 +274,14 @@ export function DailyRepliesDialog({
                 </Fragment>
               );
             })
+          )}
+          {earlier.length > 0 && (
+            <>
+              <div className="daily-replies-divider" role="separator">
+                <span>이전 댓글에 단 답글</span>
+              </div>
+              {earlier.map((answer) => answerBlock(null, answer))}
+            </>
           )}
         </div>
         <div className="threads-actions managed-threads-dialog-actions">

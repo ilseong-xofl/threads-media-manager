@@ -6,14 +6,17 @@ import {
   DAILY_KOREAN_DRAFT_LIMIT,
   DAILY_MEDIA_LIMIT,
   DAILY_NAME_LIMIT,
+  DAILY_POST_KINDS,
   DAILY_TEXT_LIMIT,
   type DailyAnswer,
   type DailyAnswerState,
+  type DailyAutoRun,
   type DailyDraft,
   type DailyLinkResult,
   type DailyMediaResult,
   type DailyPersona,
   type DailyPost,
+  type DailyPostKind,
   type DailyRepliesResult,
   type DailyReply,
   type DailyReplyThread,
@@ -149,6 +152,8 @@ const EMPTY: DailyView = {
 };
 /** An attachment id of a post dialog: 32 lowercase hex characters. */
 const mediaId = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{32}$/.test(v);
+const postKindInput = (v: unknown): v is DailyPostKind =>
+  DAILY_POST_KINDS.includes(v as DailyPostKind);
 /** The attachment ids a post dialog sends, in posting order; undefined keeps the post's own. */
 const mediaInput = (v: unknown): v is string[] | undefined =>
   v === undefined ||
@@ -180,9 +185,11 @@ const REPLY_BATCH = 4000;
 /** The server's summary of one post's replies. Memory only; rebuilt when the board is read. */
 interface ReplySummary {
   publicationId: string;
-  fetchedAt: string;
+  /** null for a post with only an auto-reply run (2026-12-01): no replies stored yet. */
+  fetchedAt: string | null;
   count: number;
   answers: { queued: number; failed: number; unknown: number };
+  autoRun: DailyAutoRun | null;
 }
 type AnswerStatus = 'queued' | 'failed' | 'unknown' | 'published' | 'cancelled';
 const ANSWER_STATUSES: AnswerStatus[] = ['queued', 'failed', 'unknown', 'published', 'cancelled'];
@@ -200,6 +207,8 @@ interface ServerAnswer {
   errorCode: number | null;
   createdAt: string;
   publishedAt: string | null;
+  /** Written by AI on the phone (2026-12-01); a server before auto replies sends no origin. */
+  auto: boolean;
 }
 function serverAnswer(value: unknown): ServerAnswer | null {
   if (
@@ -223,9 +232,46 @@ function serverAnswer(value: unknown): ServerAnswer | null {
     errorCode: value.errorCode as number | null,
     createdAt: value.createdAt,
     publishedAt: value.publishedAt as string | null,
+    auto: value.origin === 'auto',
   };
 }
 const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const AUTO_RUN_KINDS: DailyAutoRun['kind'][] = ['answer', 'fetch'];
+const AUTO_RUN_STATUSES: DailyAutoRun['status'][] = ['reserved', 'answered', 'failed', 'done'];
+/**
+ * The latest auto-reply run of a post (2026-12-01). Only shown, so one this PC cannot read is left
+ * out rather than failing the whole summary; a server before auto replies sends none.
+ */
+function autoRun(value: unknown): DailyAutoRun | null {
+  if (
+    !isObject(value) ||
+    typeof value.runDate !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(value.runDate) ||
+    !AUTO_RUN_KINDS.includes(value.kind as DailyAutoRun['kind']) ||
+    !AUTO_RUN_STATUSES.includes(value.status as DailyAutoRun['status']) ||
+    !(value.replyCount === null || count(value.replyCount)) ||
+    !(value.target === null || count(value.target)) ||
+    !count(value.answers) ||
+    !count(value.posted) ||
+    !(
+      value.reason === null ||
+      (typeof value.reason === 'string' && /^[A-Z_]{1,80}$/.test(value.reason))
+    ) ||
+    !(value.errorCode === null || Number.isSafeInteger(value.errorCode))
+  )
+    return null;
+  return {
+    runDate: value.runDate,
+    kind: value.kind as DailyAutoRun['kind'],
+    status: value.status as DailyAutoRun['status'],
+    replyCount: value.replyCount as number | null,
+    target: value.target as number | null,
+    answers: value.answers as number,
+    posted: value.posted as number,
+    reason: value.reason as string | null,
+    errorCode: value.errorCode as number | null,
+  };
+}
 /** One reply as the server sends it to this PC. */
 interface ServerReply {
   threadsId: string;
@@ -274,9 +320,10 @@ function replySummaries(value: unknown): Map<string, ReplySummary> | null {
     if (!isObject(row)) return null;
     // A daily post this PC did not write (its keys are UUIDs) has no card here; the rest stand.
     if (!uuid(row.postKey)) continue;
+    // A post with only a run has no fetch yet (2026-12-01).
     if (
       !uuid(row.publicationId) ||
-      !timestamp(row.fetchedAt) ||
+      !(row.fetchedAt === null || timestamp(row.fetchedAt)) ||
       !count(row.count) ||
       !isObject(row.answers) ||
       !count(row.answers.queued) ||
@@ -286,13 +333,14 @@ function replySummaries(value: unknown): Map<string, ReplySummary> | null {
       return null;
     summaries.set(row.postKey, {
       publicationId: row.publicationId,
-      fetchedAt: row.fetchedAt,
+      fetchedAt: row.fetchedAt as string | null,
       count: row.count as number,
       answers: {
         queued: row.answers.queued as number,
         failed: row.answers.failed as number,
         unknown: row.answers.unknown as number,
       },
+      autoRun: autoRun(row.autoRun),
     });
   }
   return summaries;
@@ -403,7 +451,16 @@ interface Leftover {
   row: { id: string; version: number } | null;
 }
 type Verdict =
-  | { kind: 'published'; sentAt: string | null; leftover: Leftover | null }
+  | {
+      kind: 'published';
+      sentAt: string | null;
+      leftover: Leftover | null;
+      /**
+       * The kind of the send that was posted (2026-11-30): null for a send without one, undefined
+       * when neither the server nor this PC's request tells.
+       */
+      sentKind?: DailyPostKind | null;
+    }
   | { kind: 'draft' }
   | { kind: 'waiting'; sentAt: string | null; note: DailyWaitingNote | null; started: boolean }
   | { kind: 'unchanged' };
@@ -424,7 +481,14 @@ export function dailyVerdict(post: StoredDailyPost, rows: MobilePublication[]): 
             row: row ? { id: row.id, version: row.version } : null,
           }
         : null;
-    return { kind: 'published', sentAt: published.sentAt, leftover };
+    // A server that keeps kinds tells; an older one only through this PC's own request.
+    const sentKind =
+      published.postKind !== undefined
+        ? published.postKind
+        : post.send && row?.id === published.id
+          ? (post.send.request.postKind ?? null)
+          : undefined;
+    return { kind: 'published', sentAt: published.sentAt, leftover, sentKind };
   }
   if (!post.send) return { kind: 'unchanged' };
   if (!row || row.status === 'uploading')
@@ -672,6 +736,8 @@ export class DailyController {
           text: post.text,
           translation: post.translation ?? null,
           topic: post.topic ?? null,
+          // A published post keeps the kind it went out with; none for one sent before kinds.
+          postKind: post.published ? (post.postKind ?? null) : (post.postKind ?? 'daily'),
           media: (post.media ?? []).map((file) => ({
             id: file.id,
             kind: file.kind,
@@ -680,6 +746,7 @@ export class DailyController {
           })),
           createdAt: post.createdAt,
           replies: null,
+          autoRun: null,
         };
         if (post.published) {
           const replies = this.replySummary.get(post.id);
@@ -691,7 +758,7 @@ export class DailyController {
             note: null,
             started: false,
             sentAt: post.published.sentAt,
-            replies: replies
+            replies: replies?.fetchedAt
               ? {
                   fetchedAt: replies.fetchedAt,
                   count: replies.count,
@@ -699,6 +766,7 @@ export class DailyController {
                   answers: replies.answers,
                 }
               : null,
+            autoRun: replies?.autoRun ?? null,
           };
         }
         if (!post.send)
@@ -707,6 +775,8 @@ export class DailyController {
         const known = remote?.requestId === post.send.request.requestId ? remote : null;
         return {
           ...base,
+          // What was sent; a request saved before kinds has none.
+          postKind: post.send.request.postKind ?? null,
           state: 'waiting',
           note: known ? known.note : post.send.confirmed ? null : 'unconfirmed',
           started: known?.started ?? false,
@@ -806,6 +876,7 @@ export class DailyController {
           postedBefore:
             state === 'draft' &&
             (answer.cancelledIds ?? []).some((id) => server(id)?.status === 'published'),
+          ...(theirs?.auto ? { auto: true as const } : {}),
         },
       ];
     });
@@ -821,22 +892,29 @@ export class DailyController {
           state: theirs.status as DailyAnswerState,
           errorCode: theirs.errorCode,
           postedBefore: false,
+          ...(theirs.auto ? { auto: true as const } : {}),
         });
     // A posted answer shows as the persona's reply until a fetch stores it (2026-11-21); one with
-    // no number yet is that stored reply when the same text stands under the same reply.
+    // no number yet is that stored reply when the same text stands under the same reply, written
+    // after the answer was made: the server's match allows a minute of clock difference.
     const stored = read.replies;
+    const storedAs = (answer: ServerAnswer, reply: Omit<ServerReply, 'permalink'>) =>
+      answer.threadsId
+        ? reply.threadsId === answer.threadsId
+        : reply.ownedByMe &&
+          reply.parentThreadsId === answer.replyThreadsId &&
+          reply.text.trim() === answer.text.trim() &&
+          Date.parse(reply.postedAt) >= Date.parse(answer.createdAt) - 60_000;
     const posted = read.answers.filter(
-      (answer) =>
-        answer.status === 'published' &&
-        !(answer.threadsId
-          ? stored.some((reply) => reply.threadsId === answer.threadsId)
-          : stored.some(
-              (reply) =>
-                reply.ownedByMe &&
-                reply.parentThreadsId === answer.replyThreadsId &&
-                reply.text.trim() === answer.text.trim(),
-            )),
+      (answer) => answer.status === 'published' && !stored.some((reply) => storedAs(answer, reply)),
     );
+    // A stored reply keeps the AI mark of the answer it was posted as (2026-12-01).
+    const auto = (reply: Omit<ServerReply, 'permalink'>) =>
+      read.answers.some(
+        (answer) => answer.auto && answer.status === 'published' && storedAs(answer, reply),
+      )
+        ? { auto: true as const }
+        : {};
     return {
       postId,
       fetchedAt: read.fetchedAt,
@@ -848,6 +926,7 @@ export class DailyController {
             notes.find((note) => note.threadsId === reply.threadsId && note.text === reply.text)
               ?.translation ?? null,
           hasLink: permalink !== null,
+          ...auto(reply),
           ...fresh(reply.postedAt),
         })),
         ...posted.map((answer) => ({
@@ -861,6 +940,7 @@ export class DailyController {
           ownedByMe: true,
           postedAt: answer.publishedAt ?? answer.createdAt,
           fromAnswer: true as const,
+          ...(answer.auto ? { auto: true as const } : {}),
           ...fresh(answer.publishedAt ?? answer.createdAt),
         })),
       ],
@@ -971,6 +1051,9 @@ export class DailyController {
   private static apply(post: StoredDailyPost, requestId: string | null, verdict: Verdict) {
     if (verdict.kind === 'published') {
       post.published = { sentAt: verdict.sentAt };
+      // A published post shows the kind it went out with, not one its draft got after a cancel.
+      if (verdict.sentKind === null) delete post.postKind;
+      else if (verdict.sentKind) post.postKind = verdict.sentKind;
       post.send = null;
       post.sentBefore = false;
       return;
@@ -1222,6 +1305,8 @@ export class DailyController {
       return this.withThread(null, invalid);
     const postId = input.postId;
     return this.withThread(postId, async (context) => {
+      // The window's head shows the latest auto-reply run, which may have moved since the board.
+      await this.readReplySummary(context);
       const { partition, read } = await this.readThread(context, postId);
       // Opening the window is the look: what it shows now is no longer new on the card.
       const seen = partition.replySeen?.find((item) => item.postId === postId);
@@ -1577,6 +1662,7 @@ export class DailyController {
               personaId,
               text: draft.text,
               translation: draft.translation,
+              postKind: 'daily',
               createdAt,
               send: null,
               sentBefore: false,
@@ -1602,6 +1688,7 @@ export class DailyController {
         'text',
         'fromKorean',
         ...(input.topic === undefined ? [] : ['topic']),
+        ...(input.postKind === undefined ? [] : ['postKind']),
         ...(input.media === undefined ? [] : ['media']),
         ...(input.selectionId === undefined ? [] : ['selectionId']),
       ]) ||
@@ -1609,6 +1696,7 @@ export class DailyController {
       typeof input.text !== 'string' ||
       typeof input.fromKorean !== 'boolean' ||
       (input.topic !== undefined && typeof input.topic !== 'string') ||
+      (input.postKind !== undefined && !postKindInput(input.postKind)) ||
       !mediaInput(input.media) ||
       (input.selectionId !== undefined && !mediaId(input.selectionId))
     )
@@ -1620,6 +1708,7 @@ export class DailyController {
     const topicProblem = topic ? dailyTopicProblem(topic) : null;
     if (topicProblem) return this.respond(() => fail('daily_topic', topicProblem));
     const personaId = input.personaId;
+    const postKind: DailyPostKind = input.postKind ?? 'daily';
     const written = input.text.trim();
     const ids = input.media ?? [];
     const selectionId = input.selectionId;
@@ -1635,6 +1724,7 @@ export class DailyController {
           text,
           translation,
           ...(topic ? { topic } : {}),
+          postKind,
           ...(media.length ? { media } : {}),
           createdAt,
           send: null,
@@ -1690,12 +1780,14 @@ export class DailyController {
           'postId',
           'text',
           ...(input.topic === undefined ? [] : ['topic']),
+          ...(input.postKind === undefined ? [] : ['postKind']),
           ...(input.media === undefined ? [] : ['media']),
           ...(input.selectionId === undefined ? [] : ['selectionId']),
         ]) ||
         !uuid(input.postId) ||
         typeof input.text !== 'string' ||
         (input.topic !== undefined && typeof input.topic !== 'string') ||
+        (input.postKind !== undefined && !postKindInput(input.postKind)) ||
         !mediaInput(input.media) ||
         (input.selectionId !== undefined && !mediaId(input.selectionId))
       )
@@ -1707,6 +1799,7 @@ export class DailyController {
       const topicProblem = topic ? dailyTopicProblem(topic) : null;
       if (topicProblem) fail('daily_topic', topicProblem);
       const postId = input.postId;
+      const postKind = input.postKind;
       const ids = input.media;
       const selectionId = input.selectionId;
       const scope = this.scope(context);
@@ -1724,6 +1817,7 @@ export class DailyController {
         if (post.text !== text) post.translation = null;
         post.text = text;
         if (topic !== undefined) post.topic = topic || null;
+        if (postKind !== undefined) post.postKind = postKind;
         if (media.length) post.media = media;
         else delete post.media;
         return partition;
@@ -1981,6 +2075,8 @@ export class DailyController {
             caption: current.text,
             // Left out without a topic, so a server that does not know the field still takes it.
             ...(current.topic ? { topic: current.topic } : {}),
+            // Always sent by this version (2026-11-30); a post written before kinds is daily.
+            postKind: current.postKind ?? 'daily',
             comment: null,
             media,
           };
@@ -1995,6 +2091,7 @@ export class DailyController {
               post.published ||
               post.text !== created.caption ||
               (post.topic ?? undefined) !== created.topic ||
+              (post.postKind ?? 'daily') !== created.postKind ||
               JSON.stringify((post.media ?? []).map((file) => file.id)) !==
                 JSON.stringify(files.map((file) => file.id))
             )

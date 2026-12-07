@@ -340,3 +340,25 @@ it('reads a server account without appId and appIdVerified, which the server dro
   expect(account.appId).toBeNull();
   expect('appIdVerified' in account).toBe(false);
 });
+
+it('reads a phone fixing only as a real instant written as toISOString does (2026-11-30)', () => {
+  const base = {
+    id: 'server-1',
+    ownerId: 'owner-1',
+    label: '뷰티 계정',
+    registrationId: 'registration-1',
+    appName: '뷰티 마케팅 앱',
+    threadsUserId: null,
+    validationStatus: 'pending_validation',
+    tokenRevision: 1,
+    expiresAt: null,
+    createdAt: '2026-10-19T00:00:00.000Z',
+  };
+  expect('fixedAt' in parseManagedAccount(base, 'owner-1')).toBe(false);
+  expect(parseManagedAccount({ ...base, fixedAt: null }, 'owner-1').fixedAt).toBeNull();
+  expect(
+    parseManagedAccount({ ...base, fixedAt: '2026-11-30T03:00:00.000Z' }, 'owner-1').fixedAt,
+  ).toBe('2026-11-30T03:00:00.000Z');
+  for (const fixedAt of ['2026-02-30T03:00:00.000Z', '2026-11-30T24:00:00.000Z', '2026-11-30'])
+    expect(() => parseManagedAccount({ ...base, fixedAt }, 'owner-1')).toThrow();
+});

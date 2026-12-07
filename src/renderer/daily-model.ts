@@ -1,6 +1,7 @@
 import type { CaptionLanguage } from '../shared/contracts';
 import type {
   DailyAnswer,
+  DailyAutoRun,
   DailyMode,
   DailyPersona,
   DailyPost,
@@ -276,6 +277,49 @@ export function dailyAnswerBadges(replies: DailyReplySummary) {
     ...(replies.answers.unknown > 0 ? ['휴대폰에서 확인 필요'] : []),
   ];
 }
+
+/** The server's codes for why an auto-reply run failed or wrote none (2026-12-01). */
+const AUTO_RUN_REASONS: Record<string, string> = {
+  AI_UNAVAILABLE: 'AI 답글 작성 실패',
+  FETCH_FAILED: '댓글 가져오기 실패',
+  DEVICE_NOT_FIXED: '휴대폰 고정이 풀림',
+  AUTO_REPLY_UNAVAILABLE: '자동 답글 조건이 바뀜',
+  NO_REPLIES: '댓글 없음',
+  ENOUGH_ANSWERS: '이미 답글이 충분함',
+  NO_CANDIDATES: '답할 댓글 없음',
+  NONE_CHOSEN: 'AI가 고른 댓글 없음',
+  ALL_DISCARDED: '검사에서 모두 제외',
+};
+function autoRunText(run: DailyAutoRun, counts: boolean) {
+  const [, month, day] = run.runDate.split('-').map(Number);
+  const date = `${month}. ${day}.`;
+  const code = run.reason && (AUTO_RUN_REASONS[run.reason] ?? run.reason);
+  const reason = code && run.errorCode !== null ? `${code} (Meta 코드 ${run.errorCode})` : code;
+  // An ad post, or auto replies off: the phone only fetched the replies.
+  if (run.kind === 'fetch')
+    return `${date} ${run.status === 'failed' ? (reason ?? '댓글 가져오기 실패') : '댓글 수집만 · 자동 답글 없음'}`;
+  const parts = counts
+    ? [
+        ...(run.replyCount === null ? [] : [`댓글 ${run.replyCount}개`]),
+        ...(run.target === null ? [] : [`목표 ${run.target}개`]),
+      ]
+    : [];
+  if (run.status === 'failed') parts.push('자동 답글 실패');
+  else if (run.status === 'reserved') parts.push('자동 답글 AI 작성 중');
+  else
+    parts.push(
+      run.posted === run.answers
+        ? `자동 답글 ${run.answers}개`
+        : `자동 답글 ${run.posted}/${run.answers}개 올림`,
+    );
+  if (run.status === 'answered') parts.push('휴대폰이 올리는 중');
+  if (reason) parts.push(reason);
+  return `${date} ${parts.join(' · ')}`;
+}
+/** A published post's card line (2026-12-01): when, how many AI answers, or why none. */
+export const dailyAutoRunLine = (run: DailyAutoRun) => autoRunText(run, false);
+/** The same at the head of the replies window, with the replies it saw and its target. */
+export const dailyAutoRunDetail = (run: DailyAutoRun) => autoRunText(run, true);
 
 /** The drafts [모바일로 보내기] sends, in the order they were written. */
 export const dailyAnswerDrafts = (thread: DailyReplyThread) =>

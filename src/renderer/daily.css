@@ -480,6 +480,7 @@ button.daily-card-translate:hover:not(:disabled) {
 }
 .daily-card-meta {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
@@ -487,6 +488,44 @@ button.daily-card-translate:hover:not(:disabled) {
 .daily-card-note {
   color: #b45309;
   font-weight: 600;
+}
+/* A card's kind mark (2026-12-01): 광고 orange, 일상 teal, both outlined. */
+.daily-card-kind {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.daily-card-kind.is-ad {
+  color: #c2410c;
+}
+.daily-card-kind.is-daily {
+  color: #0f766e;
+}
+/* The kind on the left and the trash on the right of a card's top line (2026-12-01). The trash
+   keeps its click area without making the line taller than the mark. */
+.daily-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.daily-card-head button.daily-icon-button {
+  width: 32px;
+  height: 32px;
+  margin: -7px -6px -7px auto;
+}
+.daily-card-head .daily-icon-button .icon {
+  width: 16px;
+  height: 16px;
+}
+/* A little lower than the card's other buttons (2026-12-01, the user's call). */
+.daily-card-actions button.daily-card-send {
+  min-height: 32px;
+  padding-block: 4px;
 }
 .daily-card-topic {
   display: flex;
@@ -550,6 +589,38 @@ button.daily-card-translate:hover:not(:disabled) {
   place-items: center;
 }
 
+/* 글 종류 at the top of a post's window (2026-11-30): small tabs like 초안 / 등록 완료, and the line
+   that explains the chosen kind. 8px more below it keeps the 16px space between the parts. */
+/* 글 종류 and 토픽 side by side at the top of a post's window (2026-12-01, the user's call). */
+.daily-post-head {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.daily-post-kind,
+.daily-post-topic {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.daily-form .daily-post-topic label {
+  margin-top: 0;
+}
+.daily-post-kind-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+/* The kind buttons are as tall as the topic box beside them, an input's 40px (2026-12-01, the
+   user's call). */
+.daily-post-kind-tabs {
+  height: 40px;
+}
+.daily-post-kind-tabs button {
+  min-height: 0;
+  padding-block: 0;
+}
 /* One 16px space between the parts of a post's window (2026-11-24, the user's call): the
    attachments, the language, the topic, brand and product, the ment and the body. The form's
    grid gives 8px; each part's label adds the other 8. */
@@ -572,7 +643,7 @@ button.daily-card-translate:hover:not(:disabled) {
   margin-bottom: 8px;
 }
 
-/* The window a post is written in (수동 등록·초안 수정): 30% wider than the 500px action dialog,
+/* The window a post is written in (수동 작성·초안 수정): 30% wider than the 500px action dialog,
    for the ment boxes (2026-11-24, the user's call). Answers keep the plain width. */
 .post-modal.managed-threads-action-dialog.daily-post-dialog {
   width: min(650px, calc(100vw - 48px));
@@ -582,7 +653,7 @@ button.daily-card-translate:hover:not(:disabled) {
   display: grid;
   gap: 8px;
 }
-/* 수동 등록·초안 수정 keep [취소]·[저장] at the bottom as a fixed footer, and only the fields,
+/* 수동 작성·초안 수정 keep [취소]·[저장] at the bottom as a fixed footer, and only the fields,
    from the attachments to the body, scroll (2026-11-24, the user's call), as in the collection's
    [등록] window. Answers keep the plain layout. */
 .daily-post-dialog > .managed-threads-action-content {
@@ -791,13 +862,21 @@ button.daily-card-translate:hover:not(:disabled) {
   margin-right: auto;
 }
 
-/* Replies to a published post (2026-11-21). */
-/* The last fetch sits at the right end of the row, with the [댓글 n] button after it. */
-.daily-card-meta .daily-card-replies-none,
-.daily-card-meta .daily-card-replies-time {
+/* Replies to a published post (2026-11-21). Since 2026-12-01 the last fetch follows "보냄"
+   past a bar, and the [댓글 n] button and answer marks sit at the right end. */
+.daily-card-meta-bar {
+  width: 1px;
+  height: 12px;
+  background: #d5dae3;
+}
+.daily-card-replies-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   margin-left: auto;
 }
 .daily-card-meta button.daily-card-replies {
+  min-width: 0;
   min-height: 0;
   padding: 4px 10px;
   border: 0;
@@ -998,4 +1077,15 @@ button.daily-card-translate:hover:not(:disabled) {
 }
 .daily-card.is-published .daily-card-footer {
   align-items: flex-end;
+}
+/* An AI answer of the phone (2026-12-01). */
+.daily-reply-tag.is-auto {
+  background: #e0f2f1;
+  color: #0f766e;
+}
+/* The latest auto-reply run of a published post (2026-12-01), above the card's footer. */
+.daily-card-auto-run {
+  margin: 0;
+  color: #5b6575;
+  font-size: 12px;
 }

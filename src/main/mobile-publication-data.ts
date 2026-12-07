@@ -101,7 +101,12 @@ export function parsePublication(v: unknown, minMedia = 1): MobilePublication {
     typeof v.rootStatus !== 'string' ||
     !/^[a-z_]{1,40}$/.test(v.rootStatus) ||
     typeof v.commentStatus !== 'string' ||
-    !/^[a-z_]{1,40}$/.test(v.commentStatus)
+    !/^[a-z_]{1,40}$/.test(v.commentStatus) ||
+    !(
+      v.postKind === undefined ||
+      v.postKind === null ||
+      ['daily', 'ad'].includes(v.postKind as string)
+    )
   )
     return fail();
   return {
@@ -118,6 +123,7 @@ export function parsePublication(v: unknown, minMedia = 1): MobilePublication {
     deadlineAt: v.deadlineAt,
     rootStatus: v.rootStatus,
     commentStatus: v.commentStatus,
+    ...(v.postKind === undefined ? {} : { postKind: v.postKind as MobilePublication['postKind'] }),
   };
 }
 export function parsePublications(v: unknown, minMedia = 1): MobilePublication[] {
@@ -159,6 +165,8 @@ export interface PublicationRequest {
   caption: string;
   /** Daily posts only (2026-11-23), and only when the post has a topic. */
   topic?: string;
+  /** Daily posts only (2026-11-30); absent in requests saved before kinds existed. */
+  postKind?: 'daily' | 'ad';
   comment: MobilePublication['comment'];
   media: MobilePublicationMedia[];
 }

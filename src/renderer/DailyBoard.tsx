@@ -23,6 +23,7 @@ import {
   dailyAccountName,
   dailyAccountRow,
   dailyAnswerBadges,
+  dailyAutoRunLine,
   dailyColumnCount,
   dailyDay,
   dailyInitial,
@@ -211,8 +212,8 @@ export function DailyBoard({
         persona={postPersona}
         busy={daily.busy}
         mediaReady={daily.view.mediaReady}
-        onSave={(text, _fromKorean, topic, media, selectionId) =>
-          daily.savePost(dialogPost.id, text, topic, media, selectionId)
+        onSave={(text, _fromKorean, topic, media, selectionId, postKind) =>
+          daily.savePost(dialogPost.id, text, topic, media, selectionId, postKind)
         }
         onClose={closeDialog}
       />
@@ -225,8 +226,8 @@ export function DailyBoard({
         busy={daily.busy}
         composing={daily.composing}
         mediaReady={daily.view.mediaReady}
-        onSave={(text, fromKorean, topic, media, selectionId) =>
-          daily.addPost(postPersona.id, text, fromKorean, topic, media, selectionId)
+        onSave={(text, fromKorean, topic, media, selectionId, postKind) =>
+          daily.addPost(postPersona.id, text, fromKorean, topic, media, selectionId, postKind)
         }
         onClose={closeDialog}
       />
@@ -566,6 +567,45 @@ function DailyUploading({ upload }: { upload: DailyUpload }) {
   );
 }
 
+/** A post's kind as a mark on its card (2026-12-01): 일상 and 광고 in their own colors. */
+function DailyKind({ post }: { post: DailyPost }) {
+  if (post.postKind === null) return null;
+  return (
+    <span className={`daily-card-kind is-${post.postKind}`}>
+      {post.postKind === 'ad' ? '광고' : '일상'}
+    </span>
+  );
+}
+/** The top line of a card: its kind on the left and, where it can be deleted, the trash. */
+function DailyCardHead({
+  post,
+  deleteLabel,
+  deleteDisabled = false,
+  onDelete,
+}: {
+  post: DailyPost;
+  deleteLabel?: string;
+  deleteDisabled?: boolean;
+  onDelete?: () => void;
+}) {
+  if (post.postKind === null && !onDelete) return null;
+  return (
+    <div className="daily-card-head">
+      <DailyKind post={post} />
+      {onDelete && (
+        <button
+          type="button"
+          className="daily-icon-button"
+          aria-label={deleteLabel}
+          disabled={deleteDisabled}
+          onClick={onDelete}
+        >
+          <Icon name="trash" />
+        </button>
+      )}
+    </div>
+  );
+}
 /** A post's topic as Threads shows a community tag: its three-dot mark and blue text. */
 function DailyTopic({ topic }: { topic: string }) {
   return (
@@ -717,7 +757,7 @@ function PersonaColumn({
             onClick={onWrite}
           >
             <Icon name="edit" />
-            수동 등록
+            수동 작성
           </button>
           <button
             type="button"
@@ -788,6 +828,12 @@ function PersonaColumn({
                   ))}
                 {groups.drafts.map((post) => (
                   <article key={post.id} className="daily-card">
+                    <DailyCardHead
+                      post={post}
+                      deleteLabel="초안 삭제"
+                      deleteDisabled={daily.busy}
+                      onDelete={() => void daily.deletePost(post.id)}
+                    />
                     <DailyCardMedia
                       media={post.media}
                       onOpen={() => onEdit(post)}
@@ -821,17 +867,8 @@ function PersonaColumn({
                     )}
                     {post.topic && <DailyTopic topic={post.topic} />}
                     <div className="daily-card-footer">
-                      <span>{dailyTime(post.createdAt)} 생성</span>
+                      <span>{dailyTime(post.createdAt)}</span>
                       <div className="daily-card-actions">
-                        <button
-                          type="button"
-                          className="daily-icon-button"
-                          aria-label="초안 삭제"
-                          disabled={daily.busy}
-                          onClick={() => void daily.deletePost(post.id)}
-                        >
-                          <Icon name="trash" />
-                        </button>
                         {upload?.postId === post.id ? (
                           <DailyUploading upload={upload} />
                         ) : (
@@ -858,6 +895,7 @@ function PersonaColumn({
                   const note = dailyNoteLabel(post.note);
                   return (
                     <article key={post.id} className="daily-card is-waiting">
+                      <DailyKind post={post} />
                       <DailyCardMedia media={post.media} />
                       {post.text && <p className="daily-card-body">{post.text}</p>}
                       {post.translation && (
@@ -897,54 +935,55 @@ function PersonaColumn({
               <>
                 {groups.published.map((post) => (
                   <article key={post.id} className="daily-card is-published">
+                    <DailyCardHead
+                      post={post}
+                      deleteLabel="등록 완료 글 삭제"
+                      deleteDisabled={daily.busy}
+                      onDelete={() => onDelete(post)}
+                    />
                     <DailyCardMedia media={post.media} />
                     {post.text && <p className="daily-card-body">{post.text}</p>}
                     {post.translation && (
                       <p className="daily-card-translation">{post.translation}</p>
                     )}
                     {post.topic && <DailyTopic topic={post.topic} />}
+                    {post.autoRun && (
+                      <p className="daily-card-auto-run">{dailyAutoRunLine(post.autoRun)}</p>
+                    )}
                     <div className="daily-card-footer">
+                      {/* 2026-12-01, the user's call: "보냄 | 댓글 조회" on the left, the reply
+                          and answer marks at the right end. */}
                       <div className="daily-card-meta">
                         <span>{post.sentAt ? `${dailyDay(post.sentAt)} 보냄` : '등록 완료'}</span>
-                        {post.replies &&
-                          (post.replies.count > 0 ? (
-                            <>
-                              <span className="daily-card-replies-time">
-                                {dailyTime(post.replies.fetchedAt)} 조회
-                              </span>
-                              {/* New replies take the badge's place until the window is opened. */}
-                              <button
-                                type="button"
-                                className={`daily-card-replies ${post.replies.fresh > 0 ? 'is-fresh' : ''}`}
-                                onClick={() => onReplies(post)}
-                              >
-                                {post.replies.fresh > 0
-                                  ? `새 댓글 ${post.replies.fresh}`
-                                  : `댓글 ${post.replies.count}`}
-                              </button>
-                            </>
-                          ) : (
-                            <span className="daily-card-replies-none">
-                              댓글 없음 · {dailyTime(post.replies.fetchedAt)} 조회
+                        {post.replies && (
+                          <>
+                            <span className="daily-card-meta-bar" aria-hidden="true" />
+                            <span className="daily-card-replies-time">
+                              {dailyTime(post.replies.fetchedAt)} 댓글 조회
                             </span>
-                          ))}
-                        {post.replies &&
-                          dailyAnswerBadges(post.replies).map((badge) => (
-                            <span key={badge} className="daily-card-note">
-                              {badge}
+                            <span className="daily-card-replies-marks">
+                              {post.replies.count > 0 ? (
+                                // New replies take the badge's place until the window is opened.
+                                <button
+                                  type="button"
+                                  className={`daily-card-replies ${post.replies.fresh > 0 ? 'is-fresh' : ''}`}
+                                  onClick={() => onReplies(post)}
+                                >
+                                  {post.replies.fresh > 0
+                                    ? `새 댓글 ${post.replies.fresh}`
+                                    : `댓글 ${post.replies.count}`}
+                                </button>
+                              ) : (
+                                <span className="daily-card-replies-none">댓글 없음</span>
+                              )}
+                              {dailyAnswerBadges(post.replies).map((badge) => (
+                                <span key={badge} className="daily-card-note">
+                                  {badge}
+                                </span>
+                              ))}
                             </span>
-                          ))}
-                      </div>
-                      <div className="daily-card-actions">
-                        <button
-                          type="button"
-                          className="daily-icon-button"
-                          aria-label="등록 완료 글 삭제"
-                          disabled={daily.busy}
-                          onClick={() => onDelete(post)}
-                        >
-                          <Icon name="trash" />
-                        </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </article>

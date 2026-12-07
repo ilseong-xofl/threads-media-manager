@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
   DailyAnswer,
+  DailyAutoRun,
   DailyPersona,
   DailyPost,
   DailyReply,
@@ -10,6 +11,8 @@ import type { ManagedThreadsAccountRow } from '../shared/managed-threads';
 import {
   dailyAnswerBadges,
   dailyAnswerNote,
+  dailyAutoRunDetail,
+  dailyAutoRunLine,
   dailyAccountChoices,
   dailyAccountLocked,
   dailyDescriptionText,
@@ -36,6 +39,7 @@ function post(id: string, change: Partial<DailyPost> = {}): DailyPost {
     text: id,
     translation: null,
     topic: null,
+    postKind: 'daily',
     media: [],
     createdAt: at(1),
     state: 'draft',
@@ -43,6 +47,7 @@ function post(id: string, change: Partial<DailyPost> = {}): DailyPost {
     started: false,
     sentAt: null,
     replies: null,
+    autoRun: null,
     ...change,
   };
 }
@@ -353,5 +358,54 @@ describe('mode badge and AI button (2026-11-27)', () => {
       hint: '글을 만드는 동안에는 모드를 바꿀 수 없습니다.',
       generate: '글 만드는 중…',
     });
+  });
+});
+
+describe('daily auto-reply runs (2026-12-01)', () => {
+  const run = (change: Partial<DailyAutoRun> = {}): DailyAutoRun => ({
+    runDate: '2026-12-01',
+    kind: 'answer',
+    status: 'done',
+    replyCount: 8,
+    target: 3,
+    answers: 3,
+    posted: 3,
+    reason: null,
+    errorCode: null,
+    ...change,
+  });
+  it('says on the card when the AI answered and how many, or why it did not', () => {
+    expect(dailyAutoRunLine(run())).toBe('12. 1. 자동 답글 3개');
+    expect(dailyAutoRunLine(run({ status: 'answered', posted: 1 }))).toBe(
+      '12. 1. 자동 답글 1/3개 올림 · 휴대폰이 올리는 중',
+    );
+    expect(dailyAutoRunLine(run({ answers: 0, posted: 0, reason: 'ENOUGH_ANSWERS' }))).toBe(
+      '12. 1. 자동 답글 0개 · 이미 답글이 충분함',
+    );
+    expect(
+      dailyAutoRunLine(run({ status: 'failed', answers: 0, posted: 0, reason: 'AI_UNAVAILABLE' })),
+    ).toBe('12. 1. 자동 답글 실패 · AI 답글 작성 실패');
+    expect(dailyAutoRunLine(run({ status: 'reserved', answers: 0, posted: 0 }))).toBe(
+      '12. 1. 자동 답글 AI 작성 중',
+    );
+    // A code this PC does not know is shown as it came.
+    expect(dailyAutoRunLine(run({ answers: 0, posted: 0, reason: 'LATER_REASON' }))).toBe(
+      '12. 1. 자동 답글 0개 · LATER_REASON',
+    );
+  });
+  it('shows a fetch-only run as one, with the Meta code of a failed fetch', () => {
+    const fetch = run({ kind: 'fetch', replyCount: null, target: null, answers: 0, posted: 0 });
+    expect(dailyAutoRunLine(fetch)).toBe('12. 1. 댓글 수집만 · 자동 답글 없음');
+    expect(
+      dailyAutoRunDetail({ ...fetch, status: 'failed', reason: 'FETCH_FAILED', errorCode: 190 }),
+    ).toBe('12. 1. 댓글 가져오기 실패 (Meta 코드 190)');
+  });
+  it('adds the replies the run saw and its target in the replies window', () => {
+    expect(dailyAutoRunDetail(run({ posted: 2 }))).toBe(
+      '12. 1. 댓글 8개 · 목표 3개 · 자동 답글 2/3개 올림',
+    );
+    expect(
+      dailyAutoRunDetail(run({ replyCount: 0, answers: 0, posted: 0, reason: 'NO_REPLIES' })),
+    ).toBe('12. 1. 댓글 0개 · 목표 3개 · 자동 답글 0개 · 댓글 없음');
   });
 });

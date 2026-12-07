@@ -31,6 +31,7 @@ interface ServerAnswer {
   errorCode: number | null;
   createdAt: string;
   publishedAt: string | null;
+  origin?: 'staff' | 'auto';
 }
 type AnswerFault = 'lose' | 'down' | 'pending';
 const roots: string[] = [];
@@ -72,8 +73,13 @@ async function setup() {
     storage: 'on' as 'on' | 'off' | 'off-at-complete',
   };
   /** The server's reply summary and the replies of each publication. */
-  const summary: { postKey: string; publicationId: string; fetchedAt: string; count: number }[] =
-    [];
+  const summary: {
+    postKey: string;
+    publicationId: string;
+    fetchedAt: string | null;
+    count: number;
+    autoRun?: unknown;
+  }[] = [];
   const threads = new Map<
     string,
     { fetchedAt: string | null; rootThreadsId: string; replies: unknown[] }
@@ -1193,6 +1199,65 @@ describe('daily sends', () => {
     expect(creates()[1]).toMatchObject({ topic: 'Mom Threads', caption: tagged.text });
     expect(creates()[2]).toEqual(creates()[1]);
   });
+  it('keeps the kind of a post and sends it with every new request (2026-11-30)', async () => {
+    const { daily, persona, ok, creates } = await setup();
+    const personaId = (await persona()).id;
+    const generated = ok(await daily.generate({ personaId })).posts;
+    expect(generated.map((post) => post.postKind)).toEqual(['daily', 'daily', 'daily']);
+    const add = (postKind?: unknown) =>
+      daily.addPost({
+        personaId,
+        text: 'written by hand',
+        fromKorean: false,
+        ...(postKind === undefined ? {} : { postKind }),
+      });
+    const ad = ok(await add('ad')).posts.at(-1)!;
+    expect(ad.postKind).toBe('ad');
+    expect(ok(await add()).posts.at(-1)!.postKind).toBe('daily');
+    expect((await add('other')).problem?.code).toBe('daily_input');
+    // A draft's kind changes only when the dialog sends one.
+    const [first] = generated;
+    ok(await daily.savePost({ postId: first.id, text: first.text, postKind: 'ad' }));
+    const saved = ok(await daily.savePost({ postId: first.id, text: 'edited' }));
+    expect(saved.posts.find((post) => post.id === first.id)?.postKind).toBe('ad');
+    expect(
+      (await daily.savePost({ postId: first.id, text: 'x', postKind: '' })).problem?.code,
+    ).toBe('daily_input');
+    ok(await daily.send({ postId: ad.id }));
+    ok(await daily.send({ postId: generated[1].id }));
+    expect(creates().map((request) => (request as { postKind?: string }).postKind)).toEqual([
+      'ad',
+      'daily',
+    ]);
+  });
+  it('sends a post written before kinds as daily, and repeats a request saved before kinds unchanged', async () => {
+    const { daily, server, userData, persona, ok, creates } = await setup();
+    const [old, unsent] = ok(await daily.generate({ personaId: (await persona()).id })).posts;
+    server.offline = true;
+    expect((await daily.send({ postId: old.id })).problem?.code).toBe('SERVICE_UNAVAILABLE');
+    server.offline = false;
+    // An earlier version wrote the posts and the unconfirmed request without a kind.
+    const path = join(userData, DAILY_FILE_NAME);
+    const file = JSON.parse(await readFile(path, 'utf8'));
+    for (const post of file.partitions[0].posts) delete post.postKind;
+    const stored = file.partitions[0].posts.find((p: { id: string }) => p.id === old.id).send;
+    delete stored.request.postKind;
+    await writeFile(path, JSON.stringify(file));
+    // Waiting with a request saved before kinds: its card shows no kind (2026-12-01).
+    expect(ok(await daily.state()).posts.find((p) => p.id === old.id)).toMatchObject({
+      state: 'waiting',
+      postKind: null,
+    });
+    expect(ok(await daily.state()).posts.find((p) => p.id === unsent.id)).toMatchObject({
+      state: 'draft',
+      postKind: 'daily',
+    });
+    ok(await daily.send({ postId: old.id }));
+    expect(creates().at(-1)).toEqual(stored.request);
+    expect(creates().at(-1)).not.toHaveProperty('postKind');
+    ok(await daily.send({ postId: unsent.id }));
+    expect(creates().at(-1)).toMatchObject({ postKind: 'daily', caption: unsent.text });
+  });
   it('stores the whole request before the network call and repeats it unchanged', async () => {
     const { daily, server, userData, persona, draft, ok, creates } = await setup();
     const post = await draft((await persona()).id);
@@ -1242,6 +1307,42 @@ describe('daily sends', () => {
     expect(again.view.posts.find((p) => p.id === post.id)?.state).toBe('published');
     expect(creates()).toHaveLength(1);
     expect(rows).toHaveLength(1);
+  });
+  it('shows a late-posted cancelled send with the kind it went out with (2026-11-30)', async () => {
+    const { daily, rows, userData, persona, draft, ok } = await setup();
+    const post = await draft((await persona()).id);
+    ok(await daily.send({ postId: post.id }));
+    ok(await daily.cancelSend({ postId: post.id }));
+    ok(await daily.savePost({ postId: post.id, text: post.text, postKind: 'ad' }));
+    // The phone reports the first, daily send posted only now; the server row keeps its kind.
+    Object.assign(rows[0], { rootStatus: 'published', postKind: 'daily' });
+    const shown = ok(await daily.state()).posts.find((p) => p.id === post.id);
+    expect(shown).toMatchObject({ state: 'published', postKind: 'daily' });
+    const file = JSON.parse(await readFile(join(userData, DAILY_FILE_NAME), 'utf8'));
+    expect(file.partitions[0].posts.find((p: { id: string }) => p.id === post.id).postKind).toBe(
+      'daily',
+    );
+  });
+  it('takes the kind of a posted send from its request, or none for a send without one', async () => {
+    const { daily, rows, persona, ok } = await setup();
+    const [ad, legacy] = ok(await daily.generate({ personaId: (await persona()).id })).posts;
+    ok(await daily.savePost({ postId: ad.id, text: ad.text, postKind: 'ad' }));
+    const waiting = ok(await daily.send({ postId: ad.id })).posts.find((p) => p.id === ad.id);
+    expect(waiting).toMatchObject({ state: 'waiting', postKind: 'ad' });
+    // A server before kinds says nothing; this PC's own request was the one posted.
+    rows[0].rootStatus = 'published';
+    expect(ok(await daily.state()).posts.find((p) => p.id === ad.id)).toMatchObject({
+      state: 'published',
+      postKind: 'ad',
+    });
+    // A send the server keeps without a kind went out before kinds: no mark.
+    ok(await daily.savePost({ postId: legacy.id, text: legacy.text, postKind: 'ad' }));
+    ok(await daily.send({ postId: legacy.id }));
+    Object.assign(rows[1], { rootStatus: 'published', postKind: null });
+    expect(ok(await daily.state()).posts.find((p) => p.id === legacy.id)).toMatchObject({
+      state: 'published',
+      postKind: null,
+    });
   });
   it('withdraws the second send when the cancelled first one turns out posted', async () => {
     const { daily, rows, publicationRequest, persona, draft, ok } = await setup();
@@ -1396,6 +1497,77 @@ describe('daily replies', () => {
     summary.push({ ...row, postKey: randomUUID(), count: -1 });
     summary[1].count = 5;
     expect(await shown()).toMatchObject({ count: 4 });
+  });
+  it('shows the latest auto-reply run of a post, also one whose replies were never fetched (2026-12-01)', async () => {
+    const { daily, ok, post, summary, rows } = await published();
+    const shown = async () => ok(await daily.state()).posts.find((p) => p.id === post.id)!;
+    const run = {
+      id: randomUUID(),
+      publicationId: rows[0].id,
+      runDate: '2026-12-01',
+      kind: 'answer',
+      status: 'done',
+      replyCount: 3,
+      answeredBefore: 0,
+      target: 2,
+      need: 2,
+      answers: 2,
+      posted: 1,
+      discarded: 0,
+      reason: null,
+      errorCode: null,
+      createdAt: '2026-12-01T01:00:00.000Z',
+      updatedAt: '2026-12-01T01:05:00.000Z',
+    };
+    // A server before auto replies sends no run.
+    expect((await shown()).autoRun).toBeNull();
+    summary[0].autoRun = run;
+    expect(await shown()).toMatchObject({ replies: { count: 3 } });
+    expect((await shown()).autoRun).toEqual({
+      runDate: '2026-12-01',
+      kind: 'answer',
+      status: 'done',
+      replyCount: 3,
+      target: 2,
+      answers: 2,
+      posted: 1,
+      reason: null,
+      errorCode: null,
+    });
+    // Only a failed first fetch: the card shows the run, with no replies to open.
+    Object.assign(summary[0], {
+      fetchedAt: null,
+      count: 0,
+      autoRun: { ...run, kind: 'fetch', status: 'failed', replyCount: null, answeredBefore: null },
+    });
+    Object.assign(summary[0].autoRun as object, {
+      target: null,
+      need: null,
+      answers: 0,
+      posted: 0,
+      reason: 'FETCH_FAILED',
+      errorCode: 190,
+    });
+    expect(await shown()).toMatchObject({
+      replies: null,
+      autoRun: { kind: 'fetch', status: 'failed', reason: 'FETCH_FAILED', errorCode: 190 },
+    });
+    // A run this PC cannot read is left out; the rest of the summary stands.
+    Object.assign(summary[0], {
+      fetchedAt: '2026-12-01T02:00:00.000Z',
+      count: 4,
+      autoRun: { ...run, status: 'paused' },
+    });
+    expect(await shown()).toMatchObject({ replies: { count: 4 }, autoRun: null });
+    // Opening the replies window reads the run again: the phone may have posted meanwhile.
+    summary[0].autoRun = { ...run, status: 'answered', posted: 0 };
+    expect((await shown()).autoRun).toMatchObject({ status: 'answered', posted: 0 });
+    summary[0].autoRun = run;
+    const opened = ok(await daily.replies({ postId: post.id }));
+    expect(opened.posts.find((p) => p.id === post.id)!.autoRun).toMatchObject({
+      status: 'done',
+      posted: 1,
+    });
   });
   it('shows the replies of published posts from one summary read per look, and hides them on a server without replies', async () => {
     const { daily, server, ok, post, replyRequest } = await published();
@@ -1967,6 +2139,77 @@ describe('daily replies', () => {
         ['78', '4', ' Two ', false],
       ]);
     });
+    it('marks AI answers beside a staff draft, and keeps the mark once a fetch stores them (2026-12-01)', async () => {
+      const { daily, post, add, answers, publicationId, threads } = await opened();
+      const draft = await add('1', 'Mine');
+      const auto = (id: string, replyThreadsId: string, text: string) => ({
+        id,
+        replyThreadsId,
+        text,
+        status: 'queued' as const,
+        threadsId: null,
+        errorCode: null,
+        createdAt: '2026-12-01T01:00:00.000Z',
+        publishedAt: null,
+        origin: 'auto' as const,
+      });
+      const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+      answers.set(publicationId, [auto(a, '1', 'AI one'), auto(b, '4', 'AI two')]);
+      let thread = done(await daily.replies({ postId: post.id }));
+      expect(thread.answers.map((x) => [x.id, x.replyThreadsId, x.auto ?? false])).toEqual([
+        [draft.id, '1', false],
+        [a, '1', true],
+        [b, '4', true],
+      ]);
+      // Posted: one with its number, one confirmed by hand; a staff one keeps no mark.
+      const [ra, rb] = answers.get(publicationId)!;
+      Object.assign(ra, {
+        status: 'published',
+        threadsId: '81',
+        publishedAt: '2026-12-01T02:00:00.000Z',
+      });
+      rb.status = 'published';
+      answers.get(publicationId)!.push({
+        ...auto(c, '3', 'Staff'),
+        status: 'published',
+        threadsId: '83',
+        origin: 'staff',
+      });
+      const mine = (t: DailyReplyThread) =>
+        t.replies
+          .filter((r) => r.ownedByMe)
+          .map((r) => [r.threadsId, r.fromAnswer ?? false, r.auto ?? false]);
+      thread = done(await daily.replies({ postId: post.id }));
+      expect(mine(thread)).toEqual([
+        ['2', false, false],
+        ['81', true, true],
+        [b, true, true],
+        ['83', true, false],
+      ]);
+      threads.get(publicationId)!.replies.push(
+        reply('81', 'AI one', { ownedByMe: true, parentThreadsId: '1' }),
+        // A staff reply of the same text, written days before the AI answer was made.
+        reply('79', 'AI two', {
+          ownedByMe: true,
+          parentThreadsId: '4',
+          postedAt: '2026-11-29T01:00:00.000Z',
+        }),
+        reply('82', 'AI two', {
+          ownedByMe: true,
+          parentThreadsId: '4',
+          postedAt: '2026-12-01T02:00:00.000Z',
+        }),
+        reply('83', 'Staff', { ownedByMe: true, parentThreadsId: '3' }),
+      );
+      thread = done(await daily.replies({ postId: post.id }));
+      expect(mine(thread)).toEqual([
+        ['2', false, false],
+        ['81', false, true],
+        ['79', false, false],
+        ['82', false, true],
+        ['83', false, false],
+      ]);
+    });
     it('settles the answers on every read of a post, writing replies in Korean too', async () => {
       const { daily, post, add, send, answers, publicationId, stored } = await opened();
       const a = await add('1', 'One');
@@ -2117,6 +2360,39 @@ describe('daily storage boundaries', () => {
     ]);
     file.partitions[0].posts[0].topic = 'Mom.Threads';
     await writeFile(path, JSON.stringify(file));
+    expect((await daily.state()).problem?.code).toBe('daily_storage');
+  });
+  it('reads posts of files written before kinds as daily, and refuses a kind it does not know', async () => {
+    const { daily, server, userData, persona, ok } = await setup();
+    const p = await persona();
+    const [post] = ok(await daily.generate({ personaId: p.id })).posts;
+    const path = join(userData, DAILY_FILE_NAME);
+    const file = JSON.parse(await readFile(path, 'utf8'));
+    expect(file.version).toBe(1);
+    for (const item of file.partitions[0].posts) delete item.postKind;
+    await writeFile(path, JSON.stringify(file));
+    expect(ok(await daily.state()).posts.map((item) => item.postKind)).toEqual([
+      'daily',
+      'daily',
+      'daily',
+    ]);
+    file.partitions[0].posts[0].postKind = 'ad';
+    await writeFile(path, JSON.stringify(file));
+    expect(ok(await daily.state()).posts.find((item) => item.id === post.id)?.postKind).toBe('ad');
+    file.partitions[0].posts[0].postKind = 'promo';
+    await writeFile(path, JSON.stringify(file));
+    expect((await daily.state()).problem?.code).toBe('daily_storage');
+    // So is a saved request with a kind the server would not take.
+    file.partitions[0].posts[0].postKind = 'daily';
+    await writeFile(path, JSON.stringify(file));
+    server.offline = true;
+    expect((await daily.send({ postId: post.id })).problem?.code).toBe('SERVICE_UNAVAILABLE');
+    const sent = JSON.parse(await readFile(path, 'utf8'));
+    const request = sent.partitions[0].posts.find((item: { id: string }) => item.id === post.id)
+      .send.request;
+    expect(request.postKind).toBe('daily');
+    request.postKind = 'promo';
+    await writeFile(path, JSON.stringify(sent));
     expect((await daily.state()).problem?.code).toBe('daily_storage');
   });
   it('preserves fields a later version added', async () => {

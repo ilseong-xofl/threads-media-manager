@@ -145,6 +145,7 @@ function mock(
     refreshToken: vi.fn(),
     remove: vi.fn(),
     retry: vi.fn(),
+    unfix: vi.fn(),
   });
 }
 function render(

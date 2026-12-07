@@ -3,6 +3,7 @@ import type {
   CancelDailySendInput,
   DailyMethods,
   DailyMode,
+  DailyPostKind,
   DailyReplyThread,
   DailyResult,
   DailyView,
@@ -251,6 +252,7 @@ export function createDailyController(
       topic = '',
       media: string[] = [],
       selectionId: string | null = null,
+      postKind?: DailyPostKind,
     ) {
       const known = new Set(state.view.posts.map((post) => post.id));
       const added = await call(fromKorean ? 'compose' : 'write', () =>
@@ -259,6 +261,7 @@ export function createDailyController(
           text,
           fromKorean,
           ...(topic.trim() ? { topic } : {}),
+          ...(postKind === undefined ? {} : { postKind }),
           ...(media.length ? { media } : {}),
           ...(selectionId ? { selectionId } : {}),
         }),
@@ -275,12 +278,14 @@ export function createDailyController(
       topic?: string,
       media?: string[],
       selectionId: string | null = null,
+      postKind?: DailyPostKind,
     ) {
       const saved = await call('write', () =>
         api.saveDailyPost({
           postId,
           text,
           ...(topic === undefined ? {} : { topic }),
+          ...(postKind === undefined ? {} : { postKind }),
           ...(media === undefined ? {} : { media }),
           ...(selectionId ? { selectionId } : {}),
         }),

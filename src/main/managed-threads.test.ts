@@ -781,6 +781,133 @@ describe('managed Threads synchronization', () => {
     expect(await store.read(scope, 'a')).toHaveLength(1);
     expect(server.has(target.account!.id)).toBe(false);
   });
+  it('releases a phone fixing with the fixedAt it saw and reads the list again (2026-11-30)', async () => {
+    const { manager, server, fetcher, writes } = await setup();
+    const initial = await manager.register(input());
+    const id = initial.accounts[0].account!.id;
+    const fixedAt = '2026-11-30T03:00:00.000Z';
+    server.get(id)!.account.fixedAt = fixedAt;
+    expect((await manager.getAccounts()).accounts[0].account?.fixedAt).toBe(fixedAt);
+    const original = fetcher.getMockImplementation()!;
+    const released: { url: string; body: unknown }[] = [];
+    fetcher.mockImplementation(async (url, init) => {
+      if (new URL(String(url)).pathname.endsWith('/device')) {
+        released.push({ url: String(url), body: init?.body });
+        expect(init?.method).toBe('DELETE');
+        server.get(id)!.account.fixedAt = null;
+        return json({ account: server.get(id)!.account });
+      }
+      return original(url, init);
+    });
+    writes.length = 0;
+    const result = await manager.unfix({ accountId: id, fixedAt });
+    expect(result.status).toBe('ok');
+    expect(released).toEqual([
+      {
+        url: `${scope}/api/v1/threads/accounts/${id}/device?fixedAt=${encodeURIComponent(fixedAt)}`,
+        body: undefined,
+      },
+    ]);
+    // The account was not deleted, and the next list shows it free.
+    expect(writes).toEqual([]);
+    expect(result.accounts[0].account?.fixedAt).toBeNull();
+  });
+  it('shows a fixing changed on another phone and keeps what the server now has (2026-11-30)', async () => {
+    const { manager, server, fetcher } = await setup();
+    const initial = await manager.register(input());
+    const id = initial.accounts[0].account!.id;
+    server.get(id)!.account.fixedAt = '2026-11-30T03:00:00.000Z';
+    await manager.getAccounts();
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (new URL(String(url)).pathname.endsWith('/device')) {
+        server.get(id)!.account.fixedAt = '2026-11-30T05:00:00.000Z';
+        return json({ error: { code: 'DEVICE_FIXING_CHANGED', message: 'changed' } }, 409);
+      }
+      return original(url, init);
+    });
+    const result = await manager.unfix({ accountId: id, fixedAt: '2026-11-30T03:00:00.000Z' });
+    expect(result.problem?.code).toBe('DEVICE_FIXING_CHANGED');
+    expect(result.problem?.message).toContain('다른 휴대폰에서 이 계정의 고정이 바뀌었습니다');
+    expect(result.accounts[0].account?.fixedAt).toBe('2026-11-30T05:00:00.000Z');
+  });
+  it('says the new fixing could not be read when the list fails after a changed fixing', async () => {
+    const { manager, server, fetcher } = await setup();
+    const initial = await manager.register(input());
+    const id = initial.accounts[0].account!.id;
+    server.get(id)!.account.fixedAt = '2026-11-30T03:00:00.000Z';
+    await manager.getAccounts();
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/device'))
+        return json({ error: { code: 'DEVICE_FIXING_CHANGED', message: 'changed' } }, 409);
+      if (path === '/api/v1/threads/accounts') return json({}, 502);
+      return original(url, init);
+    });
+    const result = await manager.unfix({ accountId: id, fixedAt: '2026-11-30T03:00:00.000Z' });
+    expect(result.problem?.code).toBe('DEVICE_FIXING_CHANGED_UNREAD');
+    expect(result.problem?.message).toContain('새 목록을 읽지 못했습니다');
+    expect(result.problem?.message).not.toContain('새로 읽은 목록');
+  });
+  it('keeps a release shown as done when only the list read after it fails', async () => {
+    const { manager, server, fetcher, store } = await setup();
+    const initial = await manager.register(input());
+    const id = initial.accounts[0].account!.id;
+    server.get(id)!.account.fixedAt = '2026-11-30T03:00:00.000Z';
+    await manager.getAccounts();
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/device')) {
+        server.get(id)!.account.fixedAt = null;
+        return json({ account: server.get(id)!.account });
+      }
+      if (path === '/api/v1/threads/accounts') return json({}, 502);
+      return original(url, init);
+    });
+    const result = await manager.unfix({ accountId: id, fixedAt: '2026-11-30T03:00:00.000Z' });
+    expect(result.status).toBe('ok');
+    expect(result.accounts[0].account?.fixedAt).toBeNull();
+    expect((await store.read(scope, 'a'))[0].account?.fixedAt).toBeNull();
+  });
+  it.each([
+    ['no account', {}],
+    ['another account', { account: { id: 'other' } }],
+    ['a fixing still set', 'fixed'],
+  ])('refuses a release answer with %s', async (_name, answer) => {
+    const { manager, server, fetcher, store } = await setup();
+    const initial = await manager.register(input());
+    const id = initial.accounts[0].account!.id;
+    server.get(id)!.account.fixedAt = '2026-11-30T03:00:00.000Z';
+    await manager.getAccounts();
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (url, init) => {
+      if (new URL(String(url)).pathname.endsWith('/device'))
+        return json(answer === 'fixed' ? { account: server.get(id)!.account } : answer);
+      return original(url, init);
+    });
+    const result = await manager.unfix({ accountId: id, fixedAt: '2026-11-30T03:00:00.000Z' });
+    expect(result.problem?.code).toBe('INVALID_RESPONSE');
+    expect((await store.read(scope, 'a'))[0].account?.fixedAt).toBe('2026-11-30T03:00:00.000Z');
+  });
+  it('rejects a malformed fixing release without sending it', async () => {
+    const { manager, fetcher } = await setup();
+    const initial = await manager.register(input());
+    const id = initial.accounts[0].account!.id;
+    const calls = fetcher.mock.calls.length;
+    for (const bad of [
+      { accountId: id },
+      { accountId: id, fixedAt: '2026-11-30' },
+      { accountId: id, fixedAt: '2026-02-30T03:00:00.000Z' },
+      { accountId: id, fixedAt: '2026-11-30T03:00:00.000Z', extra: 1 },
+      { accountId: 'missing', fixedAt: '2026-11-30T03:00:00.000Z' },
+    ])
+      expect((await manager.unfix(bad)).status).toBe('error');
+    expect(fetcher.mock.calls.slice(calls).some(([url]) => String(url).includes('/device'))).toBe(
+      false,
+    );
+  });
   it('preserves credentials after a failed deletion, never auto-deletes on read and explicitly retries', async () => {
     const { manager, store, reject, writes } = await setup();
     const initial = await manager.register(input());
@@ -1210,19 +1337,19 @@ describe('managed Threads synchronization', () => {
 
 describe('PC token check and refresh', () => {
   const last = <T>(values: T[]) => values[values.length - 1];
-  it('lets only a development run change the 14-day refresh window', () => {
-    expect(tokenRefreshWindowDays(true, '60')).toBe(14);
-    expect(tokenRefreshWindowDays(false, undefined)).toBe(14);
+  it('lets only a development run change the 7-day refresh window', () => {
+    expect(tokenRefreshWindowDays(true, '60')).toBe(7);
+    expect(tokenRefreshWindowDays(false, undefined)).toBe(7);
     expect(tokenRefreshWindowDays(false, '60')).toBe(60);
     expect(tokenRefreshWindowDays(false, '1')).toBe(1);
     for (const bad of ['0', '61', '7.5', ' 7', 'abc', ''])
-      expect(tokenRefreshWindowDays(false, bad)).toBe(14);
+      expect(tokenRefreshWindowDays(false, bad)).toBe(7);
   });
   it('checks a new token before storing it, sends the result and logs it without the token', async () => {
     const f = await setup();
     const result = await f.manager.register(input());
     expect(result).toMatchObject({ status: 'ok', metaRequestRetryAfterSeconds: 600 });
-    expect(result.refreshWindowDays).toBe(14);
+    expect(result.refreshWindowDays).toBe(7);
     expect(f.meta.debugToken).toHaveBeenCalledExactlyOnceWith(input().token);
     expect(f.reservations).toEqual([{ id: 'reservation-1' }]);
     expect(f.outcomes).toEqual([]);
@@ -1560,7 +1687,7 @@ describe('PC token check and refresh', () => {
     const f = await setup();
     f.meta.debugToken.mockResolvedValueOnce({
       userId: '1000',
-      expiresAt: later(10),
+      expiresAt: later(5),
       issuedAt: null,
     });
     const id = (await f.manager.register(input())).accounts[0].account!.id;
@@ -1596,7 +1723,7 @@ describe('PC token check and refresh', () => {
     const id = (await f.manager.register(input())).accounts[0].account!.id;
     const outside = await f.manager.refreshToken({ accountId: id });
     expect(outside.problem?.code).toBe('REFRESH_NOT_AVAILABLE');
-    expect(outside.problem?.message).toContain('14일 이내');
+    expect(outside.problem?.message).toContain('7일 이내');
     f.server.get(id)!.account.validationStatus = 'invalid';
     f.server.get(id)!.account.expiresAt = later(3);
     expect((await f.manager.refreshToken({ accountId: id })).problem?.code).toBe(

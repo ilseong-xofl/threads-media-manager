@@ -40,6 +40,7 @@ function setup() {
     refreshManagedThreadsToken: vi.fn().mockResolvedValue(ok()),
     deleteManagedThreadsAccount: vi.fn().mockResolvedValue(ok()),
     retryManagedThreadsAccount: vi.fn().mockResolvedValue(ok()),
+    unfixManagedThreadsAccount: vi.fn().mockResolvedValue(ok()),
   };
   const effects = { notify: vi.fn(), onSyncing: vi.fn() };
   return { api, effects, controller: createManagedThreadsController(api, effects) };
