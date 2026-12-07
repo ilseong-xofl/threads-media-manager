@@ -5,8 +5,8 @@ import { ImageItemsForm, writingItems } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
   ImageChoice,
+  ImageGrid,
   ImageSkeleton,
-  ImageStrip,
   ImageTabs,
   type ImageTab,
   ImageTextDialog,
@@ -93,137 +93,164 @@ export function PersonDialog({
     <>
       <ManagedThreadsActionDialog
         title={`${persona.name} · 인물 정하기`}
-        className="persona-image-dialog"
+        className="image-studio"
         busy={saving || importing}
         focusInput={false}
         onClose={close}
-        footer={
-          <div className="persona-image-footer">
-            <button type="button" disabled={saving || importing} onClick={close}>
-              취소
-            </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={saving || making || !chosen?.views.face || !chosen.views.profile}
-              onClick={() => {
-                if (images.of(personaId)?.person) setConfirming(true);
-                else void save();
-              }}
-            >
-              {saving ? '저장 중…' : '저장'}
-            </button>
-          </div>
-        }
       >
-        <div className="persona-image-body">
-          <ImageTabs photoLabel="이미지 올리기" tab={tab} onChange={setTab} />
-          {tab === 'ai' ? (
-            <ImageItemsForm
-              kind="person"
-              label="인물 설명"
-              persona={persona}
-              daily={daily}
-              images={images}
-            />
-          ) : personPhoto ? (
-            <div className="persona-image-uploaded">
-              <div className="persona-image-shot">
-                <StudioPhoto url={personPhoto.url} alt="올린 사진" />
-              </div>
-              <div>
-                <p className="persona-image-note">{PHOTO_NOTE}</p>
-                <button type="button" disabled={importing} onClick={pick}>
-                  {importing ? '가져오는 중…' : '사진 바꾸기'}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <PhotoBox
-              title="＋ 사진 1장 올리기"
-              busy={importing}
-              onPick={pick}
-              onDrop={([file]) =>
-                void photo(
-                  window.threadsMedia.addImagePhoto({ personaId, use: 'person', file: file! }),
-                )
-              }
-            >
-              사진을 여기에 끌어다 놓거나 눌러서 고르세요.
-              <br />
-              {PHOTO_NOTE}
-            </PhotoBox>
-          )}
-          <div>
-            <button
-              type="button"
-              className="primary"
-              disabled={
-                making ||
-                saving ||
-                (tab === 'ai' ? writingItems(daily, persona, 'person') : !personPhoto || importing)
-              }
-              onClick={() =>
-                void make(
-                  window.threadsMedia.makePersonCandidate(
-                    tab === 'ai'
-                      ? {
-                          personaId,
-                          items: {
-                            ...personItems(persona, images.of(personaId)),
-                            ...images.draft(personaId).items.person,
-                          },
-                        }
-                      : { personaId, photo: true },
-                  ),
-                )
-              }
-            >
-              {personJobs.length > 0 ? '만드는 중…' : '후보 만들기'}
-            </button>
-          </div>
-          {total > 0 && (
-            <>
-              <section>
-                <div className="persona-image-heading">
-                  <h4>정면</h4>
-                  <span>
-                    {total}명{chosen ? '' : ' · 마음에 드는 사람을 누르세요'}
-                  </span>
-                </div>
-                <ImageStrip
-                  label="후보"
-                  columns={4}
-                  first={chosenId}
-                  slides={[
-                    ...people.map((person) => ({
-                      key: person.id,
-                      content: (
-                        <ImageChoice
-                          url={person.url}
-                          name={`후보 ${number(person.id)}`}
-                          chosen={person === chosen}
-                          disabled={saving || (!!viewJob && person !== chosen)}
-                          onChoose={() => images.edit(personaId, () => ({ personId: person.id }))}
-                        />
-                      ),
-                    })),
-                    ...personJobs.map((job) => ({
-                      key: job.id,
-                      reveal: true,
-                      content: <ImageSkeleton />,
-                    })),
-                  ]}
+        <ImageTabs photoLabel="이미지 올리기" tab={tab} onChange={setTab} />
+        <div className="image-studio-panes">
+          <div className="image-studio-side">
+            <div className="image-studio-settings">
+              {tab === 'ai' ? (
+                <ImageItemsForm
+                  kind="person"
+                  label="인물 설명"
+                  persona={persona}
+                  daily={daily}
+                  images={images}
                 />
-              </section>
-              <section>
-                <div className="persona-image-heading is-actions">
-                  <h4>다른 각도</h4>
-                  <span>{chosen ? `후보 ${number(chosen.id)}` : ''}</span>
+              ) : personPhoto ? (
+                <section>
+                  <div className="persona-image-heading is-form">
+                    <h4>올린 사진</h4>
+                    <button type="button" disabled={importing} onClick={pick}>
+                      {importing ? '가져오는 중…' : '사진 바꾸기'}
+                    </button>
+                  </div>
+                  <div className="persona-image-shot image-studio-source">
+                    <StudioPhoto url={personPhoto.url} alt="올린 사진" />
+                  </div>
+                  <p className="persona-image-note">{PHOTO_NOTE}</p>
+                </section>
+              ) : (
+                <PhotoBox
+                  title="＋ 사진 1장 올리기"
+                  busy={importing}
+                  onPick={pick}
+                  onDrop={([file]) =>
+                    void photo(
+                      window.threadsMedia.addImagePhoto({ personaId, use: 'person', file: file! }),
+                    )
+                  }
+                >
+                  사진을 여기에 끌어다 놓거나 눌러서 고르세요.
+                  <br />
+                  {PHOTO_NOTE}
+                </PhotoBox>
+              )}
+            </div>
+            <div className="image-studio-bar image-studio-make">
+              <button
+                type="button"
+                className="image-studio-green"
+                disabled={
+                  making ||
+                  saving ||
+                  (tab === 'ai'
+                    ? writingItems(daily, persona, 'person')
+                    : !personPhoto || importing)
+                }
+                onClick={() =>
+                  void make(
+                    window.threadsMedia.makePersonCandidate(
+                      tab === 'ai'
+                        ? {
+                            personaId,
+                            items: {
+                              ...personItems(persona, images.of(personaId)),
+                              ...images.draft(personaId).items.person,
+                            },
+                          }
+                        : { personaId, photo: true },
+                    ),
+                  )
+                }
+              >
+                {personJobs.length > 0 ? '만드는 중…' : '후보 만들기'}
+              </button>
+            </div>
+          </div>
+          <section className="image-studio-results">
+            <div className={total > 0 ? 'image-studio-person' : 'image-studio-list'}>
+              <div className="image-studio-list">
+                <div className="persona-image-heading">
+                  <h4>인물 후보</h4>
+                  {total > 0 && (
+                    <span>
+                      {total}명{chosen ? '' : ' · 마음에 드는 사람을 누르세요'}
+                    </span>
+                  )}
+                </div>
+                {total === 0 ? (
+                  <p>만든 후보가 여기에 쌓입니다.</p>
+                ) : (
+                  <ImageGrid
+                    label="후보"
+                    columns={2}
+                    first={chosenId}
+                    slides={[
+                      ...people.map((person) => ({
+                        key: person.id,
+                        content: (
+                          <ImageChoice
+                            url={person.url}
+                            name={`후보 ${number(person.id)}`}
+                            chosen={person === chosen}
+                            disabled={saving || (!!viewJob && person !== chosen)}
+                            onChoose={() => images.edit(personaId, () => ({ personId: person.id }))}
+                          />
+                        ),
+                      })),
+                      ...personJobs.map((job) => ({
+                        key: job.id,
+                        reveal: true,
+                        content: <ImageSkeleton />,
+                      })),
+                    ]}
+                  />
+                )}
+              </div>
+              {total > 0 && (
+                <div className="image-studio-angles">
+                  <div className="persona-image-heading">
+                    <h4>다른 각도</h4>
+                    <span>{chosen ? `후보 ${number(chosen.id)}` : ''}</span>
+                  </div>
+                  <div className="persona-image-angles">
+                    {VIEWS.map((view) => {
+                      const url = chosen?.views[view];
+                      const label = PERSON_ROLE_LABELS[view];
+                      // A job without an angle makes the ones still missing.
+                      const pending = viewJob && (viewJob.view ? viewJob.view === view : !url);
+                      return (
+                        <div key={view}>
+                          {pending ? (
+                            <ImageSkeleton />
+                          ) : url ? (
+                            <div className="persona-image-shot">
+                              <StudioPhoto url={url} alt={label} />
+                              <button
+                                type="button"
+                                aria-label={`${label} 재생성`}
+                                disabled={making || saving}
+                                onClick={() => setRemaking(view)}
+                              >
+                                재생성
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="persona-image-slot" />
+                          )}
+                          <span>{label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
                   {chosen && (!chosen.views.face || !chosen.views.profile) && (
                     <button
                       type="button"
-                      className="primary"
+                      className="image-studio-green"
                       disabled={making || saving}
                       onClick={() =>
                         void make(
@@ -238,39 +265,25 @@ export function PersonDialog({
                     </button>
                   )}
                 </div>
-                <div className="persona-image-angles">
-                  {VIEWS.map((view) => {
-                    const url = chosen?.views[view];
-                    const label = PERSON_ROLE_LABELS[view];
-                    // A job without an angle makes the ones still missing.
-                    const pending = viewJob && (viewJob.view ? viewJob.view === view : !url);
-                    return (
-                      <div key={view}>
-                        {pending ? (
-                          <ImageSkeleton />
-                        ) : url ? (
-                          <div className="persona-image-shot">
-                            <StudioPhoto url={url} alt={label} />
-                            <button
-                              type="button"
-                              aria-label={`${label} 재생성`}
-                              disabled={making || saving}
-                              onClick={() => setRemaking(view)}
-                            >
-                              재생성
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="persona-image-slot" />
-                        )}
-                        <span>{label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            </>
-          )}
+              )}
+            </div>
+            <div className="image-studio-bar persona-image-footer">
+              <button type="button" disabled={saving || importing} onClick={close}>
+                취소
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={saving || making || !chosen?.views.face || !chosen.views.profile}
+                onClick={() => {
+                  if (images.of(personaId)?.person) setConfirming(true);
+                  else void save();
+                }}
+              >
+                {saving ? '저장 중…' : '저장'}
+              </button>
+            </div>
+          </section>
         </div>
       </ManagedThreadsActionDialog>
       {remaking && chosen?.views[remaking] && (

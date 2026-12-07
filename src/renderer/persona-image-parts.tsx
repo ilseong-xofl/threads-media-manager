@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { useToast } from './toast';
 
@@ -22,14 +14,13 @@ export function ImageTabs({
   onChange(tab: ImageTab): void;
 }) {
   return (
-    <div className="daily-post-tabs persona-image-tabs" role="tablist">
+    <div className="image-studio-tabs" role="tablist">
       {(['ai', 'photo'] as const).map((id) => (
         <button
           key={id}
           type="button"
           role="tab"
           aria-selected={tab === id}
-          className={tab === id ? 'is-active' : ''}
           onClick={() => onChange(id)}
         >
           {id === 'ai' ? 'AI로 만들기' : photoLabel}
@@ -80,7 +71,7 @@ export function PhotoBox({
   return (
     <button
       type="button"
-      className={`persona-image-box is-wide${over ? ' is-over' : ''}`}
+      className={`persona-image-box${over ? ' is-over' : ''}`}
       disabled={busy}
       onClick={onPick}
       onDragOver={(event) => {
@@ -110,99 +101,50 @@ export function PhotoBox({
 
 export interface ImageSlide {
   key: string;
-  /** Brought into view as it appears: a slide just asked for. */
+  /** Brought into view as it appears: one just asked for or loaded. */
   reveal?: boolean;
   content: ReactNode;
 }
-/**
- * Candidates side by side. The arrows only move the strip, each shown while there is more on its
- * side; what is chosen changes only when staff press a candidate.
- */
-export function ImageStrip({
+/** What was made, in rows that scroll; what is chosen changes only when staff press one. */
+export function ImageGrid({
   label,
-  columns,
+  columns = 3,
   slides,
   first,
+  multiple = false,
 }: {
   label: string;
-  columns: 4 | 5;
+  columns?: 2 | 3;
   slides: ImageSlide[];
-  /** The slide in view as the window opens. */
+  /** The one in view as the grid appears. */
   first: string | null;
+  multiple?: boolean;
 }) {
-  const strip = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
   const known = useRef<Set<string> | null>(null);
-  const [more, setMore] = useState({ before: false, after: false });
-  const measure = useCallback(() => {
-    const element = strip.current;
-    if (!element) return;
-    const before = element.scrollLeft > 3;
-    const after = element.scrollLeft < element.scrollWidth - element.clientWidth - 3;
-    setMore((now) => (now.before === before && now.after === after ? now : { before, after }));
-  }, []);
-  const settle = () => {
-    const element = strip.current;
-    // A window has no layout before it opens; the observer below comes back once it has.
-    if (!element?.clientWidth) return;
-    const before = known.current;
-    const index = before
-      ? slides.findIndex((slide) => slide.reveal && !before.has(slide.key))
-      : slides.findIndex((slide) => slide.key === first);
-    known.current = new Set(slides.map((slide) => slide.key));
-    const target = element.children[index] as HTMLElement | undefined;
-    if (target)
-      element.scrollTo({ left: target.offsetLeft, behavior: before ? 'smooth' : 'instant' });
-    measure();
-  };
-  const settled = useRef(settle);
-  useLayoutEffect(() => {
-    settled.current = settle;
-    settle();
-  });
   useEffect(() => {
-    const observer = new ResizeObserver(() => settled.current());
-    observer.observe(strip.current!);
-    return () => observer.disconnect();
-  }, []);
-  const move = (direction: 1 | -1) => {
-    const element = strip.current;
-    element?.scrollBy({ left: direction * (element.clientWidth + 12), behavior: 'smooth' });
-  };
+    const before = known.current;
+    known.current = new Set(slides.map((slide) => slide.key));
+    const index = slides.findIndex((slide) =>
+      before ? slide.reveal && !before.has(slide.key) : slide.key === first,
+    );
+    if (index < 0) return;
+    const show = (behavior: ScrollBehavior) =>
+      grid.current?.children[index]?.scrollIntoView({ block: 'nearest', behavior });
+    if (before) show('smooth');
+    // A window has no layout before it opens, which is right after this.
+    else requestAnimationFrame(() => show('instant'));
+  });
   return (
-    <div className="persona-image-strip">
-      <div
-        ref={strip}
-        className={`persona-image-carousel is-${columns}`}
-        role="radiogroup"
-        aria-label={label}
-        onScroll={measure}
-      >
-        {slides.map((slide) => (
-          <div key={slide.key} className="persona-image-cell">
-            {slide.content}
-          </div>
-        ))}
-      </div>
-      {more.before && (
-        <button
-          type="button"
-          className="persona-image-arrow is-before"
-          aria-label={`이전 ${label} 보기`}
-          onClick={() => move(-1)}
-        >
-          ‹
-        </button>
-      )}
-      {more.after && (
-        <button
-          type="button"
-          className="persona-image-arrow is-after"
-          aria-label={`다음 ${label} 보기`}
-          onClick={() => move(1)}
-        >
-          ›
-        </button>
-      )}
+    <div
+      ref={grid}
+      className={`image-studio-grid is-${columns}`}
+      role={multiple ? 'group' : 'radiogroup'}
+      aria-label={label}
+    >
+      {slides.map((slide) => (
+        <div key={slide.key}>{slide.content}</div>
+      ))}
     </div>
   );
 }

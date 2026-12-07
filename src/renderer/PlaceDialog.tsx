@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
 import {
   PLACE_NAME_LIMIT,
@@ -12,8 +12,8 @@ import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { placeCrop, sameCrop } from './persona-image-model';
 import {
   ImageChoice,
+  ImageGrid,
   ImageSkeleton,
-  ImageStrip,
   ImageTabs,
   type ImageTab,
   PhotoBox,
@@ -112,7 +112,6 @@ export function PlaceDialog({
   /** [취소]: back to the window this one was opened from. */
   onClose(): void;
 }) {
-  const id = useId();
   const personaId = persona.id;
   const { open, run } = images;
   const [tab, setTab] = useState<ImageTab>('ai');
@@ -179,104 +178,93 @@ export function PlaceDialog({
     await images.refresh();
     onSaved();
   }
-  const nameField = (
-    <div>
-      <label className="persona-image-label" htmlFor={id}>
-        장소 이름
-      </label>
-      <input
-        id={id}
-        className="persona-image-text"
-        value={name}
-        maxLength={PLACE_NAME_LIMIT}
-        autoComplete="off"
-        placeholder="예: 안방 문 앞"
-        disabled={saving}
-        onChange={(event) => {
-          const { value } = event.target;
-          images.edit(personaId, () =>
-            tab === 'ai' ? { placeName: value } : { photoName: value },
-          );
-        }}
-      />
-    </div>
-  );
   return (
     <ManagedThreadsActionDialog
       title={`${persona.name} · 장소 추가`}
-      subtitle="늘 같은 자리에서 찍은 것처럼 보이게 할 배경"
-      className="persona-image-dialog"
+      className="image-studio"
       busy={saving || importing}
       focusInput={false}
       onClose={close}
-      footer={
-        <div className="persona-image-footer">
-          <button type="button" disabled={saving || importing} onClick={close}>
-            취소
-          </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={saving || making || !source || !name.trim() || (tab === 'photo' && importing)}
-            title={making ? '장소 후보를 만드는 중입니다. 끝나면 저장할 수 있습니다.' : undefined}
-            onClick={() => void save()}
-          >
-            {saving ? '저장 중…' : '저장'}
-          </button>
-        </div>
-      }
     >
-      <div className="persona-image-body">
-        <ImageTabs photoLabel="이미지 올리기" tab={tab} onChange={setTab} />
-        {tab === 'ai' ? (
-          <>
-            <ImageItemsForm
-              kind="place"
-              label="장소 설명"
-              persona={persona}
-              daily={daily}
-              images={images}
-            />
-            <div>
-              <button
-                type="button"
-                className="primary"
-                disabled={making || saving || writingItems(daily, persona, 'place')}
-                onClick={() => {
-                  setAsked(true);
-                  void run(
-                    window.threadsMedia.makePlaceCandidate({ personaId, items: items.place }),
-                  ).then(() => setAsked(false));
-                }}
+      <ImageTabs photoLabel="이미지 올리기" tab={tab} onChange={setTab} />
+      <div className="image-studio-panes">
+        <div className="image-studio-side">
+          {tab === 'ai' ? (
+            <>
+              <div className="image-studio-settings">
+                <ImageItemsForm
+                  kind="place"
+                  label="장소 설명"
+                  persona={persona}
+                  daily={daily}
+                  images={images}
+                />
+              </div>
+              <div className="image-studio-bar image-studio-make">
+                <button
+                  type="button"
+                  className="image-studio-green"
+                  disabled={making || saving || writingItems(daily, persona, 'place')}
+                  onClick={() => {
+                    setAsked(true);
+                    void run(
+                      window.threadsMedia.makePlaceCandidate({ personaId, items: items.place }),
+                    ).then(() => setAsked(false));
+                  }}
+                >
+                  {making ? '만드는 중…' : '후보 만들기'}
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="image-studio-settings">
+              <PhotoBox
+                title={placePhoto ? '사진 바꾸기' : '＋ 사진 1장 올리기'}
+                busy={importing || saving}
+                onPick={pick}
+                onDrop={([file]) =>
+                  void photo(
+                    window.threadsMedia.addImagePhoto({ personaId, use: 'place', file: file! }),
+                  )
+                }
               >
-                {making ? '만드는 중…' : '후보 만들기'}
-              </button>
+                사진을 여기에 끌어다 놓거나 눌러서 고르세요.
+                <br />
+                {PHOTO_NOTE}
+              </PhotoBox>
             </div>
-            {total > 0 && (
-              <section>
-                <div className="persona-image-heading">
-                  <h4>장소 후보</h4>
+          )}
+        </div>
+        <section className="image-studio-results">
+          {tab === 'ai' ? (
+            <div className="image-studio-list">
+              <div className="persona-image-heading">
+                <h4>장소 후보</h4>
+                {total > 0 && (
                   <span>
                     {total}곳{chosen ? '' : ' · 마음에 드는 장소를 누르세요'}
                   </span>
-                  {chosen && (
-                    <label className="persona-image-check">
-                      <input
-                        type="checkbox"
-                        checked={withPerson}
-                        disabled={saving}
-                        onChange={(event) => {
-                          if (event.target.checked) void preview(chosen.id);
-                          else setWithPerson(false);
-                        }}
-                      />
-                      인물 포함
-                    </label>
-                  )}
-                </div>
-                <ImageStrip
+                )}
+                {chosen && (
+                  <label className="persona-image-check">
+                    <input
+                      type="checkbox"
+                      checked={withPerson}
+                      disabled={saving}
+                      onChange={(event) => {
+                        if (event.target.checked) void preview(chosen.id);
+                        else setWithPerson(false);
+                      }}
+                    />
+                    인물 포함
+                  </label>
+                )}
+              </div>
+              {total === 0 ? (
+                <p>만든 후보가 여기에 쌓입니다.</p>
+              ) : (
+                <ImageGrid
                   label="후보"
-                  columns={5}
                   first={placeId}
                   slides={[
                     ...places.map((place, index) => {
@@ -312,53 +300,72 @@ export function PlaceDialog({
                     })),
                   ]}
                 />
-              </section>
-            )}
-            {chosen && nameField}
-          </>
-        ) : placePhoto && crop ? (
-          <>
-            <section>
-              <div className="persona-image-heading is-actions">
+              )}
+            </div>
+          ) : (
+            <div className="image-studio-list">
+              <div className="persona-image-heading">
                 <h4>올린 사진</h4>
-                {!whole && (
+                {placePhoto && !whole && (
                   <span>9:16이 아니라서 잘라 씁니다. 네모를 끌어 쓸 부분을 맞추세요.</span>
                 )}
-                <button type="button" disabled={importing || saving} onClick={pick}>
-                  {importing ? '가져오는 중…' : '사진 바꾸기'}
-                </button>
               </div>
-              {whole ? (
-                <div className="persona-image-whole">
-                  <StudioPhoto url={placePhoto.url} alt="올린 사진" />
+              {placePhoto && crop ? (
+                <div className="image-studio-photo">
+                  {whole ? (
+                    <div className="persona-image-whole">
+                      <StudioPhoto url={placePhoto.url} alt="올린 사진" />
+                    </div>
+                  ) : (
+                    <CropBox
+                      photo={placePhoto}
+                      crop={crop}
+                      disabled={saving}
+                      onChange={(next) => setMoved({ photoId: placePhoto.id, crop: next })}
+                    />
+                  )}
                 </div>
               ) : (
-                <CropBox
-                  photo={placePhoto}
-                  crop={crop}
-                  disabled={saving}
-                  onChange={(next) => setMoved({ photoId: placePhoto.id, crop: next })}
-                />
+                <p>올린 사진이 여기에 보입니다.</p>
               )}
-            </section>
-            {nameField}
-          </>
-        ) : (
-          <PhotoBox
-            title="＋ 사진 1장 올리기"
-            busy={importing}
-            onPick={pick}
-            onDrop={([file]) =>
-              void photo(
-                window.threadsMedia.addImagePhoto({ personaId, use: 'place', file: file! }),
-              )
-            }
-          >
-            사진을 여기에 끌어다 놓거나 눌러서 고르세요.
-            <br />
-            {PHOTO_NOTE}
-          </PhotoBox>
-        )}
+            </div>
+          )}
+          <div className="image-studio-bar persona-image-footer">
+            {source && (
+              <label>
+                장소 이름
+                <input
+                  className="persona-image-text"
+                  value={name}
+                  maxLength={PLACE_NAME_LIMIT}
+                  autoComplete="off"
+                  placeholder="예: 안방 문 앞"
+                  disabled={saving}
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    images.edit(personaId, () =>
+                      tab === 'ai' ? { placeName: value } : { photoName: value },
+                    );
+                  }}
+                />
+              </label>
+            )}
+            <button type="button" disabled={saving || importing} onClick={close}>
+              취소
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={
+                saving || making || !source || !name.trim() || (tab === 'photo' && importing)
+              }
+              title={making ? '장소 후보를 만드는 중입니다. 끝나면 저장할 수 있습니다.' : undefined}
+              onClick={() => void save()}
+            >
+              {saving ? '저장 중…' : '저장'}
+            </button>
+          </div>
+        </section>
       </div>
     </ManagedThreadsActionDialog>
   );

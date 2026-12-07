@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DAILY_MEDIA_LIMIT, type DailyPersona } from '../shared/daily';
 import {
   FACE_HIDES,
@@ -14,6 +14,7 @@ import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { shelfSlides } from './persona-image-model';
 import {
   ImageChoice,
+  ImageGrid,
   ImageSkeleton,
   ImageTabs,
   ImageTextDialog,
@@ -57,18 +58,6 @@ export function PostImagesDialog({
   const shelf = studio.images[tab];
   const slides = shelfSlides(studio, tab);
   const picks = draft.picks[tab].filter((id) => shelf.some((image) => image.id === id));
-  // What was just asked for or loaded is brought into view.
-  const grid = useRef<HTMLDivElement>(null);
-  const newest = useRef({ tab, ids: slides.map((slide) => slide.id) });
-  useEffect(() => {
-    const before = newest.current;
-    newest.current = { tab, ids: slides.map((slide) => slide.id) };
-    const index = slides.findIndex(
-      ({ id, image }) => (!image || image.loaded) && !before.ids.includes(id),
-    );
-    if (before.tab === tab && index >= 0)
-      grid.current?.children[index]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [tab, slides]);
   const full = images.running >= IMAGE_JOB_LIMIT;
   const wait = full
     ? `이미지는 한 번에 ${IMAGE_JOB_LIMIT}장까지 만듭니다. 만드는 중인 이미지가 끝나면 누를 수 있습니다.`
@@ -101,7 +90,7 @@ export function PostImagesDialog({
   return (
     <ManagedThreadsActionDialog
       title={`${persona.name} · 이미지 생성`}
-      className="persona-image-dialog image-studio"
+      className="image-studio"
       busy={drafting}
       focusInput={false}
       onClose={onClose}
@@ -207,6 +196,7 @@ export function PostImagesDialog({
               <div className="image-studio-bar image-studio-make">
                 <button
                   type="button"
+                  className="image-studio-green"
                   disabled={full || writingItems(daily, persona, 'image')}
                   title={wait}
                   onClick={() =>
@@ -243,73 +233,75 @@ export function PostImagesDialog({
           )}
         </div>
         <section className="image-studio-results">
-          <div className="persona-image-heading">
-            <h4>{tab === 'ai' ? '만든 이미지' : '불러온 이미지'}</h4>
-            {slides.length > 0 && (
-              <span>
-                {slides.length}장{picks.length ? '' : ' · 게시글에 올릴 사진을 누르세요'}
-              </span>
-            )}
-          </div>
-          {slides.length === 0 ? (
-            <p>{tab === 'ai' ? '만든' : '불러온'} 이미지가 여기에 쌓입니다.</p>
-          ) : (
-            <div
-              key={tab}
-              ref={grid}
-              className="image-studio-grid"
-              role="group"
-              aria-label="이미지"
-            >
-              {slides.map((slide, index) =>
-                slide.image ? (
-                  <div key={slide.id}>
-                    <ImageChoice
-                      tall
-                      url={slide.image.url}
-                      name={`이미지 ${index + 1}`}
-                      chosen={picks.includes(slide.id)}
-                      order={picks.indexOf(slide.id) + 1}
-                      disabled={drafting}
-                      onChoose={() => choose(slide.id)}
-                    />
-                    <div className="persona-image-actions">
-                      <button
-                        type="button"
-                        aria-label={`이미지 ${index + 1} 포즈 변경`}
-                        disabled={full || drafting}
-                        title={wait}
-                        onClick={() => setPosing(slide.image)}
-                      >
-                        포즈 변경
-                      </button>
-                      {!slide.image.loaded && (
-                        <button
-                          type="button"
-                          aria-label={`이미지 ${index + 1} 저장`}
-                          disabled={drafting}
-                          onClick={() =>
-                            void run(
-                              window.threadsMedia.saveImage({
-                                personaId,
-                                imageId: slide.id,
-                                name: persona.name,
-                              }),
-                              '이미지를 저장했습니다.',
-                            )
-                          }
-                        >
-                          저장
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <ImageSkeleton key={slide.id} tall />
-                ),
+          <div className="image-studio-list">
+            <div className="persona-image-heading">
+              <h4>{tab === 'ai' ? '만든 이미지' : '불러온 이미지'}</h4>
+              {slides.length > 0 && (
+                <span>
+                  {slides.length}장{picks.length ? '' : ' · 게시글에 올릴 사진을 누르세요'}
+                </span>
               )}
             </div>
-          )}
+            {slides.length === 0 ? (
+              <p>{tab === 'ai' ? '만든' : '불러온'} 이미지가 여기에 쌓입니다.</p>
+            ) : (
+              <ImageGrid
+                key={tab}
+                label="이미지"
+                multiple
+                first={picks[0] ?? null}
+                slides={slides.map((slide, index) => ({
+                  key: slide.id,
+                  reveal: !slide.image || slide.image.loaded,
+                  content: slide.image ? (
+                    <>
+                      <ImageChoice
+                        tall
+                        url={slide.image.url}
+                        name={`이미지 ${index + 1}`}
+                        chosen={picks.includes(slide.id)}
+                        order={picks.indexOf(slide.id) + 1}
+                        disabled={drafting}
+                        onChoose={() => choose(slide.id)}
+                      />
+                      <div className="persona-image-actions">
+                        <button
+                          type="button"
+                          aria-label={`이미지 ${index + 1} 포즈 변경`}
+                          disabled={full || drafting}
+                          title={wait}
+                          onClick={() => setPosing(slide.image)}
+                        >
+                          포즈 변경
+                        </button>
+                        {!slide.image.loaded && (
+                          <button
+                            type="button"
+                            aria-label={`이미지 ${index + 1} 저장`}
+                            disabled={drafting}
+                            onClick={() =>
+                              void run(
+                                window.threadsMedia.saveImage({
+                                  personaId,
+                                  imageId: slide.id,
+                                  name: persona.name,
+                                }),
+                                '이미지를 저장했습니다.',
+                              )
+                            }
+                          >
+                            저장
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <ImageSkeleton tall />
+                  ),
+                }))}
+              />
+            )}
+          </div>
           <div className="image-studio-bar persona-image-footer">
             <span>{picks.length > 0 && `고른 사진 ${picks.length}장`}</span>
             <button type="button" disabled={drafting} onClick={onClose}>

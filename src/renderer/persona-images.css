@@ -39,14 +39,6 @@
   color: #5b6575;
   font-size: 13px;
 }
-.persona-image-tabs {
-  justify-self: start;
-}
-.persona-image-tabs button {
-  flex: none;
-  padding: 0 16px;
-  white-space: nowrap;
-}
 .persona-image-heading {
   display: flex;
   flex-wrap: wrap;
@@ -76,35 +68,27 @@
 .persona-image-check {
   margin-left: auto;
 }
-.persona-image-heading.is-form label,
-.persona-image-label,
 .persona-image-ask label {
   font-size: 13px;
   font-weight: 600;
-}
-.persona-image-label,
-.persona-image-ask label {
   display: block;
   margin-bottom: 8px;
 }
-button.persona-image-write {
-  min-width: 98px;
-  min-height: 34px;
-  font-size: 13px;
-}
-.persona-image-fields {
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: 6px 28px;
-  padding: 12px 14px;
+.daily-fields.persona-image-fields {
+  display: block;
+  padding: 0 14px;
 }
 .persona-image-fields .daily-field {
   display: flex;
   min-width: 0;
+  min-height: 32px;
   align-items: center;
   gap: 8px;
   font-size: 13px;
   line-height: 1.6;
+}
+.persona-image-fields .daily-field + .daily-field {
+  border-top: 1px solid #edf0f5;
 }
 .persona-image-fields .daily-field-name {
   width: 66px;
@@ -193,12 +177,6 @@ button.persona-image-box {
   min-height: 120px;
   color: #5b6575;
 }
-button.persona-image-box.is-wide {
-  flex-direction: column;
-  width: 100%;
-  min-height: 150px;
-  gap: 4px;
-}
 button.persona-image-box.is-over {
   border-color: var(--accent);
   background: #eaeafa;
@@ -212,21 +190,9 @@ button.persona-image-box.is-over {
 .persona-image-box * {
   pointer-events: none;
 }
-.persona-image-uploaded,
 .persona-image-ask {
   display: flex;
   gap: 16px;
-}
-.persona-image-uploaded .persona-image-shot {
-  flex: none;
-  width: 90px;
-  align-self: start;
-}
-.persona-image-uploaded > div:last-child {
-  display: grid;
-  justify-items: start;
-  align-content: start;
-  gap: 10px;
 }
 .persona-image-ask > div:last-child {
   flex: 1;
@@ -244,26 +210,6 @@ button.persona-image-box.is-over {
   margin-top: 8px;
 }
 
-.persona-image-strip {
-  position: relative;
-}
-.persona-image-carousel {
-  position: relative;
-  display: grid;
-  grid-auto-columns: calc((100% - 36px) / 4);
-  grid-auto-flow: column;
-  gap: 12px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-.persona-image-carousel.is-5 {
-  grid-auto-columns: calc((100% - 48px) / 5);
-}
-.persona-image-cell {
-  min-width: 0;
-  scroll-snap-align: start;
-}
 .persona-image-actions {
   display: flex;
   gap: 6px;
@@ -320,23 +266,6 @@ button.persona-image-slide:focus-visible {
   font-size: 11px;
   font-weight: 500;
 }
-button.persona-image-arrow {
-  position: absolute;
-  top: 50%;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border-radius: 50%;
-  box-shadow: 0 2px 10px #17202e33;
-  font-size: 22px;
-  transform: translateY(-50%);
-}
-.persona-image-arrow.is-before {
-  left: 14px;
-}
-.persona-image-arrow.is-after {
-  right: 14px;
-}
 .persona-image-skeleton {
   aspect-ratio: 3 / 4;
   border-radius: 14px;
@@ -361,13 +290,10 @@ button.persona-image-arrow {
 }
 .persona-image-angles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 220px));
-  justify-content: center;
   gap: 12px;
 }
 .persona-image-angles.is-saved {
   grid-template-columns: repeat(3, minmax(0, 200px));
-  justify-content: start;
 }
 .persona-image-angles > div > span {
   display: block;
@@ -418,8 +344,7 @@ button.persona-image-arrow {
 .persona-image-crop {
   position: relative;
   max-width: 100%;
-  max-height: 50vh;
-  justify-self: center;
+  max-height: 100cqh;
   overflow: hidden;
   border-radius: 12px;
   cursor: grab;
@@ -439,13 +364,12 @@ button.persona-image-arrow {
 .persona-image-whole img {
   display: block;
   max-width: 100%;
-  max-height: 50vh;
-  margin: 0 auto;
+  max-height: 100cqh;
   border-radius: 12px;
 }
 
 /*
- * 이미지 생성 (2026-12-07): the tabs switch the whole window; below them the settings are on the
+ * 인물 정하기, 장소 추가 and 이미지 생성 (2026-12-07): the tabs switch the whole window; below them the settings are on the
  * left and what they made is on the right, each scrolling by itself.
  */
 .post-modal.image-studio {
@@ -454,34 +378,32 @@ button.persona-image-arrow {
 }
 .image-studio .managed-threads-action-content {
   display: flex;
+  min-height: 0;
+  flex: 1;
   flex-direction: column;
   overflow: hidden;
   padding: 0;
 }
-.image-studio .persona-image-tabs {
+.image-studio-tabs {
   display: grid;
   flex: none;
   grid-template-columns: 1fr 1fr;
-  gap: 0;
-  padding: 0;
   border-bottom: 1px solid #e0e3e9;
-  border-radius: 0;
   background: #f1f3f7;
 }
-.image-studio .persona-image-tabs button[role='tab'] {
+.image-studio-tabs button[role='tab'] {
   height: 48px;
   border: 0;
   border-radius: 0;
   background: transparent;
-  box-shadow: none;
   color: #5b6575;
   font-size: 15px;
   font-weight: 600;
 }
-.image-studio .persona-image-tabs button[role='tab']:hover {
+.image-studio-tabs button[role='tab']:hover {
   color: #17202e;
 }
-.image-studio .persona-image-tabs button[role='tab'][aria-selected='true'] {
+.image-studio-tabs button[role='tab'][aria-selected='true'] {
   background: #fff;
   box-shadow: inset 0 -3px #2f6f5b;
   color: #17202e;
@@ -514,18 +436,29 @@ button.persona-image-arrow {
 .image-studio-settings > section + section {
   border-top: 1px solid #e6e9ef;
 }
-.image-studio-settings > button.persona-image-box.is-wide {
+.image-studio-settings > button.persona-image-box {
+  width: 100%;
   height: calc(100% - 40px);
+  flex-direction: column;
   margin: 20px 0;
   gap: 8px;
+  padding-inline: 36px;
   font-size: 15px;
   word-break: keep-all;
 }
 .image-studio .persona-image-heading.is-form {
   min-height: 32px;
 }
+/* A form alone has room to spare. */
+.image-studio-settings > section:only-child .daily-field {
+  min-height: 38px;
+}
+.image-studio-source {
+  width: 240px;
+  justify-self: center;
+}
 .image-studio .persona-image-heading h4,
-.image-studio .persona-image-heading label {
+.image-studio .persona-image-heading.is-form label {
   font-size: 15px;
   font-weight: 700;
 }
@@ -554,6 +487,7 @@ button.persona-image-arrow {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 button.image-studio-option {
+  min-width: 0;
   min-height: 36px;
   padding: 6px 8px;
   border-color: #dce1e8;
@@ -611,20 +545,10 @@ button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
 .image-studio-option .persona-image-missing {
   font-size: 0;
 }
-.image-studio .persona-image-fields {
-  display: block;
-  padding: 0 14px;
-}
-.image-studio .persona-image-fields .daily-field {
-  min-height: 32px;
-}
-.image-studio .persona-image-fields .daily-field + .daily-field {
-  border-top: 1px solid #edf0f5;
-}
-/* What each side does, on one line: images are made in green, drafts in the app's colour. */
 .image-studio .persona-image-note {
   word-break: keep-all;
 }
+/* What each side does, on one line: making is green, keeping the result the app's colour. */
 .image-studio-bar {
   flex: none;
   padding: 14px 20px;
@@ -634,30 +558,77 @@ button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
 .image-studio-bar button {
   min-height: 44px;
 }
-.image-studio-make button {
+.image-studio-make button,
+.image-studio-angles > button {
   width: 100%;
+}
+button.image-studio-green {
   border-color: #2f6f5b;
   background: #2f6f5b;
   color: #fff;
   font-size: 15px;
   font-weight: 600;
 }
-.image-studio-make button:hover:not(:disabled) {
+button.image-studio-green:hover:not(:disabled) {
   border-color: #265c4b;
   background: #265c4b;
   color: #fff;
 }
-.image-studio-results {
+.image-studio-bar > label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  margin-right: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.image-studio-bar .persona-image-text {
+  min-height: 44px;
+}
+.image-studio-results,
+.image-studio-list {
   display: flex;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+}
+.image-studio-results {
   background: #f4f6f9;
 }
-.image-studio-results > .persona-image-heading {
-  padding: 20px 20px 14px;
+.image-studio-list,
+.image-studio-person {
+  flex: 1;
 }
-.image-studio-results > p {
+/* The person pressed, on the right of the candidates. */
+.image-studio-person {
+  display: grid;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 200px;
+}
+.image-studio-angles {
+  overflow-y: auto;
+  padding: 0 20px 14px;
+  border-left: 1px solid #e0e3e9;
+  scrollbar-width: thin;
+}
+.image-studio-angles > button {
+  margin-top: 12px;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+/* As high as the form's, whatever it holds. */
+.image-studio-results .persona-image-heading {
+  flex: none;
+  height: 56px;
+  align-items: center;
+  padding-top: 4px;
+}
+.image-studio-list > .persona-image-heading {
+  padding-inline: 20px;
+}
+.image-studio-list > p {
   margin: auto;
   color: #5b6575;
   font-size: 14px;
@@ -673,10 +644,21 @@ button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
   padding: 0 20px 20px;
   scrollbar-width: thin;
 }
+.image-studio-grid.is-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.image-studio-photo {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+  margin: 0 20px 20px;
+  container-type: size;
+}
 .image-studio-grid button.persona-image-slide {
   background: #e6e9ef;
 }
-.image-studio-grid .persona-image-skeleton {
+.image-studio .persona-image-skeleton {
   background-image: linear-gradient(90deg, #dde1e9 25%, #eceff4 50%, #dde1e9 75%);
 }
 .image-studio-grid .persona-image-actions button {
@@ -684,18 +666,7 @@ button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
   white-space: nowrap;
 }
 @media (max-width: 1080px) {
-  .image-studio-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 760px) {
-  .persona-image-carousel,
-  .persona-image-carousel.is-5 {
-    grid-auto-columns: calc((100% - 12px) / 2);
-  }
-  .persona-image-fields {
-    grid-auto-flow: row;
-    grid-template-rows: none !important;
+  .image-studio-panes {
+    grid-template-columns: 340px minmax(0, 1fr);
   }
 }

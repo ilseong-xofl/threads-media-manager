@@ -67,7 +67,6 @@ export function ImageItemsForm({
         </label>
         <button
           type="button"
-          className="daily-generate persona-image-write"
           disabled={daily.writing}
           title={daily.writing && !writing ? 'ChatGPT가 다른 글을 쓰고 있습니다.' : undefined}
           onClick={() => {
@@ -82,7 +81,6 @@ export function ImageItemsForm({
       </div>
       <div
         className="daily-fields persona-image-fields"
-        style={{ gridTemplateRows: `repeat(${fields.length / 2}, auto)` }}
         onFocus={() => setHeld((now) => now ?? example)}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setHeld(null);
