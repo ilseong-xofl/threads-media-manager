@@ -74,28 +74,21 @@ export function personaItems(description: string): ImageItems {
   return { gender: PERSON_GENDER, ...(age ? { age } : {}) };
 }
 
-/**
- * How every photo of a persona is taken (2026-12-07): from above with the face out of the picture,
- * or from head to toe. Chosen with the person and saved with it; the names are the server's.
- */
-export type PersonConcept = 'air' | 'full';
 /** The saved person's photos; the role names are the server's. */
-export type PersonRole = 'top' | 'front' | 'side' | 'back';
-export type PersonView = 'side' | 'back';
-/** The photos a person of each concept is saved with. */
-export const PERSON_ROLES: Record<PersonConcept, PersonRole[]> = {
-  air: ['top'],
-  full: ['front', 'side', 'back'],
-};
+export type PersonRole = 'front' | 'side' | 'face';
+export type PersonView = 'side' | 'face';
+/** The photos a person is saved with, in the order they are shown. */
+export const PERSON_ROLES: PersonRole[] = ['front', 'side', 'face'];
 export const PERSON_ROLE_LABELS: Record<PersonRole, string> = {
-  top: '항공샷',
   front: '정면',
-  side: '측면',
-  back: '후면',
+  side: '옆면',
+  face: '얼굴 확대',
 };
-/** The items of a form as a concept shows them: seen from above, a person has no face. */
-export const imageFields = (kind: ImageFormKind, concept: PersonConcept) =>
-  IMAGE_FIELDS[kind].filter((field) => concept === 'full' || field.key !== 'face');
+/**
+ * How a post's image is taken (2026-12-07): from head to toe, or from above with the face out of
+ * the picture. Chosen for each image of the same person; the names are the server's.
+ */
+export type ImageShot = 'full' | 'air';
 
 /** What makes an image: the employee's own ChatGPT, or the server's OpenAI key. */
 export type ImageVia = 'subscription' | 'api';
@@ -119,7 +112,6 @@ export interface PersonaPlace {
 export interface PersonaImages {
   personaId: string;
   person: {
-    concept: PersonConcept;
     /** Empty for a person made from an uploaded photo. */
     description: string;
     /** In the order of `PERSON_ROLES`. */
@@ -144,9 +136,7 @@ export interface UploadedPhoto {
 }
 export interface PersonCandidate {
   id: string;
-  concept: PersonConcept;
   url: string;
-  /** Made for `full` only. */
   views: Record<PersonView, string | null>;
 }
 export interface PlaceCandidate {
@@ -166,13 +156,13 @@ export interface PostImage {
   loaded: boolean;
 }
 /** How a post's image hides the face; the names are the server's. */
-export type FaceHide = 'none' | 'phone' | 'camera' | 'hat' | 'back' | 'own';
+export type FaceHide = 'phone' | 'camera' | 'hat' | 'back' | 'none' | 'own';
 export const FACE_HIDES: Record<FaceHide, string> = {
-  none: '가리지 않기',
   phone: '휴대폰',
   camera: '카메라',
   hat: '모자',
   back: '뒷모습',
+  none: '가리지 않기',
   own: '직접 입력',
 };
 /** One image being made. */
@@ -185,8 +175,6 @@ export interface ImageJob {
    */
   target: string | null;
   view?: PersonView;
-  /** Of a new person. */
-  concept?: PersonConcept;
   /** Where a post's image will go. */
   shelf?: ImageShelf;
 }
@@ -238,9 +226,9 @@ export interface PersonaImageMethods {
   getImageStudio(input: PersonaInput): Promise<ImageStudioResult>;
   /** The first photo of a new person, from the described items or from the uploaded photo. */
   makePersonCandidate(
-    input: MakeInput & { concept: PersonConcept } & ({ items: ImageItems } | { photo: true }),
+    input: MakeInput & ({ items: ImageItems } | { photo: true }),
   ): Promise<ImageResult>;
-  /** The angles a `full` candidate does not have yet. */
+  /** The angles a candidate does not have yet. */
   makePersonViews(input: MakeInput & { candidateId: string }): Promise<ImageResult>;
   /** One angle made again. With a request only that is changed; without one it starts afresh. */
   remakePersonView(
@@ -260,15 +248,20 @@ export interface PersonaImageMethods {
   addImagePhoto(input: PersonaInput & { use: PhotoUse; file: File }): Promise<ImageResult>;
   /** The window it was uploaded in closed without a save. */
   removeImagePhoto(input: PersonaInput & { use: PhotoUse }): Promise<ImageResult>;
-  /** One image of the saved person for a post, at a saved place or a typed one (`air`: a floor). */
+  /** One image of the saved person for a post. */
   makeImage(
-    input: MakeInput & {
-      place: { id: string } | { text: string };
-      hide: FaceHide;
-      /** How the face is hidden, with `own`; empty leaves it to AI. */
-      hideText: string;
-      items: ImageItems;
-    },
+    input: MakeInput & { items: ImageItems } & (
+        | {
+            shot: 'full';
+            /** A saved place or a typed one. */
+            place: { id: string } | { text: string };
+            hide: FaceHide;
+            /** How the face is hidden, with `own`; empty leaves it to AI. */
+            hideText: string;
+          }
+        /** What she stands on; empty leaves it to AI. */
+        | { shot: 'air'; ground: string }
+      ),
   ): Promise<ImageResult>;
   /** The same image in another pose, put right after it. */
   changeImagePose(input: MakeInput & { imageId: string; pose: string }): Promise<ImageResult>;
@@ -282,8 +275,8 @@ export interface PersonaImageMethods {
     input: PersonaInput & { shelf: ImageShelf; imageIds: string[] },
   ): Promise<DailyResult>;
   onImageStudio(listener: (studio: ImageStudioView) => void): () => void;
-  /** ChatGPT writes every item of a form for the persona. */
+  /** ChatGPT writes every item of a form for the persona; `shot` goes with `image` only. */
   writeImageItems(
-    input: PersonaInput & { kind: ImageFormKind; concept: PersonConcept },
+    input: PersonaInput & { kind: ImageFormKind; shot?: ImageShot },
   ): Promise<ImageItemsResult>;
 }

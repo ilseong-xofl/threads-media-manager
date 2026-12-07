@@ -7,7 +7,7 @@ import { ImageTextDialog, StudioPhoto } from './persona-image-parts';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
 
-/** 인물·장소: what is saved for a persona's images (2026-12-07). A photo from above has no place. */
+/** 인물·장소: what is saved for a persona's images (2026-12-07). */
 export function PersonaPlacesDialog({
   persona,
   images,
@@ -23,7 +23,6 @@ export function PersonaPlacesDialog({
 }) {
   const saved = images.of(persona.id);
   const places = saved?.places ?? [];
-  const air = saved?.person?.concept === 'air';
   const [asking, setAsking] = useState<{ about: 'rename' | 'delete'; place: PersonaPlace } | null>(
     null,
   );
@@ -40,7 +39,7 @@ export function PersonaPlacesDialog({
   return (
     <>
       <ManagedThreadsActionDialog
-        title={`${persona.name} · ${air ? '인물' : '인물·장소'}`}
+        title={`${persona.name} · 인물·장소`}
         className="persona-image-dialog"
         busy={busy}
         focusInput={false}
@@ -72,7 +71,7 @@ export function PersonaPlacesDialog({
             <div className="persona-image-angles is-saved">
               {saved?.person?.photos.map(({ role, url }) => (
                 <div key={role}>
-                  <div className={`persona-image-shot${air ? ' is-tall' : ''}`}>
+                  <div className="persona-image-shot">
                     <StudioPhoto url={url} alt={PERSON_ROLE_LABELS[role]} />
                   </div>
                   <span>{PERSON_ROLE_LABELS[role]}</span>
@@ -80,46 +79,44 @@ export function PersonaPlacesDialog({
               ))}
             </div>
           </section>
-          {!air && (
-            <section>
-              <div className="persona-image-heading">
-                <h4>장소</h4>
-              </div>
-              <div className="persona-image-places">
-                {places.map((place) => (
-                  <div key={place.id} className="persona-image-place">
-                    <div className="persona-image-shot is-tall">
-                      <StudioPhoto url={place.url} />
-                    </div>
-                    <div>
-                      <strong title={place.name}>{place.name}</strong>
-                      <button
-                        type="button"
-                        className="daily-icon-button"
-                        aria-label={`${place.name} 이름 바꾸기`}
-                        title="이름 바꾸기"
-                        onClick={() => setAsking({ about: 'rename', place })}
-                      >
-                        <Icon name="edit" />
-                      </button>
-                      <button
-                        type="button"
-                        className="daily-icon-button"
-                        aria-label={`${place.name} 삭제`}
-                        title="삭제"
-                        onClick={() => setAsking({ about: 'delete', place })}
-                      >
-                        <Icon name="trash" />
-                      </button>
-                    </div>
+          <section>
+            <div className="persona-image-heading">
+              <h4>장소</h4>
+            </div>
+            <div className="persona-image-places">
+              {places.map((place) => (
+                <div key={place.id} className="persona-image-place">
+                  <div className="persona-image-shot is-tall">
+                    <StudioPhoto url={place.url} />
                   </div>
-                ))}
-                <button type="button" className="persona-image-box" onClick={onAddPlace}>
-                  ＋ 장소 추가
-                </button>
-              </div>
-            </section>
-          )}
+                  <div>
+                    <strong title={place.name}>{place.name}</strong>
+                    <button
+                      type="button"
+                      className="daily-icon-button"
+                      aria-label={`${place.name} 이름 바꾸기`}
+                      title="이름 바꾸기"
+                      onClick={() => setAsking({ about: 'rename', place })}
+                    >
+                      <Icon name="edit" />
+                    </button>
+                    <button
+                      type="button"
+                      className="daily-icon-button"
+                      aria-label={`${place.name} 삭제`}
+                      title="삭제"
+                      onClick={() => setAsking({ about: 'delete', place })}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              <button type="button" className="persona-image-box" onClick={onAddPlace}>
+                ＋ 장소 추가
+              </button>
+            </div>
+          </section>
         </div>
       </ManagedThreadsActionDialog>
       {asking?.about === 'rename' && (

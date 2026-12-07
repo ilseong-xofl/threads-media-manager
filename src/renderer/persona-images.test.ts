@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import type { DailyPersona } from '../shared/daily';
 import {
   currentWays,
-  imageFields,
+  IMAGE_FIELDS,
   START_WAYS,
   type ImageStudioView,
   type ImageWays,
@@ -16,9 +16,10 @@ import { PlaceDialog } from './PlaceDialog';
 import { PostImagesDialog } from './PostImagesDialog';
 import { ImageTextDialog } from './persona-image-parts';
 import {
+  AIR_EXAMPLES,
   emptyImageDraft,
   emptyImageStudio,
-  imageExamples,
+  IMAGE_EXAMPLES,
   limitTime,
   personaImageState,
   personItems,
@@ -40,40 +41,29 @@ const persona: DailyPersona = {
 const saved: PersonaImages = {
   personaId: 'persona',
   person: {
-    concept: 'full',
     description: '',
     photos: [
       { role: 'front', url: 'threads-daily://file/f' },
       { role: 'side', url: 'threads-daily://file/c' },
-      { role: 'back', url: 'threads-daily://file/b' },
+      { role: 'face', url: 'threads-daily://file/b' },
     ],
   },
   places: [{ id: 'place', name: '안방 문 앞', url: 'threads-daily://file/d' }],
 };
-/** The same persona with a person seen from above; its places are still saved. */
-const above: PersonaImages = {
-  ...saved,
-  person: { concept: 'air', description: '', photos: [{ role: 'top', url: 't' }] },
-};
-const candidate = (id: string, side: string | null = null, back: string | null = null) => ({
+const candidate = (id: string, side: string | null = null, face: string | null = null) => ({
   id,
-  concept: 'full' as const,
   url: id,
-  views: { side, back },
+  views: { side, face },
 });
 const daily = { writing: false, describing: null } as unknown as DailyState;
 const NOW = new Date(2026, 11, 7, 20).getTime();
-const images = (
-  studio: Partial<ImageStudioView> = {},
-  draft: Partial<ImageDraft> = {},
-  kept = saved,
-) =>
+const images = (studio: Partial<ImageStudioView> = {}, draft: Partial<ImageDraft> = {}) =>
   ({
     problem: null,
     running: studio.running ?? 0,
     ways: studio.ways ?? START_WAYS,
     now: NOW,
-    of: () => kept,
+    of: () => saved,
     studio: () => ({ ...emptyImageStudio('persona'), ...studio }),
     draft: () => ({ ...emptyImageDraft, ...draft }),
   }) as unknown as PersonaImagesState;
@@ -83,11 +73,10 @@ const button = (html: string, name: string) =>
 
 it('has an example for every item of every form', () => {
   for (const kind of ['person', 'place', 'image'] as const)
-    for (const concept of ['air', 'full'] as const)
-      for (const example of imageExamples(kind, concept)) {
-        expect(example).toHaveLength(imageFields(kind, concept).length);
-        for (const value of example) expect(value.split(',').length).toBeLessThanOrEqual(2);
-      }
+    for (const example of [...IMAGE_EXAMPLES[kind], ...(kind === 'image' ? AIR_EXAMPLES : [])]) {
+      expect(example).toHaveLength(IMAGE_FIELDS[kind].length);
+      for (const value of example) expect(value.split(',').length).toBeLessThanOrEqual(2);
+    }
 });
 
 it('says when the subscription works again, and is back as at the start from then on', () => {
@@ -106,7 +95,6 @@ it('tells no person apart from a list that is not known, and from a persona the 
   expect(state([], null)).toBe('none');
   expect(state([{ ...saved, person: null }], null)).toBe('none');
   expect(state([saved], null)).toBe('ready');
-  expect(personaImageState(persona, [above], null)).toEqual({ kind: 'ready', air: true });
   expect(personaImageState({ ...persona, synced: false }, [], null)).toMatchObject({
     message: expect.stringContaining('서버에 아직 저장되지 않은 페르소나입니다.'),
   });
@@ -153,14 +141,17 @@ it('asks for a choice first, and saves a person only with both angles', () => {
     ),
   ).toContain('aria-label="뒤로 가기"');
   expect(start).toContain('성별:</span><span>여성</span>');
+  expect(start).toContain('얼굴:');
   const known = { ...persona, description: '나이: 27세' };
   expect(
     renderToStaticMarkup(
       createElement(PersonDialog, { ...actions, persona: known, images: images() }),
     ),
   ).toContain('value="27세"');
-  const people = [candidate('a'), candidate('b', 'side', 'back'), candidate('c', 'side')];
-  expect(render({ people })).toContain('3명 · 마음에 드는 사람을 누르세요');
+  const people = [candidate('a'), candidate('b', 'side', 'face'), candidate('c', 'side')];
+  const all = render({ people });
+  for (const text of ['3명 · 마음에 드는 사람을 누르세요', '옆면</span>', '얼굴 확대</span>'])
+    expect(all).toContain(text);
   expect(button(render({ people }, { personId: 'b' }), '저장')).not.toContain('disabled');
   // One angle could not be made: it is asked for again with the same button.
   const half = render({ people }, { personId: 'c' });
@@ -174,27 +165,6 @@ it('asks for a choice first, and saves a person only with both angles', () => {
   expect(making.match(/aria-label="만드는 중"/g)).toHaveLength(2);
   expect(making).toMatch(/aria-checked="true" aria-label="후보 1"/);
   expect(making).toMatch(/aria-label="후보 2"[^>]*disabled/);
-});
-
-it('shows each concept its own candidates, and saves a person from above as soon as it is chosen', () => {
-  const render = (...args: Parameters<typeof images>) =>
-    renderToStaticMarkup(createElement(PersonDialog, { ...actions, images: images(...args) }));
-  const people = [{ ...candidate('a'), concept: 'air' as const }, candidate('b')];
-  const checked = (html: string) => html.match(/aria-checked="true"[^>]*><b>([^<]*)/)?.[1] ?? null;
-  // A persona with a person starts from its concept, a new one from above.
-  expect(checked(render())).toBe('전신샷');
-  expect(checked(render({}, {}, { ...saved, person: null }))).toBe('항공샷');
-  const air = render({ people }, { concept: 'air', personId: 'a' });
-  expect(air).toContain('1명');
-  expect([air.includes('얼굴:'), air.includes('다른 각도')]).toEqual([false, false]);
-  expect(button(air, '저장')).not.toContain('disabled');
-  const full = render({ people }, { personId: 'a' });
-  expect(full).toContain('1명 · 마음에 드는 사람을 누르세요');
-  expect([full.includes('얼굴:'), full.includes('다른 각도')]).toEqual([true, true]);
-  // One being made for the other concept shows there, and holds up this one.
-  const making = render({ jobs: [{ id: 'job', kind: 'person', target: null, concept: 'air' }] });
-  expect(making).not.toContain('aria-label="만드는 중"');
-  expect(button(making, '만드는 중…')).toContain('disabled');
 });
 
 it('offers the API only after ChatGPT did not work, and says until when that is', () => {
@@ -290,22 +260,18 @@ it('names a place before it is saved, and offers the person only on a chosen one
   );
 });
 
-it('shows the saved photos, the places and a way to add one; from above only the photo', () => {
-  const render = (kept: PersonaImages) =>
-    renderToStaticMarkup(
-      createElement(PersonaPlacesDialog, {
-        persona,
-        images: images({}, {}, kept),
-        onPerson: vi.fn(),
-        onAddPlace: vi.fn(),
-        onClose: vi.fn(),
-      }),
-    );
-  const html = render(saved);
-  for (const text of ['미카 · 인물·장소', '정면', '측면', '후면', '안방 문 앞', '＋ 장소 추가'])
+it('shows the saved photos, the places and a way to add one', () => {
+  const html = renderToStaticMarkup(
+    createElement(PersonaPlacesDialog, {
+      persona,
+      images: images(),
+      onPerson: vi.fn(),
+      onAddPlace: vi.fn(),
+      onClose: vi.fn(),
+    }),
+  );
+  for (const text of ['인물·장소', '정면', '옆면', '얼굴 확대', '안방 문 앞', '＋ 장소 추가'])
     expect(html).toContain(text);
-  expect(render(above)).toContain('미카 · 인물<');
-  expect(render(above)).not.toContain('장소');
 });
 
 it('shows an image being made where it will be', () => {
@@ -328,12 +294,20 @@ it('numbers the chosen images, and makes a draft only with one', () => {
       createElement(PostImagesDialog, { ...actions, images: images(...args), onAddPlace: vi.fn() }),
     );
   const start = render();
-  for (const text of ['미카 · 이미지 생성', '직접 입력', '안방 문 앞', '장소 추가', '가리지 않기'])
+  for (const text of ['미카 · 이미지 생성', '직접 입력', '안방 문 앞', '장소 추가'])
     expect(start).toContain(text);
+  // From head to toe and behind a phone, until staff choose otherwise.
+  expect(start.match(/<button[^>]*image-studio-shot".*?<\/button>/g)).toEqual([
+    expect.stringMatching(/aria-checked="true"><b>전신샷/),
+    expect.stringMatching(/aria-checked="false"><b>항공샷/),
+  ]);
+  expect(start).toMatch(
+    /aria-checked="true">휴대폰<.*>카메라<.*>모자<.*>뒷모습<.*>가리지 않기<.*>직접 입력</,
+  );
   expect(button(start, '이미지 만들기')).not.toContain('disabled');
   expect(button(start, '초안 만들기')).toContain('disabled');
-  // Seen from above there is a ground instead of a place, and no face to hide.
-  const floor = render({}, {}, above);
+  // From above there is a ground instead of a place, and no face to hide.
+  const floor = render({}, { shot: 'air' });
   expect(floor).toMatch(/aria-pressed="true"><span><img[^>]*><\/span><b>아스팔트/);
   for (const text of ['바닥', '보도블록', '횡단보도', '직접 입력']) expect(floor).toContain(text);
   for (const text of ['장소', '안방 문 앞', '얼굴 가리기']) expect(floor).not.toContain(text);

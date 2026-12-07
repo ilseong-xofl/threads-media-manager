@@ -7,7 +7,6 @@ import {
   currentWays,
   FACE_HIDES,
   IMAGE_FIELDS,
-  imageFields,
   IMAGE_JOB_LIMIT,
   IMAGE_TEXT_LIMIT,
   PERSON_GENDER,
@@ -26,7 +25,6 @@ import {
   type ImageWays,
   type PersonaImages,
   type PersonaImagesResult,
-  type PersonConcept,
   type PersonView,
   type PhotoCrop,
   type PhotoUse,
@@ -99,12 +97,11 @@ export interface ImageStudioOptions extends DailyFileTools {
 interface StoredStudio {
   people: {
     id: string;
-    concept: PersonConcept;
     /** The items it was made with, as the server keeps them; empty when made from a photo. */
     description: string;
-    /** The other angles, of `full` only. */
+    /** The other angles. */
     side?: string;
-    back?: string;
+    face?: string;
   }[];
   personPhoto: StoredPhoto | null;
   places: { id: string; place: string; preview?: string }[];
@@ -210,6 +207,21 @@ function makeInput(value: unknown, keys: string[]): ReturnType<typeof input> & {
   const fields = input(value, ['via', ...keys]);
   if (fields.via !== 'subscription' && fields.via !== 'api') return invalid();
   return fields as ReturnType<typeof input> & { via: ImageVia };
+}
+
+/** Where a photo from head to toe is taken and how the face is hidden, as the server takes them. */
+function fullScene({ place, hide, hideText: typed }: Record<string, unknown>) {
+  if (!isObject(place) || typeof hide !== 'string' || !Object.hasOwn(FACE_HIDES, hide))
+    return invalid();
+  const spot = exactKeys(place, ['id'])
+    ? uuid(place.id)
+      ? { id: place.id }
+      : invalid()
+    : exactKeys(place, ['text'])
+      ? { text: line(place.text) }
+      : invalid();
+  const hideText = line(typed);
+  return { place: spot, hide, ...(hide === 'own' && hideText ? { hideText } : {}) };
 }
 
 /** The server's words for one image and the photos that go with it, in the order it counts them. */
@@ -404,34 +416,27 @@ export class ImageStudio {
   makePersonCandidate(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const fromPhoto = isObject(value) && value.photo === true;
-      const {
-        personaId,
-        via,
-        concept,
-        items: typed,
-      } = makeInput(value, ['concept', fromPhoto ? 'photo' : 'items']);
-      if (concept !== 'air' && concept !== 'full') return invalid();
-      const fields = imageFields('person', concept);
+      const { personaId, via, items: typed } = makeInput(value, [fromPhoto ? 'photo' : 'items']);
       const items: ImageItems = fromPhoto
         ? {}
-        : { ...imageItems(fields, typed), gender: PERSON_GENDER };
+        : { ...imageItems(IMAGE_FIELDS.person, typed), gender: PERSON_GENDER };
       const space = this.space(context.ownerId, personaId);
-      await this.job(space, via, { kind: 'person', target: null, concept }, async (job) => {
+      await this.job(space, via, { kind: 'person', target: null }, async (job) => {
         const photo = (await this.read(space)).personPhoto;
         if (fromPhoto && !photo) return gone();
         const { id } = await this.make(
           context,
           job,
           'person-candidates',
-          fromPhoto ? { concept } : { concept, items },
+          fromPhoto ? {} : { items },
           photo && fromPhoto ? { photo } : {},
         );
-        const description = fields
+        const description = IMAGE_FIELDS.person
           .filter((field) => items[field.key])
           .map((field) => `${field.label}: ${items[field.key]}`)
           .join('\n');
         await this.update(space, (studio) => {
-          studio.people.push({ id, concept, description });
+          studio.people.push({ id, description });
         });
       });
     });
@@ -441,7 +446,7 @@ export class ImageStudio {
       const { personaId, via, candidateId } = makeInput(value, ['candidateId']);
       const space = this.space(context.ownerId, personaId);
       await this.job(space, via, { kind: 'view', target: candidateId as string }, async (job) => {
-        for (const view of ['side', 'back'] as const)
+        for (const view of ['side', 'face'] as const)
           if (!(await this.person(space, candidateId))[view])
             await this.makeView(await this.renewed(context), job, view, '');
       });
@@ -454,7 +459,7 @@ export class ImageStudio {
         'view',
         'request',
       ]);
-      if (view !== 'side' && view !== 'back') return invalid();
+      if (view !== 'side' && view !== 'face') return invalid();
       const wanted = line(request);
       const space = this.space(context.ownerId, personaId);
       await this.job(space, via, { kind: 'view', target: candidateId as string, view }, (job) =>
@@ -470,7 +475,6 @@ export class ImageStudio {
   ) {
     const { space, target } = job;
     const person = await this.person(space, target);
-    if (person.concept !== 'full') return invalid();
     const current = request ? person[view] : undefined;
     const { id } = await this.make(
       context,
@@ -495,19 +499,13 @@ export class ImageStudio {
         const { personaId, candidateId } = input(value, ['candidateId']);
         const space = this.space(context.ownerId, personaId);
         this.assertMade(space, 'person', 'view');
-        const { id, concept, description, side, back } = await this.person(space, candidateId);
-        if (concept === 'full' && !(side && back))
-          return fail('image_views', '다른 각도를 먼저 만들어 주세요.');
+        const { id, description, side, face } = await this.person(space, candidateId);
+        if (!side || !face) return fail('image_views', '다른 각도를 먼저 만들어 주세요.');
         // In the order of `PERSON_ROLES`.
-        const uploaded = await this.uploadAll(
-          context,
-          space,
-          concept === 'full' ? [id, side!, back!] : [id],
-        );
+        const uploaded = await this.uploadAll(context, space, [id, side, face]);
         await this.options.client.personaImageRequest(context, 'person', personaId, {
-          concept,
           description,
-          images: uploaded.map((file, index) => ({ role: PERSON_ROLES[concept][index], ...file })),
+          images: uploaded.map((file, index) => ({ role: PERSON_ROLES[index], ...file })),
         });
         await this.update(space, (studio) => {
           studio.people = [];
@@ -652,28 +650,21 @@ export class ImageStudio {
 
   makeImage(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const fields = makeInput(value, ['place', 'hide', 'hideText', 'items']);
-      const { place, hide } = fields;
-      if (!isObject(place) || typeof hide !== 'string' || !Object.hasOwn(FACE_HIDES, hide))
-        return invalid();
-      const spot = exactKeys(place, ['id'])
-        ? uuid(place.id)
-          ? { id: place.id }
-          : invalid()
-        : exactKeys(place, ['text'])
-          ? { text: line(place.text) }
-          : invalid();
-      const hideText = line(fields.hideText);
+      const air = isObject(value) && value.shot === 'air';
+      const fields = makeInput(value, [
+        'shot',
+        ...(air ? ['ground'] : ['place', 'hide', 'hideText']),
+        'items',
+      ]);
+      if (!air && fields.shot !== 'full') return invalid();
+      const scene = air
+        ? { shot: 'air', ground: line(fields.ground) }
+        : { shot: 'full', ...fullScene(fields) };
       const items = imageItems(IMAGE_FIELDS.image, fields.items);
       const space = this.space(context.ownerId, fields.personaId);
       const kind = { kind: 'image', target: null, shelf: 'ai' } as const;
       await this.job(space, fields.via, kind, async (job) => {
-        const made = await this.make(context, job, 'images', {
-          place: spot,
-          hide,
-          ...(hide === 'own' && hideText ? { hideText } : {}),
-          items,
-        });
+        const made = await this.make(context, job, 'images', { ...scene, items });
         await this.update(space, (studio) => {
           studio.images.ai.push(made);
           if (items.outfit)
@@ -1052,15 +1043,14 @@ export class ImageStudio {
       if (person === null) return { personaId, person, places };
       if (!isObject(person) || typeof person.description !== 'string') return unreadable();
       if (!Array.isArray(person.images)) return unreadable();
-      const { concept, description } = person;
-      if (concept !== 'air' && concept !== 'full') return unreadable();
+      const { description } = person;
       const images: unknown[] = person.images;
-      const photos = PERSON_ROLES[concept].map((role) => {
+      const photos = PERSON_ROLES.map((role) => {
         const image = images.find((item) => isObject(item) && item.role === role);
         const key = `person\n${personaId}\n${String(person.version)}\n${role}`;
         return { role, url: photo(key, isObject(image) ? image.url : null) };
       });
-      return { personaId, person: { concept, description, photos }, places };
+      return { personaId, person: { description, photos }, places };
     });
     client.assertBusinessContext(context);
     this.photos = photos;
@@ -1133,10 +1123,7 @@ export class ImageStudio {
       throw error;
     }
     try {
-      const studio = { ...emptyStudio(), ...(JSON.parse(text) as Partial<StoredStudio>) };
-      // A candidate from before concepts is of no use any more (2026-12-07).
-      studio.people = studio.people.filter((person) => person.concept);
-      return studio;
+      return { ...emptyStudio(), ...(JSON.parse(text) as Partial<StoredStudio>) };
     } catch {
       // A file cut short by a power loss: these images are only candidates, so it starts over.
       return emptyStudio();
@@ -1191,11 +1178,10 @@ export class ImageStudio {
       personaId: space.personaId,
       people: studio.people.map((person) => ({
         id: person.id,
-        concept: person.concept,
         url: url(person.id),
         views: {
           side: person.side ? url(person.side) : null,
-          back: person.back ? url(person.back) : null,
+          face: person.face ? url(person.face) : null,
         },
       })),
       personPhoto: personPhoto && photo(personPhoto),
@@ -1209,12 +1195,11 @@ export class ImageStudio {
       images: { ai: shelf(studio.images.ai), photo: shelf(studio.images.photo) },
       jobs: this.jobs
         .filter((job) => job.space.directory === space.directory)
-        .map(({ id, kind, target, view, concept, shelf: to }) => ({
+        .map(({ id, kind, target, view, shelf: to }) => ({
           id,
           kind,
           target,
           ...(view ? { view } : {}),
-          ...(concept ? { concept } : {}),
           ...(to ? { shelf: to } : {}),
         })),
       running: this.running(space),
@@ -1227,7 +1212,7 @@ export class ImageStudio {
 function imagesOf({ people, personPhoto, places, placePhoto, images }: StoredStudio): string[] {
   return [
     ...[
-      ...people.flatMap((person) => [person.id, person.side, person.back]),
+      ...people.flatMap((person) => [person.id, person.side, person.face]),
       personPhoto?.id,
       ...places.flatMap((place) => [place.id, place.preview]),
       placePhoto?.id,

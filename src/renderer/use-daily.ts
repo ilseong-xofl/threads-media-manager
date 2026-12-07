@@ -14,8 +14,8 @@ import type {
   ImageFormKind,
   ImageItems,
   ImageShelf,
+  ImageShot,
   PersonaImageMethods,
-  PersonConcept,
 } from '../shared/persona-images';
 import { dailyNeedsTranslation } from './daily-model';
 import { useToast } from './toast';
@@ -345,13 +345,13 @@ export function createDailyController(
     async writeItems(
       personaId: string,
       kind: ImageFormKind,
-      concept: PersonConcept,
+      shot?: ImageShot,
     ): Promise<ImageItems | null> {
       let items: ImageItems | undefined;
       const written = await call(
         'describe',
         async () => {
-          const result = await api.writeImageItems({ personaId, kind, concept });
+          const result = await api.writeImageItems({ personaId, kind, ...(shot ? { shot } : {}) });
           items = result.items;
           return result;
         },

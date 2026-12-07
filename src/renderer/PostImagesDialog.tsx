@@ -6,6 +6,7 @@ import {
   IMAGE_TEXT_LIMIT,
   type FaceHide,
   type ImageShelf,
+  type ImageShot,
   type PostImage,
 } from '../shared/persona-images';
 import { Icon } from './Icon';
@@ -26,6 +27,11 @@ import { useToast } from './toast';
 import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
+
+const SHOTS: Record<ImageShot, { name: string; text: string }> = {
+  full: { name: '전신샷', text: '머리부터 발끝까지 나와요.' },
+  air: { name: '항공샷', text: '위에서 내려찍어요. 얼굴은 안 나와요.' },
+};
 
 /** 이미지 생성: the images of a persona's posts, made or loaded, and drafts from them (2026-12-07). */
 export function PostImagesDialog({
@@ -53,10 +59,8 @@ export function PostImagesDialog({
   }, [open, personaId]);
   const studio = images.studio(personaId);
   const draft = images.draft(personaId);
-  const { hide, hideText, spotText, floor, floorText } = draft;
-  const saved = images.of(personaId);
-  const concept = saved?.person?.concept ?? 'full';
-  const places = saved?.places ?? [];
+  const { shot, hide, hideText, spotText, floor, floorText } = draft;
+  const places = images.of(personaId)?.places ?? [];
   const spot = places.find((place) => place.id === draft.spotId);
   const shelf = studio.images[tab];
   const slides = shelfSlides(studio, tab);
@@ -104,7 +108,28 @@ export function PostImagesDialog({
           {tab === 'ai' ? (
             <>
               <div className="image-studio-settings">
-                {concept === 'air' ? (
+                <section>
+                  <div className="persona-image-heading">
+                    <h4>찍는 방식</h4>
+                  </div>
+                  <div className="image-studio-shots" role="radiogroup" aria-label="찍는 방식">
+                    {(Object.keys(SHOTS) as ImageShot[]).map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        className="image-studio-shot"
+                        aria-checked={shot === id}
+                        disabled={writingItems(daily, persona, 'image')}
+                        onClick={() => images.edit(personaId, () => ({ shot: id }))}
+                      >
+                        <b>{SHOTS[id].name}</b>
+                        {SHOTS[id].text}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                {shot === 'air' ? (
                   <section>
                     <div className="persona-image-heading is-form">
                       <h4>바닥</h4>
@@ -246,7 +271,7 @@ export function PostImagesDialog({
                 <ImageItemsForm
                   kind="image"
                   label="이미지 설명"
-                  concept={concept}
+                  shot={shot}
                   persona={persona}
                   daily={daily}
                   images={images}
@@ -263,14 +288,15 @@ export function PostImagesDialog({
                       window.threadsMedia.makeImage({
                         personaId,
                         via,
-                        ...(concept === 'air'
-                          ? { place: { text: floor ?? floorText }, hide: 'none', hideText: '' }
+                        items: draft.items.image,
+                        ...(shot === 'air'
+                          ? { shot, ground: floor ?? floorText }
                           : {
+                              shot,
                               place: spot ? { id: spot.id } : { text: spotText },
                               hide,
                               hideText,
                             }),
-                        items: draft.items.image,
                       }),
                     )
                   }

@@ -449,16 +449,6 @@ button.persona-image-slide:focus-visible {
   font-size: 15px;
   word-break: keep-all;
 }
-/* Below the concepts it takes the height that is left. */
-.image-studio-settings:has(> section + .persona-image-box) {
-  display: flex;
-  flex-direction: column;
-}
-.image-studio-settings > section + button.persona-image-box {
-  flex: 1 0 auto;
-  height: auto;
-  margin-top: 0;
-}
 .image-studio .persona-image-heading.is-form {
   min-height: 32px;
 }
@@ -490,12 +480,12 @@ button.persona-image-slide:focus-visible {
   width: 14px;
   height: 14px;
 }
-.image-studio-concepts {
+.image-studio-shots {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
-button.image-studio-concept {
+button.image-studio-shot {
   display: block;
   min-width: 0;
   margin: 1px;
@@ -510,18 +500,18 @@ button.image-studio-concept {
   text-align: left;
   word-break: keep-all;
 }
-.image-studio-concept b {
+.image-studio-shot b {
   display: block;
   margin-bottom: 3px;
   color: #30344a;
   font-size: 13px;
 }
-button.image-studio-concept[aria-checked='true'] {
+button.image-studio-shot[aria-checked='true'] {
   margin: 0;
   border: 2px solid #5f9c86;
   background: #eaf4ef;
 }
-.image-studio-concept[aria-checked='true'] b {
+.image-studio-shot[aria-checked='true'] b {
   color: #2f6f5b;
 }
 .image-studio-places,

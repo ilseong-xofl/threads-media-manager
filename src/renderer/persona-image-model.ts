@@ -1,7 +1,6 @@
 import type { DailyPersona } from '../shared/daily';
 import {
   describedItems,
-  IMAGE_FIELDS,
   PERSON_GENDER,
   personaItems,
   START_WAYS,
@@ -10,9 +9,9 @@ import {
   type ImageItems,
   type ImageJob,
   type ImageShelf,
+  type ImageShot,
   type ImageStudioView,
   type PersonaImages,
-  type PersonConcept,
   type PhotoCrop,
   type PostImage,
 } from '../shared/persona-images';
@@ -125,8 +124,8 @@ export const IMAGE_EXAMPLES: Record<ImageFormKind, string[][]> = {
   ],
 };
 
-/** Seen from above one hand holds the phone, so only the other hand and the legs pose. */
-const AIR_IMAGES: string[][] = [
+/** Those of an image from above: one hand holds the phone, so only the other and the legs pose. */
+export const AIR_EXAMPLES: string[][] = [
   [
     '흰색 퍼 자켓, 회색 골지 탱크탑',
     '앞코가 뾰족한 검은 부츠',
@@ -152,16 +151,6 @@ const AIR_IMAGES: string[][] = [
     '아이스커피를 들고 있음',
   ],
 ];
-const AIR_EXAMPLES: typeof IMAGE_EXAMPLES = {
-  ...IMAGE_EXAMPLES,
-  person: IMAGE_EXAMPLES.person.map((example) =>
-    example.filter((_, index) => IMAGE_FIELDS.person[index]!.key !== 'face'),
-  ),
-  image: AIR_IMAGES,
-};
-/** The examples of a form, in the order of `imageFields`. */
-export const imageExamples = (kind: ImageFormKind, concept: PersonConcept): string[][] =>
-  (concept === 'air' ? AIR_EXAMPLES : IMAGE_EXAMPLES)[kind];
 
 /** The ground of a photo from above; its name is what the server gets. */
 export const FLOORS = [
@@ -186,38 +175,38 @@ export function limitTime(until: number, now: number): string {
 /** What staff typed and chose for a persona's images, kept while the board is open. */
 export interface ImageDraft {
   items: Record<ImageFormKind, ImageItems>;
-  /** The concept chosen for a new person; null is the saved person's. */
-  concept: PersonConcept | null;
   /** The candidates pressed last. */
   personId: string | null;
   placeId: string | null;
   /** The name of the place to save: of a candidate, and of the uploaded photo. */
   placeName: string;
   photoName: string;
-  /** An image for a post: at a saved place, or at the typed one, and how the face is hidden. */
+  /** How an image for a post is taken. What was chosen for the other way stays. */
+  shot: ImageShot;
+  /** `full`: at a saved place, or at the typed one, and how the face is hidden. */
   spotId: string | null;
   spotText: string;
-  /** For a photo from above: one of `FLOORS`, or the typed ground when null. */
-  floor: string | null;
-  floorText: string;
   hide: FaceHide;
   hideText: string;
+  /** `air`: one of `FLOORS`, or the typed ground when null. */
+  floor: string | null;
+  floorText: string;
   /** The images chosen for a draft, in the order pressed. */
   picks: Record<ImageShelf, string[]>;
 }
 export const emptyImageDraft: ImageDraft = {
   items: { person: {}, place: {}, image: {} },
-  concept: null,
   personId: null,
   placeId: null,
   placeName: '',
   photoName: '',
+  shot: 'full',
   spotId: null,
   spotText: '',
+  hide: 'phone',
+  hideText: '',
   floor: FLOORS[0]!.name,
   floorText: '',
-  hide: 'none',
-  hideText: '',
   picks: { ai: [], photo: [] },
 };
 export const emptyImageStudio = (personaId: string): ImageStudioView => ({
@@ -250,11 +239,7 @@ export function shelfSlides(
 }
 
 export type PersonaImageState =
-  | { kind: 'loading' }
-  | { kind: 'none' }
-  /** `air`: the person has no places. */
-  | { kind: 'ready'; air: boolean }
-  | { kind: 'failed'; message: string };
+  { kind: 'loading' } | { kind: 'none' } | { kind: 'ready' } | { kind: 'failed'; message: string };
 
 /** What the head of a column in image mode shows: no person yet is not the same as not knowing. */
 export function personaImageState(
@@ -270,7 +255,7 @@ export function personaImageState(
   if (problem) return { kind: 'failed', message: problem };
   if (!saved) return { kind: 'loading' };
   const person = saved.find((item) => item.personaId === persona.id)?.person;
-  return person ? { kind: 'ready', air: person.concept === 'air' } : { kind: 'none' };
+  return { kind: person ? 'ready' : 'none' };
 }
 
 /** What the person form starts from: the saved person's items over what the persona decides. */

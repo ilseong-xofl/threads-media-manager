@@ -79,7 +79,6 @@ const imageMessages: Record<string, string> = {
   IMAGE_UNAVAILABLE: '이미지 생성을 쓰려면 서버 업데이트가 필요합니다. 관리자에게 확인해 주세요.',
   STORAGE_NOT_CONFIGURED: '서버의 파일 업로드 설정이 꺼져 있습니다. 관리자에게 확인해 주세요.',
   S3_NOT_CONFIGURED: '서버의 파일 업로드 설정이 꺼져 있습니다. 관리자에게 확인해 주세요.',
-  IMAGE_CONCEPT: '저장된 인물의 컨셉과 맞지 않는 설정입니다. 앱을 껐다 켜 주세요.',
   PERSONA_NOT_FOUND: '서버에서 페르소나를 찾지 못했습니다. 일상 화면을 확인해 주세요.',
 };
 export type PersonaImageOperation =

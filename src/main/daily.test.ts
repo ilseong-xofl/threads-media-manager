@@ -2874,37 +2874,37 @@ describe('images of personas (2026-12-07)', () => {
       });
       return { outfit: '검은 코트' };
     });
-    const writing = daily.writeImageItems({ personaId: mom.id, kind: 'image', concept: 'air' });
+    const writing = daily.writeImageItems({ personaId: mom.id, kind: 'image', shot: 'air' });
     await vi.waitFor(() => expect(writeItems).toHaveBeenCalled());
     expect(daily.active).toBe(true);
     expect((await daily.generate({ personaId: mom.id })).problem?.code).toBe('daily_busy');
-    expect(
-      (await daily.writeImageItems({ personaId: mom.id, kind: 'place', concept: 'air' })).problem
-        ?.code,
-    ).toBe('daily_busy');
+    expect((await daily.writeImageItems({ personaId: mom.id, kind: 'place' })).problem?.code).toBe(
+      'daily_busy',
+    );
     release();
     expect(await writing).toMatchObject({ status: 'ok', items: { outfit: '검은 코트' } });
     expect(writeItems).toHaveBeenCalledWith(
       expect.objectContaining({ id: mom.id }),
       'image',
-      'air',
       {
         today: '2026-11-17',
         avoid: ['검은 코트'],
         looks: '성별: 여성',
       },
+      'air',
     );
     for (const input of [
       { kind: 'image' },
-      { kind: 'toString', concept: 'air' },
-      { kind: 'image', concept: 'side' },
+      { kind: 'toString' },
+      { kind: 'image', shot: 'side' },
+      { kind: 'person', shot: 'air' },
     ])
       expect((await daily.writeImageItems({ personaId: mom.id, ...input })).status).toBe('error');
     writeItems.mockRejectedValueOnce(new ViewError('daily_generation', '쓰지 못했습니다.'));
     const failed = await daily.writeImageItems({
       personaId: mom.id,
       kind: 'image',
-      concept: 'air',
+      shot: 'air',
     });
     expect([failed.problem?.code, failed.items]).toEqual(['daily_generation', undefined]);
     expect(daily.active).toBe(false);

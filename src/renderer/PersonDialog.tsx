@@ -1,12 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
-import {
-  IMAGE_TEXT_LIMIT,
-  imageFields,
-  PERSON_ROLE_LABELS,
-  type PersonConcept,
-  type PersonView,
-} from '../shared/persona-images';
+import { IMAGE_TEXT_LIMIT, PERSON_ROLE_LABELS, type PersonView } from '../shared/persona-images';
 import { ImageItemsForm, writingItems } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
@@ -25,20 +19,9 @@ import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
 
-const CONCEPTS: Record<PersonConcept, { name: string; text: string; photoNote: string }> = {
-  air: {
-    name: '항공샷',
-    text: '위에서 내려찍어요. 얼굴은 안 나와요.',
-    photoNote: '올린 사진 속 사람으로 항공샷을 새로 만듭니다. 얼굴이 안 나온 사진도 됩니다.',
-  },
-  full: {
-    name: '전신샷',
-    text: '머리부터 발끝까지 나와요. 얼굴은 가릴 수 있어요.',
-    photoNote:
-      '올린 사진 속 사람으로 정면 사진을 새로 만듭니다. 얼굴이 가려졌거나 옆모습이어도 됩니다.',
-  },
-};
-const VIEWS: PersonView[] = ['side', 'back'];
+const PHOTO_NOTE =
+  '올린 사진 속 사람으로 정면 사진을 새로 만듭니다. 얼굴이 가려졌거나 옆모습이어도 됩니다.';
+const VIEWS: PersonView[] = ['side', 'face'];
 
 /** 인물 정하기: the one person every image of the persona shows (2026-12-07). */
 export function PersonDialog({
@@ -69,21 +52,16 @@ export function PersonDialog({
     void open(personaId);
   }, [open, personaId]);
   const draft = images.draft(personaId);
-  const concept = draft.concept ?? images.of(personaId)?.person?.concept ?? 'air';
-  const air = concept === 'air';
-  const { photoNote } = CONCEPTS[concept];
-  const { people: all, personPhoto, jobs } = images.studio(personaId);
-  // Each concept shows its own candidates; whatever is being made holds up both.
-  const people = all.filter((person) => person.concept === concept);
-  const personJobs = jobs.filter((job) => job.kind === 'person' && job.concept === concept);
-  const making = asked || jobs.some((job) => job.kind === 'person' || job.kind === 'view');
-  const viewJob = air ? undefined : jobs.find((job) => job.kind === 'view');
+  const { people, personPhoto, jobs } = images.studio(personaId);
+  const personJobs = jobs.filter((job) => job.kind === 'person');
+  const viewJob = jobs.find((job) => job.kind === 'view');
+  const making = asked || personJobs.length > 0 || !!viewJob;
   // While angles are made the person they belong to stays chosen.
   const chosenId = viewJob?.target ?? draft.personId;
   const chosen = people.find((person) => person.id === chosenId);
   const number = (id: string) => people.findIndex((person) => person.id === id) + 1;
   const total = people.length + personJobs.length;
-  const complete = !!chosen && (air || VIEWS.every((view) => chosen.views[view]));
+  const complete = !!chosen && VIEWS.every((view) => chosen.views[view]);
   async function make(action: Parameters<typeof run>[0]) {
     setAsked(true);
     await run(action);
@@ -110,11 +88,7 @@ export function PersonDialog({
     if (saved) {
       // What was typed goes only once the new description is there to fill the form.
       await images.refresh();
-      images.edit(personaId, ({ items }) => ({
-        concept: null,
-        personId: null,
-        items: { ...items, person: {} },
-      }));
+      images.edit(personaId, ({ items }) => ({ personId: null, items: { ...items, person: {} } }));
       onSaved();
     } else {
       setSaving(false);
@@ -135,33 +109,10 @@ export function PersonDialog({
         <div className="image-studio-panes">
           <div className="image-studio-side">
             <div className="image-studio-settings">
-              <section>
-                <div className="persona-image-heading">
-                  <h4>컨셉</h4>
-                </div>
-                <div className="image-studio-concepts" role="radiogroup" aria-label="컨셉">
-                  {(Object.keys(CONCEPTS) as PersonConcept[]).map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      className="image-studio-concept"
-                      aria-checked={concept === id}
-                      disabled={saving || writingItems(daily, persona, 'person')}
-                      onClick={() => images.edit(personaId, () => ({ concept: id }))}
-                    >
-                      <b>{CONCEPTS[id].name}</b>
-                      {CONCEPTS[id].text}
-                    </button>
-                  ))}
-                </div>
-              </section>
               {tab === 'ai' ? (
                 <ImageItemsForm
-                  key={concept}
                   kind="person"
                   label="인물 설명"
-                  concept={concept}
                   persona={persona}
                   daily={daily}
                   images={images}
@@ -177,7 +128,7 @@ export function PersonDialog({
                   <div className="persona-image-shot image-studio-source">
                     <StudioPhoto url={personPhoto.url} alt="올린 사진" />
                   </div>
-                  <p className="persona-image-note">{photoNote}</p>
+                  <p className="persona-image-note">{PHOTO_NOTE}</p>
                 </section>
               ) : (
                 <PhotoBox
@@ -192,14 +143,14 @@ export function PersonDialog({
                 >
                   사진을 여기에 끌어다 놓거나 눌러서 고르세요.
                   <br />
-                  {photoNote}
+                  {PHOTO_NOTE}
                 </PhotoBox>
               )}
             </div>
             <div className="image-studio-bar">
               <MakeButtons
                 images={images}
-                label={jobs.some((job) => job.kind === 'person') ? '만드는 중…' : '후보 만들기'}
+                label={personJobs.length > 0 ? '만드는 중…' : '후보 만들기'}
                 disabled={
                   making ||
                   saving ||
@@ -208,14 +159,11 @@ export function PersonDialog({
                     : !personPhoto || importing)
                 }
                 onMake={(via) => {
-                  const start = { personaId, via, concept };
-                  const values = {
+                  const start = { personaId, via };
+                  const items = {
                     ...personItems(persona, images.of(personaId)),
                     ...draft.items.person,
                   };
-                  const items = Object.fromEntries(
-                    imageFields('person', concept).map(({ key }) => [key, values[key] ?? '']),
-                  );
                   void make(
                     window.threadsMedia.makePersonCandidate(
                       tab === 'ai' ? { ...start, items } : { ...start, photo: true },
@@ -226,7 +174,7 @@ export function PersonDialog({
             </div>
           </div>
           <section className="image-studio-results">
-            <div className={total > 0 && !air ? 'image-studio-person' : 'image-studio-list'}>
+            <div className={total > 0 ? 'image-studio-person' : 'image-studio-list'}>
               <div className="image-studio-list">
                 <div className="persona-image-heading">
                   <h4>인물 후보</h4>
@@ -241,15 +189,13 @@ export function PersonDialog({
                 ) : (
                   <ImageGrid
                     label="후보"
-                    key={concept}
-                    columns={air ? 3 : 2}
+                    columns={2}
                     first={chosenId}
                     slides={[
                       ...people.map((person) => ({
                         key: person.id,
                         content: (
                           <ImageChoice
-                            tall={air}
                             url={person.url}
                             name={`후보 ${number(person.id)}`}
                             chosen={person === chosen}
@@ -261,13 +207,13 @@ export function PersonDialog({
                       ...personJobs.map((job) => ({
                         key: job.id,
                         reveal: true,
-                        content: <ImageSkeleton tall={air} />,
+                        content: <ImageSkeleton />,
                       })),
                     ]}
                   />
                 )}
               </div>
-              {total > 0 && !air && (
+              {total > 0 && (
                 <div className="image-studio-angles">
                   <div className="persona-image-heading">
                     <h4>다른 각도</h4>

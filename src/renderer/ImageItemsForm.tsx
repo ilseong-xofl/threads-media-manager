@@ -1,17 +1,17 @@
 import { useId, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
 import {
+  IMAGE_FIELDS,
   IMAGE_TEXT_LIMIT,
-  imageFields,
   personaItems,
   type ImageFormKind,
   type ImageItems,
-  type PersonConcept,
+  type ImageShot,
 } from '../shared/persona-images';
 import { acceptsExample, DailyHint, useExample } from './daily-hint';
 import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
-import { imageExamples, personItems } from './persona-image-model';
+import { AIR_EXAMPLES, IMAGE_EXAMPLES, personItems } from './persona-image-model';
 import { dailyItemsKey, type DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 
@@ -26,14 +26,14 @@ export const writingItems = (daily: DailyState, persona: DailyPersona, kind: Ima
 export function ImageItemsForm({
   kind,
   label,
-  concept = 'full',
+  shot,
   persona,
   daily,
   images,
 }: {
   kind: ImageFormKind;
-  /** What the photos of the persona show; a place is the same for all. */
-  concept?: PersonConcept;
+  /** How the image is taken, for `image` only. */
+  shot?: ImageShot;
   /** The form's name, e.g. 인물 설명. */
   label: string;
   persona: DailyPersona;
@@ -42,7 +42,7 @@ export function ImageItemsForm({
 }) {
   const id = useId();
   const [confirming, setConfirming] = useState(false);
-  const fields = imageFields(kind, concept);
+  const fields = IMAGE_FIELDS[kind];
   const typed = images.draft(persona.id).items[kind];
   /** What the persona decides is there from the start and does not count as typed. */
   const known: ImageItems = kind === 'person' ? personaItems(persona.description) : {};
@@ -52,7 +52,7 @@ export function ImageItemsForm({
     images.edit(persona.id, ({ items }) => ({ items: { ...items, [kind]: next } }));
   const writing = writingItems(daily, persona, kind);
   const example = useExample(
-    imageExamples(kind, concept),
+    shot === 'air' ? AIR_EXAMPLES : IMAGE_EXAMPLES[kind],
     !writing && fields.some((field) => !values[field.key]),
   );
   // The example on screen as the form took focus.
@@ -61,7 +61,7 @@ export function ImageItemsForm({
     setConfirming(false);
     change({ ...Object.fromEntries(fields.map(({ key }) => [key, ''])), ...known });
     // Nothing written: what was there comes back.
-    change((await daily.writeItems(persona.id, kind, concept)) ?? typed);
+    change((await daily.writeItems(persona.id, kind, shot)) ?? typed);
   }
   return (
     <section>

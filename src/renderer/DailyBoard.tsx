@@ -878,7 +878,7 @@ function PersonaColumn({
                 ) : (
                   <>
                     <Icon name="person" />
-                    {images.kind === 'none' ? '인물 정하기' : images.air ? '인물' : '인물·장소'}
+                    {images.kind === 'none' ? '인물 정하기' : '인물·장소'}
                   </>
                 )}
               </button>
