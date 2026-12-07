@@ -255,9 +255,9 @@ button.daily-mode-badge.is-text {
   color: #4a4cc0;
 }
 button.daily-mode-badge.is-image {
-  border-color: #f4c1d6;
-  background: #fde8f1;
-  color: #be185d;
+  border-color: #bcd9ce;
+  background: #e6f3ed;
+  color: #2f6f5b;
 }
 button.daily-mode-badge.is-text:hover:not(:disabled) {
   border-color: #aeb0ea;
@@ -265,9 +265,9 @@ button.daily-mode-badge.is-text:hover:not(:disabled) {
   color: #3f41b0;
 }
 button.daily-mode-badge.is-image:hover:not(:disabled) {
-  border-color: #eca3c2;
-  background: #fbd3e4;
-  color: #a3154f;
+  border-color: #9cc6b6;
+  background: #d5eae1;
+  color: #265c4b;
 }
 button.daily-mode-badge:disabled {
   opacity: 0.5;
@@ -502,7 +502,7 @@ button.daily-card-translate:hover:not(:disabled) {
   color: #b45309;
   font-weight: 600;
 }
-/* A card's kind mark (2026-12-01): 광고 orange, 일상 teal, both outlined. */
+/* A card's kind mark (2026-12-01): 광고 orange, 일상 teal, both outlined; 이미지 filled green. */
 .daily-card-kind {
   align-self: flex-start;
   padding: 1px 8px;
@@ -519,7 +519,9 @@ button.daily-card-translate:hover:not(:disabled) {
   color: #0f766e;
 }
 .daily-card-kind.is-image {
-  color: #be185d;
+  border-color: #bcd9ce;
+  background: #e6f3ed;
+  color: #2f6f5b;
 }
 /* The kind on the left and the trash on the right of a card's top line (2026-12-01). The trash
    keeps its click area without making the line taller than the mark. */

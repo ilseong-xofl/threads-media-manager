@@ -206,9 +206,9 @@ button.persona-image-pill {
 }
 button.persona-image-chip[aria-pressed='true'],
 button.persona-image-pill[aria-checked='true'] {
-  border-color: #f4c1d6;
-  background: #fde8f1;
-  color: #be185d;
+  border-color: #bcd9ce;
+  background: #e6f3ed;
+  color: #2f6f5b;
 }
 .persona-image-check {
   display: flex;
