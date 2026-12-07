@@ -4,7 +4,6 @@ import { expect, it, vi } from 'vitest';
 import type { DailyPersona } from '../shared/daily';
 import { IMAGE_FIELDS, type ImageStudioView, type PersonaImages } from '../shared/persona-images';
 import { PersonDialog } from './PersonDialog';
-import { PersonaImageRow } from './PersonaImageRow';
 import { PersonaPlacesDialog } from './PersonaPlacesDialog';
 import { PlaceDialog } from './PlaceDialog';
 import { PostImagesDialog } from './PostImagesDialog';
@@ -70,15 +69,10 @@ it('tells no person apart from a list that is not known, and from a persona the 
   expect(state(null, '연결할 수 없습니다.')).toBe('failed');
   expect(state([], null)).toBe('none');
   expect(state([{ ...saved, person: null }], null)).toBe('none');
-  expect(personaImageState(persona, [saved], null)).toEqual({
-    kind: 'ready',
-    face: saved.person!.face,
-    places: 1,
+  expect(state([saved], null)).toBe('ready');
+  expect(personaImageState({ ...persona, synced: false }, [], null)).toMatchObject({
+    message: expect.stringContaining('서버에 아직 저장되지 않은 페르소나입니다.'),
   });
-  const unsynced = personaImageState({ ...persona, synced: false }, [], null);
-  expect(
-    renderToStaticMarkup(createElement(PersonaImageRow, { state: unsynced, onPlaces: vi.fn() })),
-  ).toContain('서버에 아직 저장되지 않은 페르소나입니다.');
 });
 
 it('starts a place from the middle 9:16 of a photo, or from all of one that is 9:16', () => {
@@ -161,7 +155,6 @@ it('shows the saved photos, the places and a way to add one', () => {
       onClose: vi.fn(),
     }),
   );
-  expect(html).toContain('인물 1명 · 장소 1곳');
   for (const text of ['전신 앞', '얼굴 앞', '얼굴 옆', '안방 문 앞', '＋ 장소 추가'])
     expect(html).toContain(text);
 });

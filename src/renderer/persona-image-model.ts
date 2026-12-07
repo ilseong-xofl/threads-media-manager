@@ -173,9 +173,7 @@ export function shelfSlides(
 }
 
 export type PersonaImageState =
-  | { kind: 'unsynced' | 'loading' | 'none' }
-  | { kind: 'failed'; message: string }
-  | { kind: 'ready'; face: string; places: number };
+  { kind: 'loading' | 'none' | 'ready' } | { kind: 'failed'; message: string };
 
 /** What the head of a column in image mode shows: no person yet is not the same as not knowing. */
 export function personaImageState(
@@ -183,13 +181,15 @@ export function personaImageState(
   saved: PersonaImages[] | null,
   problem: string | null,
 ): PersonaImageState {
-  if (persona.synced === false) return { kind: 'unsynced' };
+  if (persona.synced === false)
+    return {
+      kind: 'failed',
+      message: '서버에 아직 저장되지 않은 페르소나입니다. 저장되면 이미지를 만들 수 있습니다.',
+    };
   if (problem) return { kind: 'failed', message: problem };
   if (!saved) return { kind: 'loading' };
-  const images = saved.find((item) => item.personaId === persona.id);
-  return images?.person
-    ? { kind: 'ready', face: images.person.face, places: images.places.length }
-    : { kind: 'none' };
+  const person = saved.find((item) => item.personaId === persona.id)?.person;
+  return { kind: person ? 'ready' : 'none' };
 }
 
 /** What the person form starts from: the saved person's items over what the persona decides. */

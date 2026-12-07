@@ -15,7 +15,6 @@ import { MediaCarousel } from './MediaCarousel';
 import { DailyPersonaDialog } from './DailyPersonaDialog';
 import { DailyPostDialog } from './DailyPostDialog';
 import { DailyRepliesDialog } from './DailyRepliesDialog';
-import { PersonaImageRow } from './PersonaImageRow';
 import { PersonaPlacesDialog } from './PersonaPlacesDialog';
 import { PersonDialog } from './PersonDialog';
 import { PlaceDialog } from './PlaceDialog';
@@ -838,61 +837,82 @@ function PersonaColumn({
             {summary}
           </p>
         )}
-        {mode === 'image' && <PersonaImageRow state={images} onPlaces={onPlaces} />}
+        {mode === 'image' && images.kind === 'failed' && (
+          <p className="persona-image-problem" role="status">
+            {images.message}
+          </p>
+        )}
         <div className="daily-column-actions">
-          <button
-            type="button"
-            className="daily-generate"
-            disabled={!daily.loaded || daily.busy || writing}
-            onClick={onWrite}
-          >
-            <Icon name="edit" />
-            수동 작성
-          </button>
           {mode === 'image' ? (
-            // Images are made by the server, so ChatGPT writing a post does not hold them up.
-            <button
-              type="button"
-              className={`daily-generate ${images.kind === 'none' ? 'is-first' : ''}`}
-              disabled={images.kind === 'loading'}
-              onClick={
-                images.kind === 'none'
-                  ? onPerson
-                  : images.kind === 'ready'
-                    ? onImage
-                    : onReloadImages
-              }
-            >
-              {images.kind === 'loading' ? (
-                '불러오는 중…'
-              ) : images.kind === 'none' || images.kind === 'ready' ? (
-                <>
-                  <Icon name="sparkles" />
-                  {images.kind === 'none' ? '인물 정하기' : control.generate}
-                </>
-              ) : (
-                <>
-                  <Icon name="refresh" />
-                  새로고침
-                </>
-              )}
-            </button>
+            // Posts are written by hand in text mode only (2026-12-07). Images are made by the
+            // server, so ChatGPT writing a post does not hold them up.
+            <>
+              <button
+                type="button"
+                className={`daily-generate ${images.kind === 'none' ? 'is-first' : ''}`}
+                disabled={images.kind === 'loading'}
+                onClick={
+                  images.kind === 'none'
+                    ? onPerson
+                    : images.kind === 'ready'
+                      ? onPlaces
+                      : onReloadImages
+                }
+              >
+                {images.kind === 'loading' ? (
+                  '불러오는 중…'
+                ) : images.kind === 'failed' ? (
+                  <>
+                    <Icon name="refresh" />
+                    새로고침
+                  </>
+                ) : (
+                  <>
+                    <Icon name="person" />
+                    {images.kind === 'none' ? '인물 정하기' : '인물·장소'}
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                className="daily-generate"
+                disabled={images.kind !== 'ready'}
+                title={
+                  images.kind === 'none' ? '인물을 정하면 이미지를 만들 수 있습니다.' : undefined
+                }
+                onClick={onImage}
+              >
+                <Icon name="sparkles" />
+                {control.generate}
+              </button>
+            </>
           ) : (
-            <button
-              type="button"
-              className={`daily-generate ${empty ? 'is-first' : ''}`}
-              disabled={!daily.loaded || writing}
-              onClick={() => void daily.generate(persona.id)}
-            >
-              {generating ? (
-                control.generate
-              ) : (
-                <>
-                  <Icon name="sparkles" />
-                  {control.generate}
-                </>
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                className="daily-generate"
+                disabled={!daily.loaded || daily.busy || writing}
+                onClick={onWrite}
+              >
+                <Icon name="edit" />
+                수동 작성
+              </button>
+              <button
+                type="button"
+                className={`daily-generate ${empty ? 'is-first' : ''}`}
+                disabled={!daily.loaded || writing}
+                onClick={() => void daily.generate(persona.id)}
+              >
+                {generating ? (
+                  control.generate
+                ) : (
+                  <>
+                    <Icon name="sparkles" />
+                    {control.generate}
+                  </>
+                )}
+              </button>
+            </>
           )}
         </div>
       </div>
