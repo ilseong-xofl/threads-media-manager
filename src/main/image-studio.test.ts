@@ -270,8 +270,8 @@ describe('places', () => {
     const [{ id: candidateId, place }] = (await t.view()).places;
     expect(place).toBe('안방 문 앞');
     const source = { candidateId };
-    await t.studio.previewPlace({ personaId, source });
-    await t.studio.previewPlace({ personaId, source });
+    await t.studio.previewPlace({ personaId, candidateId });
+    await t.studio.previewPlace({ personaId, candidateId });
     expect(t.makeImage.mock.calls.map(sent)).toEqual([
       ['place-candidates', { items: { place: '안방 문 앞' } }],
       ['place-previews', { photo: base64('image 1') }],
@@ -296,7 +296,7 @@ describe('places', () => {
       await wait;
       return Buffer.from('image');
     });
-    const previews = [1, 2].map(() => t.studio.previewPlace({ personaId, source }));
+    const previews = [1, 2].map(() => t.studio.previewPlace({ personaId, candidateId }));
     const making = t.studio.makePlaceCandidate({ personaId, items: {} });
     await vi.waitFor(() => expect(t.makeImage).toHaveBeenCalledTimes(3));
     expect(await t.studio.savePlace({ personaId, name: '안방', source })).toMatchObject({
@@ -312,8 +312,6 @@ describe('places', () => {
     const t = await setup();
     await t.studio.addPhoto({ personaId, use: 'place', path: t.photo });
     const crop = { x: 185, y: 0, width: 270, height: 480 };
-    await t.studio.previewPlace({ personaId, source: { crop } });
-    expect((await t.view()).placePhoto!.preview).toMatchObject({ crop });
     t.personaImageRequest.mockRejectedValueOnce(
       new ServiceApiError('끊김', 'SERVICE_UNAVAILABLE', 503),
     );
@@ -322,16 +320,6 @@ describe('places', () => {
     expect(await save()).toMatchObject({ status: 'ok' });
     expect(t.toJpeg).toHaveBeenCalledTimes(2);
     expect(await t.files()).toEqual([]);
-  });
-
-  it('forgets the person made for a part that was moved', async () => {
-    const t = await setup();
-    await t.studio.addPhoto({ personaId, use: 'place', path: t.photo });
-    const crop = { x: 0, y: 0, width: 270, height: 480 };
-    await t.studio.previewPlace({ personaId, source: { crop } });
-    await t.studio.previewPlace({ personaId, source: { crop: { ...crop, x: 10 } } });
-    expect((await t.view()).placePhoto!.preview!.crop.x).toBe(10);
-    expect(await t.files()).toHaveLength(3);
   });
 });
 
@@ -497,7 +485,7 @@ it('refuses malformed input before anything is sent', async () => {
     t.studio.makePersonCandidate({ personaId, items: { gender: 'a'.repeat(201) } }),
     t.studio.makePlaceCandidate({ personaId, items: { place: '거실\n주방' } }),
     t.studio.remakePersonView({ personaId, candidateId: 'x', view: 'back', request: '' }),
-    t.studio.previewPlace({ personaId, source: { path: '/etc/passwd' } }),
+    t.studio.savePlace({ personaId, name: '현관', source: { path: '/etc/passwd' } }),
     t.studio.renamePlace({ personaId, placeId, name: '가'.repeat(41) }),
     t.studio.deletePlace({ personaId, placeId: '../person' }),
     t.studio.addPhoto({ personaId, use: 'avatar', path: t.photo }),

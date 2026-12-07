@@ -92,7 +92,7 @@ interface StoredStudio {
   personPhoto: StoredPhoto | null;
   places: { id: string; place: string; preview?: string }[];
   /** `cut` is the part last used as the place, kept so that a repeated save is the same save. */
-  placePhoto: (StoredPhoto & { cut?: { id: string; crop: PhotoCrop; preview?: string } }) | null;
+  placePhoto: (StoredPhoto & { cut?: { id: string; crop: PhotoCrop } }) | null;
   /** The images for posts. One made here has no `name`; a loaded one keeps its file's. */
   images: Record<ImageShelf, StoredImage[]>;
   /** What the images made last wore, newest first. */
@@ -452,32 +452,30 @@ export class ImageStudio {
   }
   previewPlace(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, source } = input(value, ['source']);
+      const { personaId, candidateId } = input(value, ['candidateId']);
       const space = this.space(context.ownerId, personaId);
-      const key = `${space.directory}\n${JSON.stringify(source)}`;
+      const key = `${space.directory}\n${JSON.stringify(candidateId)}`;
       // Asked again for the same place: the image under way is the answer, also when it fails.
       for (let running; (running = this.previews.get(key));) await running;
-      const preview = this.makePreview(context, space, source).finally(() =>
+      const preview = this.makePreview(context, space, candidateId).finally(() =>
         this.previews.delete(key),
       );
       this.previews.set(key, preview);
       await preview;
     });
   }
-  private async makePreview(context: ServiceBusinessContext, space: Space, source: unknown) {
-    const { id, candidateId, preview } = await this.placeSource(space, source);
+  private async makePreview(context: ServiceBusinessContext, space: Space, candidateId: unknown) {
+    const { id, preview } = await this.place(space, candidateId);
     if (preview) return;
-    await this.job(space, { kind: 'preview', target: candidateId }, async (job) => {
+    await this.job(space, { kind: 'preview', target: id }, async (job) => {
       const made = await this.make(context, job, 'place-previews', {
-        photo: candidateId ? await this.encoded(space, id) : await this.prepared(space, id),
+        photo: await this.encoded(space, id),
       });
       await this.update(
         space,
         (studio) => {
-          const place = candidateId
-            ? studio.places.find((item) => item.id === id)
-            : studio.placePhoto?.cut;
-          if (place?.id === id) place.preview = made;
+          const place = studio.places.find((item) => item.id === id);
+          if (place) place.preview = made;
         },
         made,
       );
@@ -491,7 +489,7 @@ export class ImageStudio {
         if (!name) return invalid();
         const space = this.space(context.ownerId, personaId);
         this.assertMade(space, 'place');
-        const { id } = await this.placeSource(space, source);
+        const id = await this.placeSource(space, source);
         const [image] = await this.uploadAll(context, space, [id]);
         await this.options.client.personaImageRequest(
           context,
@@ -781,21 +779,17 @@ export class ImageStudio {
   private async person(space: Space, id: unknown) {
     return (await this.read(space)).people.find((item) => item.id === id) ?? gone();
   }
+  private async place(space: Space, id: unknown) {
+    return (await this.read(space)).places.find((item) => item.id === id) ?? gone();
+  }
   /** The chosen candidate, or the part of the uploaded photo, cut out when it is a new part. */
-  private async placeSource(
-    space: Space,
-    source: unknown,
-  ): Promise<{ id: string; candidateId: string | null; preview?: string }> {
+  private async placeSource(space: Space, source: unknown): Promise<string> {
     if (!isObject(source)) return invalid();
-    const studio = await this.read(space);
-    if (exactKeys(source, ['candidateId'])) {
-      const place = studio.places.find((item) => item.id === source.candidateId) ?? gone();
-      return { id: place.id, candidateId: place.id, preview: place.preview };
-    }
+    if (exactKeys(source, ['candidateId'])) return (await this.place(space, source.candidateId)).id;
     if (!exactKeys(source, ['crop'])) return invalid();
     const crop = photoCrop(source.crop);
-    const photo = studio.placePhoto ?? gone();
-    if (photo.cut && sameCrop(photo.cut.crop, crop)) return { ...photo.cut, candidateId: null };
+    const photo = (await this.read(space)).placePhoto ?? gone();
+    if (photo.cut && sameCrop(photo.cut.crop, crop)) return photo.cut.id;
     const id = newId();
     await this.options.toJpeg(this.file(space, photo.id), this.file(space, id), crop);
     await this.update(
@@ -805,7 +799,7 @@ export class ImageStudio {
       },
       id,
     );
-    return { id, candidateId: null };
+    return id;
   }
   /** Puts photos into the server's staging area; the save that follows makes them permanent. */
   private async uploadAll(context: ServiceBusinessContext, space: Space, ids: string[]) {
@@ -1024,7 +1018,6 @@ export class ImageStudio {
     };
     const { personPhoto, placePhoto } = studio;
     const photo = ({ id, width, height }: StoredPhoto) => ({ id, url: url(id), width, height });
-    const cut = placePhoto?.cut;
     const shelf = (images: StoredImage[]) =>
       images.map(({ id, ext, name }) => ({ id, url: url(id, ext), loaded: name !== undefined }));
     return {
@@ -1044,10 +1037,7 @@ export class ImageStudio {
         place: place.place,
         preview: place.preview ? url(place.preview) : null,
       })),
-      placePhoto: placePhoto && {
-        ...photo(placePhoto),
-        preview: cut?.preview ? { crop: cut.crop, url: url(cut.preview) } : null,
-      },
+      placePhoto: placePhoto && photo(placePhoto),
       images: { ai: shelf(studio.images.ai), photo: shelf(studio.images.photo) },
       jobs: this.jobs
         .filter((job) => job.space.directory === space.directory)
@@ -1072,7 +1062,6 @@ function imagesOf({ people, personPhoto, places, placePhoto, images }: StoredStu
       ...places.flatMap((place) => [place.id, place.preview]),
       placePhoto?.id,
       placePhoto?.cut?.id,
-      placePhoto?.cut?.preview,
     ].flatMap((id) => (id ? [`${id}.jpg`] : [])),
     ...[...images.ai, ...images.photo].map(({ id, ext }) => `${id}.${ext}`),
   ];

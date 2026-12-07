@@ -147,8 +147,8 @@ export interface ImageJob {
   id: string;
   kind: 'person' | 'view' | 'place' | 'preview' | 'image';
   /**
-   * The candidate whose angle or preview is made, or the image whose pose is changed; null for an
-   * uploaded place and for anything new.
+   * The candidate whose angle or preview is made, or the image whose pose is changed; null for
+   * anything new.
    */
   target: string | null;
   view?: PersonView;
@@ -161,7 +161,7 @@ export interface ImageStudioView {
   people: PersonCandidate[];
   personPhoto: UploadedPhoto | null;
   places: PlaceCandidate[];
-  placePhoto: (UploadedPhoto & { preview: { crop: PhotoCrop; url: string } | null }) | null;
+  placePhoto: UploadedPhoto | null;
   /** The images for posts, in the order shown. */
   images: Record<ImageShelf, PostImage[]>;
   jobs: ImageJob[];
@@ -209,7 +209,7 @@ export interface PersonaImageMethods {
   savePerson(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   makePlaceCandidate(input: PersonaInput & { items: ImageItems }): Promise<ImageResult>;
   /** Puts the saved person into a place to look at. Made once for each place. */
-  previewPlace(input: PersonaInput & { source: PlaceSource }): Promise<ImageResult>;
+  previewPlace(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   savePlace(input: PersonaInput & { name: string; source: PlaceSource }): Promise<ImageResult>;
   renamePlace(input: PersonaInput & { placeId: string; name: string }): Promise<ImageResult>;
   deletePlace(input: PersonaInput & { placeId: string }): Promise<ImageResult>;

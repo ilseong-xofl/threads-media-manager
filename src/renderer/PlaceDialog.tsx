@@ -119,8 +119,8 @@ export function PlaceDialog({
   const [asked, setAsked] = useState(false);
   const [importing, setImporting] = useState(false);
   const [saving, setSaving] = useState(false);
-  /** [인물 포함] of the candidates, and of the uploaded photo. */
-  const [withPerson, setWithPerson] = useState({ ai: false, photo: false });
+  /** [인물 포함] of the candidates. */
+  const [withPerson, setWithPerson] = useState(false);
   const [moved, setMoved] = useState<{ photoId: string; crop: PhotoCrop } | null>(null);
   useEffect(() => {
     void open(personaId);
@@ -132,46 +132,24 @@ export function PlaceDialog({
   const chosen = places.find((place) => place.id === placeId);
   const total = places.length + placeJobs.length;
   const crop =
-    placePhoto &&
-    (moved?.photoId === placePhoto.id
-      ? moved.crop
-      : (placePhoto.preview?.crop ?? placeCrop(placePhoto)));
+    placePhoto && (moved?.photoId === placePhoto.id ? moved.crop : placeCrop(placePhoto));
   const whole = placePhoto && crop?.width === placePhoto.width && crop.height === placePhoto.height;
-  const photoPreview =
-    placePhoto?.preview && crop && sameCrop(placePhoto.preview.crop, crop)
-      ? placePhoto.preview.url
-      : null;
   const name = tab === 'ai' ? placeName : photoName;
   const source: PlaceSource | null =
     tab === 'ai' ? (chosen ? { candidateId: chosen.id } : null) : crop ? { crop } : null;
 
-  /** The place asked for last; only its failure takes the box off again. */
-  const lastPreview = useRef<Partial<Record<'ai' | 'photo', PlaceSource>>>({});
-  /** Puts the person into a place; the box goes off again when that does not work. */
-  async function preview(of: 'ai' | 'photo', place: PlaceSource) {
-    lastPreview.current[of] = place;
-    setWithPerson((now) => ({ ...now, [of]: true }));
-    const made = await run(window.threadsMedia.previewPlace({ personaId, source: place }));
-    if (!made && lastPreview.current[of] === place)
-      setWithPerson((now) => ({ ...now, [of]: false }));
+  /** The candidate asked for last; only its failure takes the box off again. */
+  const lastPreview = useRef<string>(undefined);
+  /** Puts the person into a candidate; the box goes off again when that does not work. */
+  async function preview(candidateId: string) {
+    lastPreview.current = candidateId;
+    setWithPerson(true);
+    const made = await run(window.threadsMedia.previewPlace({ personaId, candidateId }));
+    if (!made && lastPreview.current === candidateId) setWithPerson(false);
   }
-  const include = (of: 'ai' | 'photo') => (
-    <label className="persona-image-check">
-      <input
-        type="checkbox"
-        checked={withPerson[of]}
-        disabled={saving}
-        onChange={(event) => {
-          if (event.target.checked && source) void preview(of, source);
-          else setWithPerson((now) => ({ ...now, [of]: false }));
-        }}
-      />
-      인물 포함
-    </label>
-  );
   async function photo(action: Parameters<typeof run>[0]) {
     setImporting(true);
-    if (await run(action)) setWithPerson((now) => ({ ...now, photo: false }));
+    await run(action);
     setImporting(false);
   }
   const pick = () => void photo(window.threadsMedia.pickImagePhoto({ personaId, use: 'place' }));
@@ -275,7 +253,20 @@ export function PlaceDialog({
                   <span>
                     {total}곳{chosen ? '' : ' · 마음에 드는 장소를 누르세요'}
                   </span>
-                  {chosen && include('ai')}
+                  {chosen && (
+                    <label className="persona-image-check">
+                      <input
+                        type="checkbox"
+                        checked={withPerson}
+                        disabled={saving}
+                        onChange={(event) => {
+                          if (event.target.checked) void preview(chosen.id);
+                          else setWithPerson(false);
+                        }}
+                      />
+                      인물 포함
+                    </label>
+                  )}
                 </div>
                 <ImageStrip
                   label="후보"
@@ -284,7 +275,7 @@ export function PlaceDialog({
                   slides={[
                     ...places.map((place, index) => {
                       const on = place === chosen;
-                      const shown = on && withPerson.ai;
+                      const shown = on && withPerson;
                       return {
                         key: place.id,
                         content: (
@@ -302,8 +293,7 @@ export function PlaceDialog({
                                   draft.placeName ||
                                   [...place.place].slice(0, PLACE_NAME_LIMIT).join(''),
                               }));
-                              if (withPerson.ai && !on)
-                                void preview('ai', { candidateId: place.id });
+                              if (withPerson && !on) void preview(place.id);
                             }}
                           />
                         ),
@@ -322,62 +312,29 @@ export function PlaceDialog({
           </>
         ) : placePhoto && crop ? (
           <>
-            <div className="persona-image-cropping">
-              <section>
-                <div className="persona-image-heading">
-                  <h4>올린 사진</h4>
-                  {!whole && (
-                    <span>9:16이 아니라서 잘라 씁니다. 네모를 끌어 쓸 부분을 맞추세요.</span>
-                  )}
-                </div>
-                {whole ? (
-                  <div className="persona-image-whole">
-                    <StudioPhoto url={placePhoto.url} alt="올린 사진" />
-                  </div>
-                ) : (
-                  <CropBox
-                    photo={placePhoto}
-                    crop={crop}
-                    disabled={saving}
-                    onChange={(next) => {
-                      setMoved({ photoId: placePhoto.id, crop: next });
-                      setWithPerson((now) => ({ ...now, photo: false }));
-                    }}
-                  />
+            <section>
+              <div className="persona-image-heading is-actions">
+                <h4>올린 사진</h4>
+                {!whole && (
+                  <span>9:16이 아니라서 잘라 씁니다. 네모를 끌어 쓸 부분을 맞추세요.</span>
                 )}
-                <div>
-                  <button type="button" disabled={importing || saving} onClick={pick}>
-                    {importing ? '가져오는 중…' : '사진 바꾸기'}
-                  </button>
+                <button type="button" disabled={importing || saving} onClick={pick}>
+                  {importing ? '가져오는 중…' : '사진 바꾸기'}
+                </button>
+              </div>
+              {whole ? (
+                <div className="persona-image-whole">
+                  <StudioPhoto url={placePhoto.url} alt="올린 사진" />
                 </div>
-              </section>
-              <section>
-                <div className="persona-image-heading">
-                  <h4>장소</h4>
-                  {include('photo')}
-                </div>
-                <div className="persona-image-shot is-tall">
-                  {withPerson.photo && photoPreview ? (
-                    <StudioPhoto url={photoPreview} alt="인물을 넣은 장소" />
-                  ) : (
-                    <div
-                      className="persona-image-cut"
-                      style={{
-                        width: `${(placePhoto.width / crop.width) * 100}%`,
-                        height: `${(placePhoto.height / crop.height) * 100}%`,
-                        left: `${(-crop.x / crop.width) * 100}%`,
-                        top: `${(-crop.y / crop.height) * 100}%`,
-                      }}
-                    >
-                      <StudioPhoto url={placePhoto.url} alt="장소" />
-                    </div>
-                  )}
-                  {withPerson.photo && !photoPreview && (
-                    <span className="persona-image-tag">인물 합성 중…</span>
-                  )}
-                </div>
-              </section>
-            </div>
+              ) : (
+                <CropBox
+                  photo={placePhoto}
+                  crop={crop}
+                  disabled={saving}
+                  onChange={(next) => setMoved({ photoId: placePhoto.id, crop: next })}
+                />
+              )}
+            </section>
             {nameField}
           </>
         ) : (
