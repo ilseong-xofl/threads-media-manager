@@ -500,6 +500,7 @@ button.persona-image-arrow {
   border-radius: 12px;
   cursor: grab;
   touch-action: none;
+  user-select: none;
 }
 .persona-image-crop img {
   display: block;

@@ -545,6 +545,17 @@ export class ImageStudio {
       await this.keepPhoto(this.space(context.ownerId, personaId), use, path);
     });
   }
+  removePhoto(value: unknown): Promise<ImageResult> {
+    return this.run(async (context) => {
+      const { personaId, use } = input(value, ['use']);
+      if (use !== 'person' && use !== 'place') return invalid();
+      const space = this.space(context.ownerId, personaId);
+      await this.update(space, (studio) => {
+        studio[use === 'person' ? 'personPhoto' : 'placePhoto'] = null;
+      });
+      this.announce(space);
+    });
+  }
   private async keepPhoto(space: Space, use: PhotoUse, path: string) {
     const id = newId();
     await mkdir(space.directory, { recursive: true, mode: 0o700 });

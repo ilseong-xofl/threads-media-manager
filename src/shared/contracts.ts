@@ -72,6 +72,7 @@ export const IPC = {
   deletePlace: 'tmm:image:place-delete',
   pickImagePhoto: 'tmm:image:photo-pick',
   addImagePhoto: 'tmm:image:photo-add',
+  removeImagePhoto: 'tmm:image:photo-remove',
   makeImage: 'tmm:image:make',
   changeImagePose: 'tmm:image:pose',
   saveImage: 'tmm:image:save',

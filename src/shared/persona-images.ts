@@ -217,6 +217,8 @@ export interface PersonaImageMethods {
   pickImagePhoto(input: PersonaInput & { use: PhotoUse }): Promise<ImageResult>;
   /** Takes a dropped photo; the preload reads its native path. */
   addImagePhoto(input: PersonaInput & { use: PhotoUse; file: File }): Promise<ImageResult>;
+  /** The window it was uploaded in closed without a save. */
+  removeImagePhoto(input: PersonaInput & { use: PhotoUse }): Promise<ImageResult>;
   /** One image of the saved person for a post, at a saved place or a typed one. */
   makeImage(
     input: PersonaInput & {

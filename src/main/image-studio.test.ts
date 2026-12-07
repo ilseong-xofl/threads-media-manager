@@ -231,6 +231,15 @@ describe('people', () => {
     expect((await t.view()).personPhoto).toEqual(before);
   });
 
+  it('removes an uploaded photo and keeps the candidate made from it', async () => {
+    const t = await setup();
+    await t.studio.addPhoto({ personaId, use: 'person', path: t.photo });
+    await t.studio.makePersonCandidate({ personaId, photo: true });
+    await t.studio.removePhoto({ personaId, use: 'person' });
+    expect(await t.view()).toMatchObject({ personPhoto: null, people: [{}] });
+    expect(await t.files()).toHaveLength(1);
+  });
+
   it('saves the three photos and only then drops every candidate; a repeated save sends the same', async () => {
     const t = await setup();
     await t.studio.makePersonCandidate({ personaId, items: { gender: '여성', age: '32세' } });

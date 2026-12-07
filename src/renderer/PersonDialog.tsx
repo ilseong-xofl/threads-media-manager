@@ -67,6 +67,11 @@ export function PersonDialog({
     setImporting(false);
   }
   const pick = () => void photo(window.threadsMedia.pickImagePhoto({ personaId, use: 'person' }));
+  /** The uploaded photo goes; the candidates cost money and stay. */
+  function close() {
+    if (personPhoto) void run(window.threadsMedia.removeImagePhoto({ personaId, use: 'person' }));
+    onClose();
+  }
   async function save() {
     if (!chosen) return;
     setSaving(true);
@@ -89,12 +94,12 @@ export function PersonDialog({
       <ManagedThreadsActionDialog
         title={`${persona.name} · 인물 정하기`}
         className="persona-image-dialog"
-        busy={saving}
+        busy={saving || importing}
         focusInput={false}
-        onClose={onClose}
+        onClose={close}
         footer={
           <div className="persona-image-footer">
-            <button type="button" disabled={saving} onClick={onClose}>
+            <button type="button" disabled={saving || importing} onClick={close}>
               취소
             </button>
             <button

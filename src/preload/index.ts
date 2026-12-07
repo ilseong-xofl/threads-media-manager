@@ -84,6 +84,7 @@ const api: ThreadsMediaApi = {
   renamePlace: (input) => ipcRenderer.invoke(IPC.renamePlace, input),
   deletePlace: (input) => ipcRenderer.invoke(IPC.deletePlace, input),
   pickImagePhoto: (input) => ipcRenderer.invoke(IPC.pickImagePhoto, input),
+  removeImagePhoto: (input) => ipcRenderer.invoke(IPC.removeImagePhoto, input),
   addImagePhoto: async ({ file, ...input }) => {
     try {
       const path = webUtils.getPathForFile(file);

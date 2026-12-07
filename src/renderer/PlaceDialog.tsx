@@ -153,6 +153,12 @@ export function PlaceDialog({
     setImporting(false);
   }
   const pick = () => void photo(window.threadsMedia.pickImagePhoto({ personaId, use: 'place' }));
+  /** The uploaded photo and its name go; the candidates cost money and stay. */
+  function close() {
+    if (placePhoto) void run(window.threadsMedia.removeImagePhoto({ personaId, use: 'place' }));
+    images.edit(personaId, () => ({ photoName: '' }));
+    onClose();
+  }
   async function save() {
     if (!source) return;
     setSaving(true);
@@ -200,12 +206,12 @@ export function PlaceDialog({
       title={`${persona.name} · 장소 추가`}
       subtitle="늘 같은 자리에서 찍은 것처럼 보이게 할 배경"
       className="persona-image-dialog"
-      busy={saving}
+      busy={saving || importing}
       focusInput={false}
-      onClose={onClose}
+      onClose={close}
       footer={
         <div className="persona-image-footer">
-          <button type="button" disabled={saving} onClick={onClose}>
+          <button type="button" disabled={saving || importing} onClick={close}>
             취소
           </button>
           <button
