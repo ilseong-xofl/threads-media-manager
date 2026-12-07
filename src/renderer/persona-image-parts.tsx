@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { ImageVia } from '../shared/persona-images';
+import { describedItems, IMAGE_FIELDS, type ImageVia } from '../shared/persona-images';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import { limitTime } from './persona-image-model';
 import { useToast } from './toast';
@@ -213,7 +213,7 @@ export function ImageGrid({
     </div>
   );
 }
-/** One candidate to press: its photo, a tick (or its number in the order) and a name. */
+/** One candidate to press: its photo with its name, or with its number in the order. */
 export function ImageChoice({
   url,
   name,
@@ -247,8 +247,11 @@ export function ImageChoice({
       onClick={onChoose}
     >
       <StudioPhoto url={url} />
-      <span className="persona-image-tick">{chosen ? order || '✓' : ''}</span>
-      {order === undefined && <span className="persona-image-tag">{note ?? name}</span>}
+      {order === undefined ? (
+        <span className="persona-image-tag">{note ?? name}</span>
+      ) : (
+        <span className="persona-image-tick">{chosen ? order : ''}</span>
+      )}
     </button>
   );
 }
@@ -259,6 +262,37 @@ export const ImageSkeleton = ({ tall = false }: { tall?: boolean }) => (
     aria-label="만드는 중"
   />
 );
+
+/** What a person was made with: the saved one's and a candidate's. */
+export function PersonDetailDialog({
+  description,
+  onClose,
+}: {
+  description: string;
+  onClose(): void;
+}) {
+  const items = describedItems(description);
+  return (
+    <ManagedThreadsActionDialog title="인물 설명" busy={false} focusInput={false} onClose={onClose}>
+      <div className="daily-fields persona-image-fields">
+        {IMAGE_FIELDS.person.map(
+          ({ key, label }) =>
+            items[key] && (
+              <div key={key} className="daily-field">
+                <span className="daily-field-name">{label}:</span>
+                <span>{items[key]}</span>
+              </div>
+            ),
+        )}
+      </div>
+      <div className="threads-actions managed-threads-dialog-actions">
+        <button type="button" onClick={onClose}>
+          닫기
+        </button>
+      </div>
+    </ManagedThreadsActionDialog>
+  );
+}
 
 /** Asks for one line of text, beside the photo it is about. */
 export function ImageTextDialog({

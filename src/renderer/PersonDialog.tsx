@@ -9,9 +9,9 @@ import {
   ImageGrid,
   ImageSkeleton,
   MakeButtons,
+  PersonDetailDialog,
   StudioPhoto,
 } from './persona-image-parts';
-import { candidateItems, personItems } from './persona-image-model';
 import type { DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
@@ -36,24 +36,34 @@ export function PersonDialog({
   onClose(): void;
 }) {
   const personaId = persona.id;
-  const { open, run } = images;
+  const { open, run, edit } = images;
   const [asked, setAsked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   /** The candidate [삭제] asks about; it keeps its name once it is gone from the list. */
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   const [removing, setRemoving] = useState(false);
+  /** The description [정보] shows. */
+  const [reading, setReading] = useState<string | null>(null);
   useEffect(() => {
     void open(personaId);
-  }, [open, personaId]);
+    // The window always opens with an empty form and the first candidate chosen (2026-12-07).
+    return () =>
+      edit(personaId, ({ items }) => ({ personId: null, items: { ...items, person: {} } }));
+  }, [open, edit, personaId]);
   const draft = images.draft(personaId);
   const { people, jobs } = images.studio(personaId);
   const personJobs = jobs.filter((job) => job.kind === 'person');
   const viewJob = jobs.find((job) => job.kind === 'view');
   const making = asked || personJobs.length > 0 || !!viewJob;
-  // While angles are made the person they belong to stays chosen.
-  const chosenId = viewJob?.target ?? draft.personId;
-  const chosen = people.find((person) => person.id === chosenId);
+  // While angles are made the person they belong to is chosen, and stays so after.
+  const viewed = viewJob?.target;
+  useEffect(() => {
+    if (viewed) edit(personaId, () => ({ personId: viewed }));
+  }, [edit, personaId, viewed]);
+  const chosenId = viewed ?? draft.personId;
+  // The first one until staff press another.
+  const chosen = people.find((person) => person.id === chosenId) ?? people[0];
   const number = (id: string) => people.findIndex((person) => person.id === id) + 1;
   const total = people.length + personJobs.length;
   const complete = !!chosen && VIEWS.every((view) => chosen.views[view]);
@@ -85,9 +95,7 @@ export function PersonDialog({
       '인물을 저장했습니다.',
     );
     if (saved) {
-      // What was typed goes only once the new description is there to fill the form.
       await images.refresh();
-      images.edit(personaId, ({ items }) => ({ personId: null, items: { ...items, person: {} } }));
       onSaved();
     } else {
       setSaving(false);
@@ -121,10 +129,7 @@ export function PersonDialog({
                 label={personJobs.length > 0 ? '만드는 중…' : '이미지 생성'}
                 disabled={making || saving}
                 onMake={(via) => {
-                  const items = {
-                    ...personItems(persona, images.of(personaId)),
-                    ...draft.items.person,
-                  };
+                  const items = draft.items.person;
                   void make(window.threadsMedia.makePersonCandidate({ personaId, via, items }));
                 }}
               />
@@ -135,11 +140,7 @@ export function PersonDialog({
               <div className="image-studio-list">
                 <div className="persona-image-heading">
                   <h4>인물 후보</h4>
-                  {total > 0 && (
-                    <span>
-                      {total}명{chosen ? '' : ' · 마음에 드는 사람을 누르세요'}
-                    </span>
-                  )}
+                  {total > 0 && <span>{total}명</span>}
                 </div>
                 {total === 0 ? (
                   <p>만든 후보가 여기에 쌓입니다.</p>
@@ -147,7 +148,7 @@ export function PersonDialog({
                   <ImageGrid
                     label="후보"
                     columns={2}
-                    first={chosenId}
+                    first={chosen?.id ?? null}
                     slides={[
                       ...people.map((person) => ({
                         key: person.id,
@@ -158,15 +159,16 @@ export function PersonDialog({
                               name={`후보 ${number(person.id)}`}
                               chosen={person === chosen}
                               disabled={saving || (!!viewJob && person !== chosen)}
-                              onChoose={() => {
-                                // Pressed again, what was changed in the form since stays.
-                                if (person === chosen) return;
-                                images.edit(personaId, ({ items }) => ({
-                                  personId: person.id,
-                                  items: { ...items, person: candidateItems(person.description) },
-                                }));
-                              }}
+                              onChoose={() => edit(personaId, () => ({ personId: person.id }))}
                             />
+                            <button
+                              type="button"
+                              className="persona-image-info"
+                              aria-label={`후보 ${number(person.id)} 정보`}
+                              onClick={() => setReading(person.description)}
+                            >
+                              정보
+                            </button>
                             <button
                               type="button"
                               className="daily-icon-button"
@@ -278,6 +280,9 @@ export function PersonDialog({
           </section>
         </div>
       </ManagedThreadsActionDialog>
+      {reading !== null && (
+        <PersonDetailDialog description={reading} onClose={() => setReading(null)} />
+      )}
       {deleting && (
         <ManagedThreadsActionDialog
           title="후보 삭제"

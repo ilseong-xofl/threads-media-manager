@@ -265,14 +265,14 @@ button.persona-image-slide:focus-visible {
 .is-chosen .persona-image-tick {
   background: var(--accent);
 }
-/* Over the photo, level with its tick, and not part of the button that chooses it. */
+/* Over the photo, and not part of the button that chooses it. */
 .persona-image-candidate {
   position: relative;
 }
 .persona-image-candidate button.daily-icon-button {
   position: absolute;
-  top: 9px;
-  right: 9px;
+  right: 12px;
+  bottom: 12px;
   width: 30px;
   height: 30px;
   background: rgba(255, 255, 255, 0.88);
@@ -285,16 +285,29 @@ button.persona-image-slide:focus-visible {
   width: 16px;
   height: 16px;
 }
-.persona-image-tag {
+.persona-image-tag,
+button.persona-image-info {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  padding: 2px 8px;
+  top: 9px;
+  left: 9px;
+  min-height: 0;
+  padding: 3px 10px;
+  border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.88);
   color: #17202e;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
+  line-height: 18px;
+}
+/* Level with the tag, which is inside the photo's border of 3px. */
+button.persona-image-info {
+  top: 12px;
+  right: 12px;
+  left: auto;
+}
+button.persona-image-info:hover {
+  background: #fff;
 }
 .persona-image-skeleton {
   aspect-ratio: 3 / 4;

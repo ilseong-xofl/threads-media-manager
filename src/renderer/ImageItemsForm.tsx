@@ -3,6 +3,7 @@ import type { DailyPersona } from '../shared/daily';
 import {
   IMAGE_FIELDS,
   IMAGE_TEXT_LIMIT,
+  PERSON_GENDER,
   type ImageFormKind,
   type ImageItems,
   type ImageShot,
@@ -11,7 +12,7 @@ import {
 import { acceptsExample, DailyHint, useExample } from './daily-hint';
 import { Icon } from './Icon';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
-import { AIR_EXAMPLES, IMAGE_EXAMPLES, personItems } from './persona-image-model';
+import { AIR_EXAMPLES, IMAGE_EXAMPLES } from './persona-image-model';
 import { dailyItemsKey, type DailyState } from './use-daily';
 import type { PersonaImagesState } from './use-persona-images';
 
@@ -22,7 +23,7 @@ export const writingItems = (daily: DailyState, persona: DailyPersona, kind: Wri
 /**
  * The described items of a person, a place or an image (2026-12-07), filled in like a new
  * persona's description. [AI 생성] has ChatGPT write them all, after asking when any is filled; the
- * person's are left to staff.
+ * person's are left to staff, and [초기화] empties them.
  */
 export function ImageItemsForm({
   kind,
@@ -45,8 +46,7 @@ export function ImageItemsForm({
   const [confirming, setConfirming] = useState(false);
   const fields = IMAGE_FIELDS[kind];
   const typed = images.draft(persona.id).items[kind];
-  const start = kind === 'person' ? personItems(persona, images.of(persona.id)) : {};
-  const values: ImageItems = { ...start, ...typed };
+  const values: ImageItems = kind === 'person' ? { ...typed, gender: PERSON_GENDER } : typed;
   const change = (next: ImageItems) =>
     images.edit(persona.id, ({ items }) => ({ items: { ...items, [kind]: next } }));
   const writing = kind !== 'person' && writingItems(daily, persona, kind);
@@ -68,7 +68,11 @@ export function ImageItemsForm({
         <label htmlFor={`${id}-${fields.findIndex((field) => field.key !== 'gender')}`}>
           {label}
         </label>
-        {kind !== 'person' && (
+        {kind === 'person' ? (
+          <button type="button" onClick={() => change({})}>
+            초기화
+          </button>
+        ) : (
           <button
             type="button"
             disabled={daily.writing}

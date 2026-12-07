@@ -1,9 +1,5 @@
 import type { DailyPersona } from '../shared/daily';
 import {
-  IMAGE_FIELDS,
-  describedItems,
-  PERSON_GENDER,
-  personaItems,
   START_WAYS,
   type FaceHide,
   type ImageFormKind,
@@ -267,20 +263,6 @@ export function personaImageState(
   const person = saved.find((item) => item.personaId === persona.id)?.person;
   return { kind: person ? 'ready' : 'none' };
 }
-
-/** What the person form starts from: the saved person's items over what the persona decides. */
-export const personItems = (persona: DailyPersona, saved: PersonaImages | null): ImageItems => ({
-  ...personaItems(persona.description),
-  ...describedItems(saved?.person?.description ?? ''),
-  gender: PERSON_GENDER,
-});
-
-/** The person form as a chosen candidate was made, with what it left empty left empty. */
-export const candidateItems = (description: string): ImageItems => ({
-  ...Object.fromEntries(IMAGE_FIELDS.person.map(({ key }) => [key, ''])),
-  ...describedItems(description),
-  gender: PERSON_GENDER,
-});
 
 /** The part of an uploaded photo a place starts from: 9:16, in the middle. */
 export const placeCrop = (photo: Size): PhotoCrop => integerCrop(fitCrop(photo, 9 / 16), photo);

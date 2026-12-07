@@ -70,11 +70,6 @@ export function describedItems(description: string): ImageItems {
 }
 /** The person of every persona is a woman (2026-12-07, the user's call). */
 export const PERSON_GENDER = '여성';
-/** The items of a person the persona already decides: the gender, and its own 나이 if it has one. */
-export function personaItems(description: string): ImageItems {
-  const { age } = describedItems(description);
-  return { gender: PERSON_GENDER, ...(age ? { age } : {}) };
-}
 
 /** The saved person's photos; the role names are the server's. */
 export type PersonRole = 'front' | 'side' | 'face';

@@ -14,7 +14,7 @@ import { PersonDialog } from './PersonDialog';
 import { PersonaPlacesDialog } from './PersonaPlacesDialog';
 import { PlaceDialog } from './PlaceDialog';
 import { PostImagesDialog } from './PostImagesDialog';
-import { ImageTextDialog } from './persona-image-parts';
+import { ImageTextDialog, PersonDetailDialog } from './persona-image-parts';
 import {
   AIR_EXAMPLES,
   emptyImageDraft,
@@ -22,8 +22,6 @@ import {
   IMAGE_EXAMPLES,
   limitTime,
   personaImageState,
-  candidateItems,
-  personItems,
   placeCrop,
   shelfSlides,
   withPeople,
@@ -114,24 +112,19 @@ it('starts a place from the middle 9:16 of a photo, or from all of one that is 9
   expect(placeCrop({ width: 1152, height: 2048 })).toMatchObject({ width: 1152, height: 2048 });
 });
 
-it('fills the person form with the saved description, and the rest from the persona', () => {
-  const known = { ...persona, description: '나이: 27세\n직업: 회사원' };
-  const described = (description: string) =>
-    personItems(known, { ...saved, person: { ...saved.person!, description } });
-  expect(described('성별: 여성\n나이: 32세\n키: 158cm\n머리 색: 검은색: 윤기')).toEqual({
-    gender: '여성',
-    age: '32세',
-    height: '158cm',
-    hairColor: '검은색: 윤기',
-  });
-  expect(described('성별: 여성')).toEqual({ gender: '여성', age: '27세' });
-  expect(personItems(persona, null)).toEqual({ gender: '여성' });
-  // A chosen candidate fills all of it: nothing of the saved person stays.
-  const values = { ...described('나이: 32세\n키: 158cm'), ...candidateItems('나이: 38세') };
-  expect(values).toMatchObject({ gender: '여성', age: '38세', height: '' });
+it('shows what a person was made with, without what was left empty', () => {
+  const html = renderToStaticMarkup(
+    createElement(PersonDetailDialog, {
+      description: '성별: 여성\n키: 158cm\n머리 색: 검은색: 윤기',
+      onClose: vi.fn(),
+    }),
+  );
+  for (const text of ['인물 설명', '<span>158cm</span>', '<span>검은색: 윤기</span>'])
+    expect(html).toContain(text);
+  expect(html).not.toContain('나이:');
 });
 
-it('asks for a choice first, and saves a person only with both angles', () => {
+it('starts with the first candidate, and saves a person only with both angles', () => {
   const render = (...args: Parameters<typeof images>) =>
     renderToStaticMarkup(createElement(PersonDialog, { ...actions, images: images(...args) }));
   const start = render();
@@ -147,18 +140,22 @@ it('asks for a choice first, and saves a person only with both angles', () => {
   ).toContain('aria-label="뒤로 가기"');
   expect(start).toContain('성별:</span><span>여성</span>');
   expect(start).toContain('얼굴:');
-  const known = { ...persona, description: '나이: 27세' };
-  expect(
-    renderToStaticMarkup(
-      createElement(PersonDialog, { ...actions, persona: known, images: images() }),
-    ),
-  ).toContain('value="27세"');
+  // Neither the persona nor its saved person fills the form.
+  expect(start).toContain('초기화');
+  expect(start).not.toMatch(/value="[^"]/);
   const people = [candidate('a'), candidate('b', 'side', 'face'), candidate('c', 'side')];
   const all = render({ people });
-  for (const text of ['3명 · 마음에 드는 사람을 누르세요', '옆면</span>', '얼굴 확대</span>'])
+  for (const text of [
+    '3명</span>',
+    '옆면</span>',
+    '얼굴 확대</span>',
+    '후보 1 정보',
+    '후보 1 삭제',
+  ])
     expect(all).toContain(text);
   expect(button(render({ people }, { personId: 'b' }), '저장')).not.toContain('disabled');
-  // A candidate that was deleted is no longer chosen.
+  // The first one is chosen at the start, and once the chosen one was deleted.
+  expect(all).toMatch(/aria-checked="true" aria-label="후보 1"/);
   expect(render({ people }, { personId: 'gone' })).toBe(all);
   // One angle could not be made: it is asked for again with the same button.
   const half = render({ people }, { personId: 'c' });
