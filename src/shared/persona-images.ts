@@ -3,8 +3,6 @@ import type { DailyResult } from './daily';
 
 /** Main → renderer: one persona's studio after it changed (`ImageStudioView`). */
 export const IMAGE_STUDIO_CHANGED = 'tmm:image-studio:changed';
-/** Images made at the same time for one employee (2026-12-07). Only this PC keeps the limit. */
-export const IMAGE_JOB_LIMIT = 4;
 /** One described item, a typed place, a way to hide the face or a request, in characters. */
 export const IMAGE_TEXT_LIMIT = 200;
 export const PLACE_NAME_LIMIT = 40;
@@ -95,19 +93,6 @@ export const PERSON_ROLE_LABELS: Record<PersonRole, string> = {
 export type ImageShot = 'full' | 'air';
 export const IMAGE_SHOTS: Record<ImageShot, string> = { full: '전신샷', air: '항공샷' };
 
-/** What makes an image: the employee's own ChatGPT, or the server's OpenAI key. */
-export type ImageVia = 'subscription' | 'api';
-/** Which of the two can be pressed now; the main process decides and keeps it in memory. */
-export interface ImageWays {
-  /** The subscription is used up until this time (epoch ms); null while it can be used. */
-  until: number | null;
-  api: boolean;
-}
-export const START_WAYS: ImageWays = { until: null, api: false };
-/** The ways at `now`: once the subscription works again, everything is as at the start. */
-export const currentWays = (ways: ImageWays, now: number): ImageWays =>
-  ways.until !== null && now >= ways.until ? START_WAYS : ways;
-
 export interface PersonaPlace {
   id: string;
   name: string;
@@ -155,35 +140,18 @@ export const FACE_HIDES: Record<FaceHide, string> = {
   none: '가리지 않기',
   own: '직접 입력',
 };
-/** One image being made. */
-export interface ImageJob {
-  id: string;
-  kind: 'person' | 'view' | 'place' | 'image';
-  /** The candidate whose angle is made, or the image that gets a new pose; null for anything new. */
-  target: string | null;
-  view?: PersonView;
-}
 /** What one persona has on this PC that is not saved or used yet, and what all choose from. */
 export interface ImageStudioView {
   personaId: string;
-  /** The people and places are the same for every persona, and so are the jobs that make them. */
+  /** The people and places are the same for every persona. */
   people: PersonCandidate[];
   places: PlaceCandidate[];
   /** The images for posts, in the order shown. */
   images: PostImage[];
-  jobs: ImageJob[];
-  /** Images being made for the employee, every persona counted. */
-  running: number;
-  /** The same for every persona. */
-  ways: ImageWays;
 }
 
 export interface PersonaInput {
   personaId: string;
-}
-/** Everything that makes an image says what makes it. */
-export interface MakeInput extends PersonaInput {
-  via: ImageVia;
 }
 
 export interface ImageResult {
@@ -203,18 +171,18 @@ export interface PersonaImageMethods {
   getPersonaImages(): Promise<PersonaImagesResult>;
   getImageStudio(input: PersonaInput): Promise<ImageStudioResult>;
   /** The first photo of a new person, from the described items. */
-  makePersonCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
+  makePersonCandidate(input: PersonaInput & { items: ImageItems }): Promise<ImageResult>;
   /** The angles a candidate does not have yet. */
-  makePersonViews(input: MakeInput & { candidateId: string }): Promise<ImageResult>;
+  makePersonViews(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   /** One angle drawn again the same way, for one that came out wrong. */
   remakePersonView(
-    input: MakeInput & { candidateId: string; view: PersonView },
+    input: PersonaInput & { candidateId: string; view: PersonView },
   ): Promise<ImageResult>;
-  /** Deletes a candidate with its angles from this PC; not while it is saved or its angles made. */
+  /** Deletes a candidate with its angles from this PC; not while it is saved. */
   deletePersonCandidate(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   /** Keeps a candidate's photos on the server as the persona's person; the others stay candidates. */
   savePerson(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
-  makePlaceCandidate(input: MakeInput & { items: ImageItems }): Promise<ImageResult>;
+  makePlaceCandidate(input: PersonaInput & { items: ImageItems }): Promise<ImageResult>;
   /** Deletes a candidate from this PC; not while it is saved. */
   deletePlaceCandidate(input: PersonaInput & { candidateId: string }): Promise<ImageResult>;
   /** Keeps a candidate on the server as a place of the persona; the others stay candidates. */
@@ -223,7 +191,7 @@ export interface PersonaImageMethods {
   deletePlace(input: PersonaInput & { placeId: string }): Promise<ImageResult>;
   /** One image of the saved person for a post. */
   makeImage(
-    input: MakeInput & { items: ImageItems } & (
+    input: PersonaInput & { items: ImageItems } & (
         | {
             shot: 'full';
             /** A saved place or a typed one. */
@@ -237,7 +205,7 @@ export interface PersonaImageMethods {
       ),
   ): Promise<ImageResult>;
   /** The same image in another pose, as a new one (2026-12-08). */
-  changeImagePose(input: MakeInput & { imageId: string }): Promise<ImageResult>;
+  changeImagePose(input: PersonaInput & { imageId: string }): Promise<ImageResult>;
   /** Deletes an image from this PC. */
   deleteImage(input: PersonaInput & { imageId: string }): Promise<ImageResult>;
   /** Makes a draft without text from the chosen images, in their order; the others stay. */

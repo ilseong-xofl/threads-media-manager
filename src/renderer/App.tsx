@@ -26,6 +26,7 @@ import { Icon } from './Icon';
 import { PostCard } from './PostCard';
 import { PostDetailModal } from './PostDetailModal';
 import { AIContentModal } from './AIContentModal';
+import { AiWorkLayer } from './AiWorkLayer';
 import { useToast, useToastMessage } from './toast';
 import { Pagination } from './Pagination';
 import { paginate, POST_PAGE_SIZE, type PostListMode } from './post-pagination';
@@ -1337,7 +1338,7 @@ export function App({
           onSave={savePostDraft}
           onGenerate={generateCaption}
           onGenerateComment={generatePostComment}
-          onCancelGeneration={() => window.threadsMedia.cancelCaption()}
+          onCancelGeneration={() => window.threadsMedia.answerAiWork('cancel')}
           onClose={() => setRegistration(null)}
         />
       )}
@@ -1388,6 +1389,8 @@ export function App({
         />
       )}
       <PendingReleaseNotes />
+      {/* The last dialog of the page: toasts go to the last one that is open. */}
+      <AiWorkLayer onSettings={() => setSettingsOpen(true)} />
     </div>
   );
 }

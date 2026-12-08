@@ -1,6 +1,7 @@
-import { lstat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AiWorkName } from '../shared/ai-work';
 import type { CaptionLanguage } from '../shared/contracts';
 import {
   DAILY_TEXT_LIMIT,
@@ -9,11 +10,12 @@ import {
   type DailyDraft,
   type DailyPersona,
 } from '../shared/daily';
-import { captionArguments, runProcess } from './caption-generator';
-import type { CodexConnection } from './codex-connection';
+import type { AiText, AiTexts } from './ai-text';
+import type { AiJob } from './ai-work';
 import { ViewError } from './collection';
 import { isObject } from './managed-threads-store';
 import { EMOJI_COUNT, LANGUAGE_NAMES, VOICES, wording } from './persona-voice';
+import { ServiceApiError } from './service-api';
 
 const RESULT_LIMIT = 64 * 1024;
 const TIMEOUT = 180_000;
@@ -140,77 +142,6 @@ export function dailyAnswerCompositionPrompt(language: CaptionLanguage): string 
   return `stdin JSON has korean: a short answer drafted in Korean that the fictional persona described next to it writes under a reply someone left on one of the persona's Threads posts. Write that same answer in ${LANGUAGE_NAMES[language]}, the language this persona posts in.\n${COMPOSITION_RULES}\n${wording(language)}\n${ANSWER_COMPOSITION_OUTPUT}`;
 }
 
-/** The caption argument list with the prompt swapped and no image attached. */
-function withPrompt(
-  directory: string,
-  language: CaptionLanguage,
-  authArguments: readonly string[],
-  prompt: string,
-): string[] {
-  const base = captionArguments(directory, [], language, authArguments);
-  return [...base.slice(0, base.indexOf('--') + 1), prompt];
-}
-export const dailyArguments = (
-  directory: string,
-  language: CaptionLanguage,
-  authArguments: readonly string[] = [],
-) => withPrompt(directory, language, authArguments, dailyPrompt(language));
-export const dailyCompositionArguments = (
-  directory: string,
-  language: CaptionLanguage,
-  authArguments: readonly string[] = [],
-) => withPrompt(directory, language, authArguments, dailyCompositionPrompt(language));
-export const dailyAnswerCompositionArguments = (
-  directory: string,
-  language: CaptionLanguage,
-  authArguments: readonly string[] = [],
-) => withPrompt(directory, language, authArguments, dailyAnswerCompositionPrompt(language));
-export const dailyReplyTranslationArguments = (
-  directory: string,
-  language: CaptionLanguage,
-  authArguments: readonly string[] = [],
-) => withPrompt(directory, language, authArguments, dailyReplyTranslationPrompt(language));
-export const dailyTranslationArguments = (
-  directory: string,
-  language: CaptionLanguage,
-  authArguments: readonly string[] = [],
-) => withPrompt(directory, language, authArguments, dailyTranslationPrompt(language));
-
-type Subject = '글' | '한국어 뜻' | '캡션';
-/** Process errors are worded for captions; say the same thing about the daily work. */
-function reword(error: unknown, subject: Subject): ViewError {
-  if (!(error instanceof ViewError))
-    return new ViewError(
-      'daily_generation',
-      `${subject} 생성 결과를 확인하지 못했습니다. 다시 시도하세요.`,
-    );
-  switch (error.code) {
-    case 'caption_cancelled':
-      return new ViewError('daily_generation_cancelled', `${subject} 생성을 취소했습니다.`);
-    case 'caption_timeout':
-      return new ViewError(
-        'daily_generation_timeout',
-        `${subject} 생성 제한 시간을 초과했습니다. 다시 시도하세요.`,
-      );
-    case 'chatgpt_busy':
-      return new ViewError('chatgpt_busy', `ChatGPT 연결 작업이 끝난 뒤 ${subject}을 생성하세요.`);
-    case 'codex_login':
-      return new ViewError(
-        'codex_login',
-        `설정에서 ChatGPT에 로그인한 뒤 ${subject}을 생성하세요. 연결된 상태라면 로그아웃 후 다시 로그인하세요.`,
-      );
-    case 'caption_output_limit':
-    case 'caption_generation':
-    case 'codex_unsupported':
-      return new ViewError(
-        'daily_generation',
-        `${subject}을 생성하지 못했습니다. 설정에서 ChatGPT 연결 상태를 확인한 뒤 다시 시도하세요.`,
-      );
-    default:
-      return error;
-  }
-}
-
 const clean = (value: string) => value.replace(/\r\n?/g, '\n').trim().normalize('NFC');
 const readable = (value: string, limit: number) =>
   value.length > 0 &&
@@ -334,34 +265,22 @@ export function parseDailyCaption(result: unknown, translated: boolean): DailyDr
 }
 
 const TEXT = { type: 'string', minLength: 1, maxLength: 2000 };
-interface Work<T> {
-  subject: Subject;
-  /** Puts the files the arguments name into the job's folder. */
+interface Work<T> extends Pick<AiText<T>, 'instructions' | 'schema' | 'stdin' | 'parse'> {
+  name: AiWorkName;
+  /** The photos that go along, by the names `prepare` gives them in the job's folder. */
+  images?: string[];
   prepare?(directory: string): Promise<void>;
-  arguments(directory: string, authArguments: readonly string[]): string[];
-  schema: object;
-  stdin: object;
-  parse(result: unknown): T;
 }
 
-/** Writes daily posts with the app's own Codex CLI and ChatGPT login. Text in, text out; only a
- * caption also takes photos. */
+/** Writes daily posts with AI (`AiTexts`). Text in, text out; only a caption also takes photos. */
 export class DailyGenerator {
-  private pending: Promise<unknown> | null = null;
-  private job: ReturnType<typeof runProcess> | null = null;
-  private cancelled = false;
-  private closing = false;
-  constructor(private readonly connection: Pick<CodexConnection, 'execution'>) {}
-  get active(): boolean {
-    return this.pending !== null;
-  }
+  constructor(private readonly ai: Pick<AiTexts, 'start' | 'write'>) {}
   /** `today` is the calendar date (YYYY-MM-DD) the posts are written for. */
   generate(persona: DailyPersona, recentPosts: string[], today: string): Promise<DailyDraft[]> {
     const translated = dailyTranslated(persona.language);
     return this.start({
-      subject: '글',
-      arguments: (directory, authArguments) =>
-        dailyArguments(directory, persona.language, authArguments),
+      name: '글 생성',
+      instructions: dailyPrompt(persona.language),
       schema: {
         type: 'object',
         properties: {
@@ -393,9 +312,8 @@ export class DailyGenerator {
   /** Says in Korean what one post of a persona writing in another language says. */
   translate(persona: DailyPersona, text: string): Promise<string> {
     return this.start({
-      subject: '한국어 뜻',
-      arguments: (directory, authArguments) =>
-        dailyTranslationArguments(directory, persona.language, authArguments),
+      name: '번역',
+      instructions: dailyTranslationPrompt(persona.language),
       schema: {
         type: 'object',
         properties: { korean: TEXT },
@@ -414,9 +332,8 @@ export class DailyGenerator {
   ): Promise<{ id: string; korean: string }[]> {
     const ids = replies.map((reply) => reply.id);
     return this.start({
-      subject: '한국어 뜻',
-      arguments: (directory, authArguments) =>
-        dailyReplyTranslationArguments(directory, persona.language, authArguments),
+      name: '번역',
+      instructions: dailyReplyTranslationPrompt(persona.language),
       schema: {
         type: 'object',
         properties: {
@@ -442,9 +359,8 @@ export class DailyGenerator {
   /** Writes a Korean draft as a post in the persona's language. */
   compose(persona: DailyPersona, korean: string): Promise<string> {
     return this.start({
-      subject: '글',
-      arguments: (directory, authArguments) =>
-        dailyCompositionArguments(directory, persona.language, authArguments),
+      name: '번역',
+      instructions: dailyCompositionPrompt(persona.language),
       schema: {
         type: 'object',
         properties: { text: TEXT },
@@ -458,9 +374,8 @@ export class DailyGenerator {
   /** Writes a Korean answer draft as the persona's answer; the reply it answers is not given. */
   composeAnswer(persona: DailyPersona, korean: string): Promise<string> {
     return this.start({
-      subject: '글',
-      arguments: (directory, authArguments) =>
-        dailyAnswerCompositionArguments(directory, persona.language, authArguments),
+      name: '번역',
+      instructions: dailyAnswerCompositionPrompt(persona.language),
       schema: {
         type: 'object',
         properties: { text: TEXT },
@@ -481,19 +396,13 @@ export class DailyGenerator {
     const translated = dailyTranslated(persona.language);
     const names = photos.map((_, index) => `image-${index + 1}.jpg`);
     return this.start({
-      subject: '캡션',
+      name: '캡션 생성',
+      images: names,
       prepare: async (directory) => {
         for (const [index, photo] of photos.entries())
           await toJpeg(photo, join(directory, names[index]));
       },
-      arguments: (directory, authArguments) =>
-        captionArguments(
-          directory,
-          names,
-          persona.language,
-          authArguments,
-          dailyCaptionPrompt(persona.language),
-        ),
+      instructions: dailyCaptionPrompt(persona.language),
       schema: {
         type: 'object',
         properties: translated ? { text: TEXT, korean: TEXT } : { text: TEXT },
@@ -504,65 +413,35 @@ export class DailyGenerator {
       parse: (result) => parseDailyCaption(result, translated),
     });
   }
-  /** One job at a time, whichever kind. */
   private start<T>(work: Work<T>): Promise<T> {
-    if (this.pending || this.closing)
-      return Promise.reject(new ViewError('daily_busy', '진행 중인 글 생성이 끝난 뒤 시도하세요.'));
-    this.cancelled = false;
-    const pending = this.run(work).finally(() => {
-      this.pending = null;
-      this.job = null;
-    });
-    this.pending = pending;
-    return pending;
+    return this.ai.start(work.name, (job) => this.run(job, work));
   }
-  private check(): void {
-    if (this.cancelled) throw new ViewError('caption_cancelled', '');
-  }
-  private async run<T>(work: Work<T>): Promise<T> {
+  private async run<T>(job: AiJob, work: Work<T>): Promise<T> {
     let directory: string | undefined;
     try {
-      const execution = await this.connection.execution();
-      this.check();
       directory = await mkdtemp(join(await realpath(tmpdir()), 'tmm-daily-'));
-      await writeFile(join(directory, 'schema.json'), JSON.stringify(work.schema), {
-        flag: 'wx',
-        mode: 0o600,
-      });
       await work.prepare?.(directory);
-      this.check();
-      this.job = runProcess(
-        execution.command,
-        work.arguments(directory, execution.args),
+      const { images = [], instructions, schema, stdin, parse } = work;
+      return await this.ai.write(job, {
         directory,
-        JSON.stringify(work.stdin),
-        TIMEOUT,
-        true,
-        execution.env,
-      );
-      await this.job.result;
-      this.job = null;
-      this.check();
-      const resultPath = join(directory, 'result.json');
-      const info = await lstat(resultPath);
-      if (!info.isFile() || info.nlink !== 1 || info.size > RESULT_LIMIT)
-        throw new Error('result limit');
-      return work.parse(JSON.parse(await readFile(resultPath, 'utf8')));
+        images,
+        instructions,
+        schema,
+        stdin,
+        timeout: TIMEOUT,
+        limit: RESULT_LIMIT,
+        parse,
+      });
     } catch (error) {
-      throw reword(this.cancelled ? new ViewError('caption_cancelled', '') : error, work.subject);
+      throw error instanceof ViewError || error instanceof ServiceApiError
+        ? error
+        : new ViewError(
+            'daily_generation',
+            'AI 작업을 준비하지 못했습니다. 저장 공간을 확인하고 시도해 주세요.',
+          );
     } finally {
-      this.job = null;
       if (directory)
         await rm(directory, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
     }
-  }
-  async cancelAndWait(): Promise<void> {
-    this.cancelled = true;
-    this.job?.cancel();
-    await this.pending?.catch(() => {});
-  }
-  async shutdown(): Promise<void> {
-    this.closing = true;
-    await this.cancelAndWait();
   }
 }

@@ -6,7 +6,7 @@ import '../preload';
 
 vi.mock('electron', () => ({
   contextBridge: { exposeInMainWorld: vi.fn() },
-  ipcRenderer: { invoke: vi.fn() },
+  ipcRenderer: { invoke: vi.fn(), on: vi.fn() },
 }));
 
 const postKey = 'demo:PostA';

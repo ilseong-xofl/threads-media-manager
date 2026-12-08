@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  currentWays,
-  START_WAYS,
-  type ImageResult,
-  type ImageStudioView,
-  type PersonaImages,
-} from '../shared/persona-images';
+import { AI_CANCELLED } from '../shared/ai-work';
+import type { ImageResult, ImageStudioView, PersonaImages } from '../shared/persona-images';
 import {
   emptyImageDraft,
   emptyImageStudio,
@@ -26,21 +21,6 @@ export function usePersonaImages(needed: boolean) {
   const [studios, setStudios] = useState<Record<string, ImageStudioView>>({});
   /** The last studio that arrived, whichever persona's: it has the people and places as they are now. */
   const [last, setLast] = useState<ImageStudioView | null>(null);
-  /** Images being made for the employee; the last studio that arrived knows best. */
-  const [running, setRunning] = useState(0);
-  /** How images can be made now, told by the last studio too; the time that passes ends a limit. */
-  const [lastWays, setWays] = useState(START_WAYS);
-  const [now, setNow] = useState(Date.now);
-  const ways = currentWays(lastWays, now);
-  useEffect(() => {
-    if (ways.until === null) return;
-    // Looks again every minute: a computer that slept, or a limit weeks away.
-    const timer = setTimeout(
-      () => setNow(Date.now()),
-      Math.min(Math.max(ways.until - Date.now(), 0), 60_000),
-    );
-    return () => clearTimeout(timer);
-  }, [ways.until, now]);
   const [drafts, setDrafts] = useState<Record<string, ImageDraft>>({});
   const reads = useRef(0);
   const refresh = useCallback(async () => {
@@ -57,9 +37,6 @@ export function usePersonaImages(needed: boolean) {
   const show = useCallback((studio: ImageStudioView) => {
     setStudios((now) => ({ ...now, [studio.personaId]: studio }));
     setLast(studio);
-    setRunning(studio.running);
-    setWays(studio.ways);
-    setNow(Date.now());
   }, []);
   useEffect(() => window.threadsMedia.onImageStudio(show), [show]);
   /** Runs one action; its failure shows as a toast, and so does `done` when it worked. */
@@ -67,6 +44,7 @@ export function usePersonaImages(needed: boolean) {
     async (action: Promise<ImageResult>, done?: string) => {
       const result = await action.catch(() => null);
       if (result?.status !== 'ok') {
+        if (result?.problem?.code === AI_CANCELLED) return false;
         notify({
           error: true,
           message:
@@ -79,6 +57,17 @@ export function usePersonaImages(needed: boolean) {
       return true;
     },
     [notify],
+  );
+  /** An image was asked for. The layer takes a moment to come up, so the window is held until then. */
+  const [making, setMaking] = useState(false);
+  /** Has one image made. */
+  const make = useCallback(
+    async (action: () => Promise<ImageResult>) => {
+      setMaking(true);
+      await run(action());
+      setMaking(false);
+    },
+    [run],
   );
   /** Reads a persona's studio as a window of it opens. */
   const open = useCallback(
@@ -94,12 +83,11 @@ export function usePersonaImages(needed: boolean) {
   return {
     saved,
     problem,
-    running,
-    ways,
-    now,
     refresh,
     open,
     run,
+    make,
+    making,
     of: (personaId: string) => saved?.find((item) => item.personaId === personaId) ?? null,
     studio: (personaId: string) => {
       const studio = studios[personaId] ?? emptyImageStudio(personaId);

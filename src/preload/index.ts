@@ -1,8 +1,14 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { AI_WORK_CHANGED, type AiWorkEvent } from '../shared/ai-work';
 import { AUTH_STATE_CHANGED, type AppAuthState } from '../shared/service-auth';
 import { DAILY_UPLOAD_PROGRESS, IPC, type ThreadsMediaApi } from '../shared/contracts';
 import { DAILY_MEDIA_LIMIT, type DailyUpload } from '../shared/daily';
 import { IMAGE_STUDIO_CHANGED, type ImageStudioView } from '../shared/persona-images';
+/** The work under way, for a screen that comes up meanwhile. */
+let aiWork: AiWorkEvent['work'] = null;
+ipcRenderer.on(AI_WORK_CHANGED, (_event: unknown, event: AiWorkEvent) => {
+  aiWork = event.work;
+});
 const api: ThreadsMediaApi = {
   getAuthState: () => ipcRenderer.invoke(IPC.getAuthState),
   getManagedThreadsAccounts: () => ipcRenderer.invoke(IPC.managedThreadsAccounts),
@@ -93,6 +99,13 @@ const api: ThreadsMediaApi = {
     ipcRenderer.on(IMAGE_STUDIO_CHANGED, callback);
     return () => ipcRenderer.removeListener(IMAGE_STUDIO_CHANGED, callback);
   },
+  answerAiWork: (answer) => ipcRenderer.invoke(IPC.answerAiWork, answer),
+  onAiWork: (listener) => {
+    const callback = (_event: unknown, event: AiWorkEvent) => listener(event);
+    ipcRenderer.on(AI_WORK_CHANGED, callback);
+    if (aiWork) listener({ work: aiWork });
+    return () => ipcRenderer.removeListener(AI_WORK_CHANGED, callback);
+  },
   getMents: () => ipcRenderer.invoke(IPC.ments),
   saveMent: (input) => ipcRenderer.invoke(IPC.saveMent, input),
   deleteMent: (input) => ipcRenderer.invoke(IPC.deleteMent, input),
@@ -173,7 +186,6 @@ const api: ThreadsMediaApi = {
   discardLocalPostMedia: (selectionId) =>
     ipcRenderer.invoke(IPC.discardLocalPostMedia, selectionId),
   generateCaption: (input) => ipcRenderer.invoke(IPC.generateCaption, input),
-  cancelCaption: () => ipcRenderer.invoke(IPC.cancelCaption),
   generateContent: (input) => ipcRenderer.invoke(IPC.generateContent, input),
   loadContent: (input) => ipcRenderer.invoke(IPC.loadContent, input),
   revealContent: (input) => ipcRenderer.invoke(IPC.revealContent, input),

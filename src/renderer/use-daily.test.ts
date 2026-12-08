@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AI_CANCELLED } from '../shared/ai-work';
 import type { DailyRepliesResult, DailyResult, DailyView } from '../shared/daily';
 import { createDailyController } from './use-daily';
 
@@ -81,6 +82,19 @@ describe('daily board requests', () => {
     expect(await controller.send('post-1')).toBe(false);
     expect(effects.notify).toHaveBeenCalledWith('서버에 보내지 못했습니다.', true);
     expect(shownName(controller)).toBe('after-error');
+  });
+
+  it('says nothing about AI work that staff cancelled', async () => {
+    const { api, controller, effects } = setup();
+    controller.setEnabled(true);
+    await settle();
+    api.generateDailyPosts.mockResolvedValueOnce({
+      status: 'error',
+      view: view('cancelled'),
+      problem: { code: AI_CANCELLED, message: 'AI 작업을 취소했습니다.' },
+    });
+    expect(await controller.generate('persona-1')).toBe(false);
+    expect(effects.notify).not.toHaveBeenCalled();
   });
 
   it('passes cancel input unchanged, including the confirmed abandon flag', async () => {

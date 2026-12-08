@@ -12,6 +12,7 @@ import type {
   DailyUpload,
 } from '../shared/daily';
 import type { MobilePublication } from '../shared/mobile-publications';
+import { AiWork } from './ai-work';
 import { ViewError } from './collection';
 import { DailyController, dailyReplyBatch } from './daily';
 import type { StoredDailyMedia } from './daily-media';
@@ -3045,6 +3046,37 @@ describe('images of personas (2026-12-07)', () => {
     expect((await daily.savePost({ ...save, translation: '' })).status).toBe('error');
     expect(writeCaption).toHaveBeenCalledTimes(1);
     expect(daily.active).toBe(false);
+  });
+
+  it('is over with AI once a sign-in or sign-out cancelled it, also before AI began', async () => {
+    const { daily, persona, draft, stage, ok, generate, writeCaption } = await setup();
+    const { id: personaId } = await persona();
+    const { id: postId } = await draft(personaId);
+    const { selectionId, ids: media } = stage('a.png');
+    ok(await daily.savePost({ postId, text: '글', media, selectionId }));
+    const work = new AiWork({
+      connection: { execution: async () => ({ command: 'codex', args: [], env: {} }) },
+      limits: async () => null,
+      onChange: () => {},
+    });
+    const endless = vi.fn(() =>
+      work.start('text', '글 생성', async ({ signal }) => {
+        await new Promise((resolve) => signal.addEventListener('abort', resolve));
+        throw new Error('stopped');
+      }),
+    );
+    generate.mockImplementation(endless);
+    writeCaption.mockImplementation(endless);
+    for (const [count, begun] of [false, true, false, true].entries()) {
+      const asked =
+        count < 2 ? daily.generate({ personaId }) : daily.writeCaption({ postId, media });
+      if (begun) await vi.waitFor(() => expect(work.active).toBe(true));
+      expect([daily.active, work.active]).toEqual([true, begun]);
+      await work.cancelAll(() => daily.generating);
+      expect([daily.active, work.active]).toEqual([false, false]);
+      expect((await asked).problem?.code).toBe('ai_cancelled');
+      expect(endless).toHaveBeenCalledTimes(count + 1);
+    }
   });
 
   it('keeps a persona while its images are made, and removes its images with it', async () => {

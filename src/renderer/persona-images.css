@@ -144,20 +144,16 @@
 .persona-image-shot.is-tall {
   aspect-ratio: 9 / 16;
 }
-.persona-image-remake {
+button.persona-image-remake {
   position: absolute;
   right: 9px;
   bottom: 9px;
-  display: flex;
-  gap: 6px;
 }
-/* Across from the trash; in a narrow window the API goes above. */
-.persona-image-candidate .persona-image-remake {
+/* Across from the trash. */
+.persona-image-candidate button.persona-image-remake {
   right: auto;
   bottom: 12px;
   left: 12px;
-  max-width: calc(100% - 60px);
-  flex-wrap: wrap-reverse;
 }
 .persona-image-slot,
 button.persona-image-box {
@@ -236,7 +232,7 @@ button.persona-image-slide.is-used {
   right: 48px;
 }
 .persona-image-candidate button.daily-icon-button,
-.persona-image-remake button {
+button.persona-image-remake {
   min-width: 30px;
   width: auto;
   height: 30px;
@@ -253,7 +249,7 @@ button.persona-image-slide.is-used {
   color: #dc2626;
 }
 .persona-image-candidate button.daily-icon-button:hover:not(:disabled),
-.persona-image-remake button:hover:not(:disabled) {
+button.persona-image-remake:hover:not(:disabled) {
   background: #fff;
 }
 .persona-image-candidate .icon,
@@ -311,28 +307,6 @@ button.persona-image-slide.is-used {
 }
 .is-used .persona-image-tag {
   background: rgba(255, 255, 255, 0.88);
-}
-.persona-image-skeleton {
-  aspect-ratio: 3 / 4;
-  border-radius: 14px;
-  background: linear-gradient(90deg, #eceef4 25%, #f7f8fb 50%, #eceef4 75%) 0 0 / 200% 100%;
-  animation: persona-image-skeleton 1.1s linear infinite;
-}
-.persona-image-skeleton.is-tall {
-  aspect-ratio: 9 / 16;
-}
-@keyframes persona-image-skeleton {
-  from {
-    background-position: 200% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .persona-image-skeleton {
-    animation: none;
-  }
 }
 .persona-image-angles {
   display: grid;
@@ -582,33 +556,20 @@ button.image-studio-option[aria-checked='true']:hover:not(:disabled) {
 .image-studio-bar button {
   min-height: 44px;
 }
-/* The two ways to make an image, with the note about the limit above both. */
-.image-studio-ways {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+.image-studio-bar .image-studio-green,
+.image-studio-more button {
+  width: 100%;
 }
-/* Below the angles, in sight also when they are scrolled. */
-.image-studio-ways.is-narrow {
-  position: sticky;
-  bottom: -14px;
-  grid-template-columns: minmax(0, 1fr);
-  padding: 12px 0 14px;
-  background: #f4f6f9;
-}
-.image-studio-ways button {
-  min-width: 0;
+.image-studio-more button {
   padding-inline: 4px;
   white-space: nowrap;
 }
-.image-studio-ways p {
-  grid-column: 1 / -1;
-}
-.persona-image-limit {
-  color: #8a4b12;
-  font-size: 11.5px;
-  line-height: 1.5;
-  word-break: keep-all;
+/* Below the angles, in sight also when they are scrolled. */
+.image-studio-more {
+  position: sticky;
+  bottom: -14px;
+  padding: 12px 0 14px;
+  background: #f4f6f9;
 }
 button.image-studio-green {
   border-color: #2f6f5b;
@@ -692,9 +653,6 @@ button.image-studio-green:hover:not(:disabled) {
 }
 .image-studio-grid button.persona-image-slide {
   background: #e6e9ef;
-}
-.image-studio .persona-image-skeleton {
-  background-image: linear-gradient(90deg, #dde1e9 25%, #eceff4 50%, #dde1e9 75%);
 }
 @media (max-width: 1080px) {
   .image-studio-panes {

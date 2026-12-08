@@ -240,6 +240,48 @@ describe('service login boundary reused from local-video-manager', () => {
       await expect(call()).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(fetcher).toHaveBeenCalledTimes(sent);
   });
+  it('has the server write a text, and tells its failures apart', async () => {
+    const tokens = store('session');
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => json(account));
+    const client = new ServiceApiClient('https://admin.example.test', tokens, fetcher);
+    const context = await client.getBusinessContext();
+    const stop = new AbortController();
+    const body = { instructions: 'Write.', input: '{}', schema: {}, images: ['/9j/'] };
+    const write = () => client.writeText(context, body, stop.signal);
+    fetcher.mockResolvedValueOnce(json({ result: { text: '글' } }));
+    await expect(write()).resolves.toEqual({ text: '글' });
+    const [url, init] = fetcher.mock.lastCall!;
+    expect([init?.method, String(url), init?.body]).toEqual([
+      'POST',
+      'https://admin.example.test/api/v1/ai-texts',
+      JSON.stringify(body),
+    ]);
+    for (const [status, code, message] of [
+      [409, 'AI_NOT_CONFIGURED', '설정이 없습니다'],
+      [422, 'AI_REFUSED', '안전 기준'],
+      [429, 'AI_LIMIT', '한도'],
+      [504, 'AI_TIMEOUT', '너무 길어'],
+      [502, 'AI_FAILED', '쓰지 못했습니다'],
+    ] as const) {
+      fetcher.mockResolvedValueOnce(json({ error: { code, message: 'private detail' } }, status));
+      const failure = (await write().catch((error: unknown) => error)) as Error;
+      expect(failure).toMatchObject({ code });
+      expect(failure.message).toContain(message);
+    }
+    for (const [response, code] of [
+      [new Response('<html>Not Found</html>', { status: 404 }), 'AI_UNAVAILABLE'],
+      [new Response('<html>'), 'INVALID_RESPONSE'],
+      [json({ result: '글' }), 'INVALID_RESPONSE'],
+    ] as const) {
+      fetcher.mockResolvedValueOnce(response);
+      await expect(write()).rejects.toMatchObject({ code });
+    }
+    fetcher.mockImplementationOnce(async () => {
+      stop.abort();
+      throw new Error('aborted');
+    });
+    await expect(write()).rejects.toMatchObject({ code: 'AI_CANCELLED' });
+  });
   describe('making an image', () => {
     const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);

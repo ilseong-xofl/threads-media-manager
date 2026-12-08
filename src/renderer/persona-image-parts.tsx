@@ -1,122 +1,38 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  DESCRIBED_FIELDS,
-  describedItems,
-  type ImageFormKind,
-  type ImageVia,
-} from '../shared/persona-images';
+import { DESCRIBED_FIELDS, describedItems, type ImageFormKind } from '../shared/persona-images';
 import { Icon } from './Icon';
 import {
   cancelManagedThreadsDialog,
   ManagedThreadsActionDialog,
 } from './ManagedThreadsActionDialog';
-import { limitTime } from './persona-image-model';
-import type { PersonaImagesState } from './use-persona-images';
 
-/** Says when the subscription works again, while it is used up. */
-function LimitNote({ images: { ways, now } }: { images: PersonaImagesState }) {
-  return (
-    ways.until !== null && (
-      <p className="persona-image-limit" role="status">
-        내 구독으로 만들 수 있는 만큼 다 만들었습니다. {limitTime(ways.until, now)}부터 다시 만들 수
-        있습니다.
-      </p>
-    )
-  );
-}
-/**
- * The two ways to make an image (2026-12-07): with the employee's ChatGPT, or with the API, which
- * can be pressed only after the first did not work.
- */
-export function MakeButtons({
-  images,
-  label,
-  disabled,
-  title,
-  narrow = false,
-  onMake,
-}: {
-  images: PersonaImagesState;
-  label: string;
-  disabled: boolean;
-  title?: string;
-  /** One below the other, without the note the window already has; the API only while it is on. */
-  narrow?: boolean;
-  onMake(via: ImageVia): void;
-}) {
-  const { until, api } = images.ways;
-  return (
-    <div className={`image-studio-ways${narrow ? ' is-narrow' : ''}`}>
-      {!narrow && <LimitNote images={images} />}
-      <button
-        type="button"
-        className="image-studio-green"
-        disabled={disabled || until !== null}
-        title={title}
-        onClick={() => onMake('subscription')}
-      >
-        {label}
-      </button>
-      {(api || !narrow) && (
-        <button
-          type="button"
-          className={api ? 'image-studio-green' : undefined}
-          disabled={disabled || !api}
-          title={title}
-          onClick={() => onMake('api')}
-        >
-          API 생성
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** On a photo: makes it once more at once, with the API beside it only while that is on. */
-export function RemakeButtons({
-  images: { ways },
+/** On a photo: makes it once more at once. */
+export function RemakeButton({
   name,
   action,
   icon = false,
   disabled,
-  wait,
   onMake,
 }: {
-  images: PersonaImagesState;
   /** The photo, read aloud with the action. */
   name: string;
   action: string;
   /** Shows the icon for drawing again in place of the action. */
   icon?: boolean;
   disabled: boolean;
-  /** Why it is disabled. */
-  wait?: string;
-  onMake(via: ImageVia): void;
+  onMake(): void;
 }) {
   return (
-    <div className="persona-image-remake">
-      <button
-        type="button"
-        aria-label={`${name} ${action}`}
-        title={wait ?? action}
-        disabled={disabled || ways.until !== null}
-        onClick={() => onMake('subscription')}
-      >
-        {icon ? <Icon name="reset" /> : action}
-      </button>
-      {ways.api && (
-        <button
-          type="button"
-          aria-label={`${name} API ${action}`}
-          title={wait ?? `API ${action}`}
-          disabled={disabled}
-          onClick={() => onMake('api')}
-        >
-          {icon && <Icon name="reset" />}
-          API
-        </button>
-      )}
-    </div>
+    <button
+      type="button"
+      className="persona-image-remake"
+      aria-label={`${name} ${action}`}
+      title={action}
+      disabled={disabled}
+      onClick={onMake}
+    >
+      {icon ? <Icon name="reset" /> : action}
+    </button>
   );
 }
 
@@ -135,11 +51,12 @@ export function StudioPhoto({ url, alt = '' }: { url: string; alt?: string }) {
 
 export interface ImageSlide {
   key: string;
-  /** Brought into view as it appears: one just asked for. */
-  reveal?: boolean;
   content: ReactNode;
 }
-/** What was made, in rows that scroll; what is chosen changes only when staff press one. */
+/**
+ * What was made, in rows that scroll; one just made comes into view. What is chosen changes only
+ * when staff press one.
+ */
 export function ImageGrid({
   label,
   columns = 3,
@@ -163,7 +80,7 @@ export function ImageGrid({
     const before = known.current;
     known.current = new Set(slides.map((slide) => slide.key));
     const index = slides.findIndex((slide) =>
-      before ? slide.reveal && !before.has(slide.key) : slide.key === first,
+      before ? !before.has(slide.key) : slide.key === first,
     );
     if (index < 0) return;
     const show = (behavior: ScrollBehavior) =>
@@ -351,14 +268,6 @@ export function CandidateDeleteDialog({
     </ManagedThreadsActionDialog>
   );
 }
-export const ImageSkeleton = ({ tall = false }: { tall?: boolean }) => (
-  <div
-    className={`persona-image-skeleton${tall ? ' is-tall' : ''}`}
-    role="status"
-    aria-label="만드는 중"
-  />
-);
-
 const DETAIL_TITLES: Record<ImageFormKind, string> = {
   person: '인물 설명',
   place: '장소 설명',

@@ -3,13 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { DailyPersona } from '../shared/daily';
 import {
-  currentWays,
   IMAGE_FIELDS,
-  START_WAYS,
   type ImageFormKind,
-  type ImageJob,
   type ImageStudioView,
-  type ImageWays,
   type PersonaImages,
 } from '../shared/persona-images';
 import { PersonDialog } from './PersonDialog';
@@ -22,7 +18,6 @@ import {
   emptyImageDraft,
   emptyImageStudio,
   IMAGE_EXAMPLES,
-  limitTime,
   personaImageState,
   withShared,
   type ImageDraft,
@@ -61,13 +56,9 @@ const image = (id: string, mediaId?: string) => ({ id, url: id, description: '',
 const daily = {
   view: { posts: [{ media: [{ id: 'attached' }] }] },
 } as unknown as DailyState;
-const NOW = new Date(2026, 11, 7, 20).getTime();
 const images = (studio: Partial<ImageStudioView> = {}, draft: Partial<ImageDraft> = {}) =>
   ({
     problem: null,
-    running: studio.running ?? 0,
-    ways: studio.ways ?? START_WAYS,
-    now: NOW,
     of: () => saved,
     studio: () => ({ ...emptyImageStudio('persona'), ...studio }),
     draft: () => ({ ...emptyImageDraft, ...draft }),
@@ -82,14 +73,6 @@ it('has an example for every item of every form', () => {
       expect(example).toHaveLength(IMAGE_FIELDS[kind].length);
       for (const value of example) expect(value.split(',').length).toBeLessThanOrEqual(2);
     }
-});
-
-it('says when the subscription works again, and is back as at the start from then on', () => {
-  expect(limitTime(new Date(2026, 11, 7, 21, 40).getTime(), NOW)).toBe('오후 9:40');
-  expect(limitTime(new Date(2026, 11, 9, 9, 5).getTime(), NOW)).toBe('12월 9일 오전 9:05');
-  const ways = { until: NOW, api: true };
-  expect(currentWays(ways, NOW - 1)).toBe(ways);
-  expect(currentWays(ways, NOW)).toEqual({ until: null, api: false });
 });
 
 it('tells no person apart from a list that is not known, and from a persona the server lacks', () => {
@@ -160,86 +143,25 @@ it('starts with the first candidate, and saves a person only with both angles', 
   const half = render({ people }, { personId: 'c' });
   expect(button(half, '저장')).toContain('disabled');
   expect(button(half, '다른 각도 만들기')).not.toContain('disabled');
-  // Angles under way keep their person chosen.
-  const making = render(
-    { people, jobs: [{ id: 'job', kind: 'view', target: 'a' }] },
-    { personId: 'b' },
-  );
-  expect(making.match(/aria-label="만드는 중"/g)).toHaveLength(2);
-  expect(making).toMatch(/aria-checked="true" aria-label="후보 1"/);
-  expect(making).toMatch(/aria-label="후보 2"[^>]*disabled/);
-  // Only the one whose angles are made cannot be deleted.
-  expect(making).toMatch(/aria-label="후보 1 삭제"[^>]*disabled/);
-  expect(making).not.toMatch(/aria-label="후보 2 삭제"[^>]*disabled/);
 });
 
-it('takes the people, places and their jobs from the studio that arrived last', () => {
-  const job = (id: string, kind: ImageJob['kind']) => ({ id, kind, target: null });
+it('takes the people and places from the studio that arrived last', () => {
   const studio: ImageStudioView = {
     ...emptyImageStudio('persona'),
     people: [candidate('old')],
     places: [place('old')],
-    jobs: [job('done', 'person'), job('gone', 'place'), job('own', 'image')],
+    images: [image('own')],
   };
   const last: ImageStudioView = {
     ...emptyImageStudio('other'),
     people: [candidate('a')],
     places: [place('a')],
-    jobs: [job('angle', 'view'), job('new', 'place'), job('theirs', 'image')],
+    images: [image('theirs')],
   };
   expect(withShared(studio, last)).toEqual({
     ...studio,
     people: last.people,
     places: last.places,
-    jobs: [job('own', 'image'), job('angle', 'view'), job('new', 'place')],
-  });
-});
-
-it('offers the API only after ChatGPT did not work, and says until when that is', () => {
-  const note =
-    '내 구독으로 만들 수 있는 만큼 다 만들었습니다. 오후 9:40부터 다시 만들 수 있습니다.';
-  const until = new Date(2026, 11, 7, 21, 40).getTime();
-  const people = [candidate('a')];
-  const places = [place('p')];
-  const state = (ways: ImageWays) => {
-    const state = images({ ways, people, places }, { personId: 'a', placeId: 'p' });
-    const [post, person, place] = [PostImagesDialog, PersonDialog, PlaceDialog].map((dialog) =>
-      renderToStaticMarkup(
-        createElement(dialog as typeof PostImagesDialog, {
-          ...actions,
-          daily,
-          images: state,
-          onAddPlace: vi.fn(),
-        }),
-      ),
-    );
-    const on = (html: string, name: string) => !button(html, name)!.includes('disabled');
-    return {
-      made: [on(post, '이미지 생성'), on(person, '이미지 생성'), on(person, '다른 각도 만들기')],
-      api: on(post, 'API 생성'),
-      angles: person.match(/API 생성/g)!.length,
-      told: [post, person, place].map((html) => html.includes(note)),
-    };
-  };
-  const all = [true, true, true];
-  const none = [false, false, false];
-  expect(state(START_WAYS)).toEqual({
-    made: all,
-    api: false,
-    angles: 1,
-    told: none,
-  });
-  expect(state({ until: null, api: true })).toEqual({
-    made: all,
-    api: true,
-    angles: 2,
-    told: none,
-  });
-  expect(state({ until, api: true })).toEqual({
-    made: none,
-    api: true,
-    angles: 2,
-    told: all,
   });
 });
 
@@ -280,10 +202,6 @@ it('starts with the first place and its name, and saves one only with a name', (
     render({ places: [place('c')] }),
   ])
     expect(button(html, '저장')).toContain('disabled');
-  // Another candidate being made holds up no save.
-  const making = render({ places, jobs: [{ id: 'new', kind: 'place', target: null }] });
-  expect(button(making, '만드는 중…')).toContain('disabled');
-  expect(button(making, '저장')).not.toContain('disabled');
 });
 
 it('shows the saved photos, the places and a way to add one', () => {
@@ -348,8 +266,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(all).toContain('3장 · 게시글에 올릴 사진을 누르세요');
   for (const name of ['정보', '확대', '포즈 변경', '삭제'])
     expect(all).toMatch(new RegExp(`aria-label="이미지 3 ${name}"`));
-  for (const text of ['API 포즈 변경', '저장', '불러오기', 'role="tab"'])
-    expect(all).not.toContain(text);
+  for (const text of ['API', '저장', '불러오기', 'role="tab"']) expect(all).not.toContain(text);
   // One that was deleted no longer counts, and the others are numbered again.
   const picked = render(shown, { picks: ['gone', 'c', 'a'] });
   expect(picked).toContain('고른 사진 2장');
@@ -361,10 +278,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(button(picked, '초안 만들기')).not.toContain('disabled');
   // One a post has comes last and cannot be chosen; one whose draft is gone can, at its old place.
   const used = render(
-    {
-      images: [image('a', 'attached'), image('b', 'removed'), image('c')],
-      jobs: [{ id: 'new', kind: 'image', target: null }],
-    },
+    { images: [image('a', 'attached'), image('b', 'removed'), image('c')] },
     { picks: ['a', 'b'] },
   );
   expect(used).toContain('고른 사진 1장');
@@ -372,37 +286,44 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(used).toContain('persona-image-tag">사용 중</span>');
   expect(used).not.toMatch(/aria-label="이미지 3 (정보|확대|포즈 변경|삭제)"[^>]*disabled/);
   expect(used).toMatch(/aria-checked="true" aria-label="이미지 1"[^>]*><img[^>]*src="b"/);
-  expect(used).toMatch(/src="b".*src="c".*aria-label="만드는 중".*src="a"/);
+  expect(used).toMatch(/src="b".*src="c".*src="a"/);
   expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(['persona-image-tick">1']);
-  // One being made comes after those to choose from and holds up no deletion.
-  const full = render({ ...shown, running: 4, jobs: [{ id: 'new', kind: 'image', target: null }] });
-  expect(full).toContain('4장');
-  expect(full).toMatch(/aria-label="이미지 3 삭제".*aria-label="만드는 중"/);
-  expect(full).not.toMatch(/aria-label="이미지 1 삭제"[^>]*disabled/);
-  expect(button(full, '이미지 생성')).toContain('disabled');
-  // A new pose waits for the same reason, and goes the same ways.
-  expect(full).toMatch(
-    /aria-label="이미지 1 포즈 변경" title="이미지는 한 번에 4장까지[^>]*disabled/,
+});
+
+it('holds the window from the press that makes an image until it is done', () => {
+  const making = (studio: Partial<ImageStudioView>, draft?: Partial<ImageDraft>) => ({
+    ...actions,
+    images: { ...images(studio, draft), making: true },
+  });
+  const person = renderToStaticMarkup(
+    createElement(PersonDialog, {
+      ...making({ people: [candidate('a', 'side', 'face')] }),
+      again: true,
+    }),
   );
-  // While a pose is changed nothing else is made or deleted; choosing and drafting go on.
-  const posing = render(
-    {
-      ...shown,
-      jobs: [{ id: 'new', kind: 'image', target: 'a' }],
-      ways: { until: null, api: true },
-    },
-    { picks: ['b'] },
+  const spot = renderToStaticMarkup(
+    createElement(PlaceDialog, making({ places: [place('a', '장소: 안방')] })),
   );
-  for (const name of ['1 포즈 변경', '3 포즈 변경', '1 API 포즈 변경', '1 삭제', '3 삭제'])
-    expect(posing).toMatch(new RegExp(`aria-label="이미지 ${name}"[^>]*disabled`));
-  for (const name of ['이미지 생성', 'API 생성'])
-    expect(button(posing, name)).toContain('disabled');
-  expect(posing).not.toMatch(/aria-label="이미지 1( 정보| 확대)?"[^>]*disabled/);
-  expect(button(posing, '초안 만들기')).not.toContain('disabled');
-  const limited = render({ ...shown, ways: { until: NOW + 1, api: true } });
-  expect(limited).toMatch(/aria-label="이미지 1 포즈 변경"[^>]*disabled/);
-  expect(limited).toMatch(/aria-label="이미지 1 API 포즈 변경"/);
-  expect(limited).not.toMatch(/aria-label="이미지 1 API 포즈 변경"[^>]*disabled/);
+  const post = renderToStaticMarkup(
+    createElement(PostImagesDialog, {
+      ...making({ images: [image('a')] }, { picks: ['a'] }),
+      daily,
+      onAddPlace: vi.fn(),
+    }),
+  );
+  for (const [html, names, labels] of [
+    [person, ['이미지 생성', '취소', '저장'], ['뒤로 가기', '옆면 재생성', '후보 1 삭제']],
+    [spot, ['이미지 생성', '취소', '저장'], ['뒤로 가기', '후보 1 삭제']],
+    [
+      post,
+      ['이미지 생성', '장소 추가', '닫기', '초안 만들기'],
+      ['이미지 1 포즈 변경', '이미지 1 삭제'],
+    ],
+  ] as const) {
+    for (const name of names) expect(button(html, name)).toContain('disabled=""');
+    for (const label of [...labels, '[^"]* 닫기'])
+      expect(html).toMatch(new RegExp(`aria-label="${label}"[^>]*disabled=""`));
+  }
 });
 
 it('asks before an image is deleted, by its name', () => {

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { DAILY_MEDIA_LIMIT, type DailyPersona } from '../shared/daily';
 import {
   FACE_HIDES,
-  IMAGE_JOB_LIMIT,
   IMAGE_SHOTS,
   IMAGE_TEXT_LIMIT,
   type FaceHide,
@@ -18,9 +17,7 @@ import {
   CandidateDeleteDialog,
   ImageDetailDialog,
   ImageGrid,
-  ImageSkeleton,
-  MakeButtons,
-  RemakeButtons,
+  RemakeButton,
   StudioPhoto,
 } from './persona-image-parts';
 import { useToast } from './toast';
@@ -49,10 +46,8 @@ export function PostImagesDialog({
 }) {
   const notify = useToast();
   const personaId = persona.id;
-  const { open, run } = images;
+  const { open, run, make, making } = images;
   const [drafting, setDrafting] = useState(false);
-  /** [포즈 변경] was just pressed here; the jobs tell it a moment later. */
-  const [asking, setAsking] = useState(false);
   /** The drafts made since the window opened. */
   const [drafted, setDrafted] = useState(0);
   /** The image [삭제] asks about; it keeps its name once it is gone from the list. */
@@ -62,9 +57,8 @@ export function PostImagesDialog({
   useEffect(() => {
     void open(personaId);
   }, [open, personaId]);
-  const { images: made, jobs } = images.studio(personaId);
-  const making = jobs.filter((job) => job.kind === 'image');
-  const total = made.length + making.length;
+  const { images: made } = images.studio(personaId);
+  const total = made.length;
   const draft = images.draft(personaId);
   const { shot, hide, hideText, spotText, floor, floorText } = draft;
   const places = images.of(personaId)?.places ?? [];
@@ -74,15 +68,6 @@ export function PostImagesDialog({
   const free = made.filter((image) => !inUse(image.mediaId));
   const used = made.filter((image) => inUse(image.mediaId));
   const picks = draft.picks.filter((id) => free.some((image) => image.id === id));
-  const full = images.running >= IMAGE_JOB_LIMIT;
-  // One new pose at a time, with nothing else made or deleted meanwhile (2026-12-08).
-  const posing = asking || making.some((job) => job.target !== null);
-  const wait = posing
-    ? '포즈를 바꾸는 중입니다. 끝나면 누를 수 있습니다.'
-    : full
-      ? `이미지는 한 번에 ${IMAGE_JOB_LIMIT}장까지 만듭니다. 만드는 중인 이미지가 끝나면 누를 수 있습니다.`
-      : undefined;
-
   const pick = (next: string[]) => images.edit(personaId, () => ({ picks: next }));
   function choose(id: string) {
     if (picks.includes(id)) pick(picks.filter((picked) => picked !== id));
@@ -116,23 +101,18 @@ export function PostImagesDialog({
           order={picks.indexOf(id) + 1}
           used={isUsed}
           disabled={drafting}
-          fixed={drafting || posing}
+          fixed={drafting || making}
           onChoose={() => choose(id)}
           onInfo={() => setReading(description)}
           onDelete={() => setDeleting({ id, name })}
         >
-          <RemakeButtons
-            images={images}
+          <RemakeButton
             name={name}
             action="포즈 변경"
-            disabled={full || posing || drafting}
-            wait={wait}
-            onMake={(via) => {
-              setAsking(true);
-              void run(
-                window.threadsMedia.changeImagePose({ personaId, via, imageId: id }),
-              ).finally(() => setAsking(false));
-            }}
+            disabled={drafting || making}
+            onMake={() =>
+              void make(() => window.threadsMedia.changeImagePose({ personaId, imageId: id }))
+            }
           />
         </CandidateCard>
       ),
@@ -143,7 +123,7 @@ export function PostImagesDialog({
       <ManagedThreadsActionDialog
         title={`${persona.name} · 이미지 생성`}
         className="image-studio"
-        busy={drafting}
+        busy={drafting || making}
         focusInput={false}
         onClose={onClose}
       >
@@ -222,7 +202,7 @@ export function PostImagesDialog({
                   <section>
                     <div className="persona-image-heading is-form">
                       <h4>장소</h4>
-                      <button type="button" onClick={onAddPlace}>
+                      <button type="button" disabled={making} onClick={onAddPlace}>
                         <Icon name="plus" />
                         장소 추가
                       </button>
@@ -314,16 +294,14 @@ export function PostImagesDialog({
               />
             </div>
             <div className="image-studio-bar">
-              <MakeButtons
-                images={images}
-                label="이미지 생성"
-                disabled={full || posing}
-                title={wait}
-                onMake={(via) =>
-                  void run(
+              <button
+                type="button"
+                className="image-studio-green"
+                disabled={making}
+                onClick={() =>
+                  void make(() =>
                     window.threadsMedia.makeImage({
                       personaId,
-                      via,
                       items: draft.items.image,
                       ...(shot === 'air'
                         ? { shot, ground: floor ?? floorText }
@@ -336,7 +314,9 @@ export function PostImagesDialog({
                     }),
                   )
                 }
-              />
+              >
+                이미지 생성
+              </button>
             </div>
           </div>
           <section className="image-studio-results">
@@ -359,11 +339,6 @@ export function PostImagesDialog({
                   top={drafted}
                   slides={[
                     ...free.map((image, index) => slide(image, index, false)),
-                    ...making.map((job) => ({
-                      key: job.id,
-                      reveal: true,
-                      content: <ImageSkeleton tall />,
-                    })),
                     ...used.map((image, index) => slide(image, free.length + index, true)),
                   ]}
                 />
@@ -371,13 +346,13 @@ export function PostImagesDialog({
             </div>
             <div className="image-studio-bar persona-image-footer">
               <span>{picks.length > 0 && `고른 사진 ${picks.length}장`}</span>
-              <button type="button" disabled={drafting} onClick={onClose}>
+              <button type="button" disabled={drafting || making} onClick={onClose}>
                 닫기
               </button>
               <button
                 type="button"
                 className="primary"
-                disabled={drafting || daily.busy || picks.length === 0}
+                disabled={drafting || making || daily.busy || picks.length === 0}
                 onClick={() => void createDraft()}
               >
                 {drafting ? '만드는 중…' : '초안 만들기'}

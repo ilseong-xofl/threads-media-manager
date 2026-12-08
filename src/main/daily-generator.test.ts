@@ -6,12 +6,13 @@ import { basename, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DailyPersona } from '../shared/daily';
-import { captionArguments } from './caption-generator';
+import { AiTexts } from './ai-text';
+import { directWork } from './ai-work.fixture';
 import type { CodexExecution } from './codex-connection';
 import { ViewError } from './collection';
 import {
   DailyGenerator,
-  dailyArguments,
+  dailyPrompt,
   parseDailyCaption,
   parseDailyComposition,
   parseDailyPosts,
@@ -49,7 +50,6 @@ function setup(
     await writeFile(join(cwd, 'result.json'), JSON.stringify({ posts }));
     process.emit('close', 0);
   },
-  connection: { execution(): Promise<CodexExecution> } = { execution: async () => execution },
 ) {
   const requests: { command: string; args: string[]; stdin: string; cwd: string; env: unknown }[] =
     [];
@@ -77,7 +77,15 @@ function setup(
     });
     return process;
   }) as unknown as typeof spawn);
-  return { generator: new DailyGenerator(connection), requests };
+  return {
+    generator: new DailyGenerator(
+      new AiTexts(
+        directWork(async () => execution),
+        vi.fn(),
+      ),
+    ),
+    requests,
+  };
 }
 afterEach(() => vi.clearAllMocks());
 
@@ -106,23 +114,15 @@ describe('daily post generation', () => {
       join(request.cwd, 'schema.json'),
     );
     expect(existsSync(request.cwd)).toBe(false);
-    expect(generator.active).toBe(false);
-  });
-  it('keeps every caption switch and only swaps the prompt', () => {
-    const caption = captionArguments('/tmp/x', [], 'ko', ['-c', 'a="b"']);
-    const daily = dailyArguments('/tmp/x', 'ko', ['-c', 'a="b"']);
-    expect(daily.slice(0, -1)).toEqual(caption.slice(0, -1));
-    expect(daily.at(-1)).not.toBe(caption.at(-1));
-    expect(daily.at(-1)).toContain('Korean');
-    // A Korean persona needs no Korean rendering of its own posts.
-    expect(daily.at(-1)).not.toContain('korean');
   });
   it('gives each language its own writing style', () => {
-    const prompt = (language: 'ko' | 'ja' | 'en') => dailyArguments('/tmp/x', language).at(-1)!;
+    const prompt = dailyPrompt;
     expect(prompt('ja')).toContain('Japanese Threads');
     expect(prompt('en')).toContain('English-language Threads');
     expect(prompt('en')).toContain('at least one and at most three');
     expect(prompt('ko')).toContain('Korean Threads');
+    // A Korean persona needs no Korean rendering of its own posts.
+    expect(prompt('ko')).not.toContain('korean');
     expect(prompt('ko')).not.toContain('Japanese Threads');
     expect(prompt('ja')).not.toContain('Korean Threads');
     // Every language writes two everyday posts and one question.
@@ -214,7 +214,6 @@ describe('daily post generation', () => {
       text: '直した投稿',
     });
     expect(schema).toMatchObject({ required: ['korean'], additionalProperties: false });
-    expect(generator.active).toBe(false);
   });
   it.each([[{ korean: '  ' }], [{ korean: '뜻', text: 'x' }], [{ korean: 3 }], [{ posts: [] }]])(
     'rejects a malformed Korean rendering %#',
@@ -222,15 +221,6 @@ describe('daily post generation', () => {
       expect(() => parseDailyTranslation(result)).toThrow(ViewError);
     },
   );
-  it('words a failed Korean rendering as such', async () => {
-    const { generator } = setup((process) => {
-      process.stderr.write('boom');
-      process.emit('close', 1);
-    });
-    const error = await generator.translate(persona, 'text').catch((e: ViewError) => e);
-    expect(error).toMatchObject({ code: 'daily_generation' });
-    expect((error as ViewError).message).toContain('한국어 뜻');
-  });
   it('asks for the Korean rendering of several replies at once and returns them by id', async () => {
     let schema: unknown;
     const { generator, requests } = setup(async (process, cwd) => {
@@ -398,52 +388,5 @@ describe('daily post generation', () => {
         true,
       )[0],
     ).toEqual({ text: 'one', translation: '하나\n둘' });
-  });
-  it('words process failures for daily posts and passes account problems through', async () => {
-    const limited = setup((process) => {
-      process.stderr.write('usage limit reached');
-      process.emit('close', 1);
-    });
-    await expect(limited.generator.generate(persona, [], today)).rejects.toMatchObject({
-      code: 'codex_limit',
-    });
-    const failed = setup((process) => {
-      process.stderr.write('boom');
-      process.emit('close', 1);
-    });
-    const error = await failed.generator.generate(persona, [], today).catch((e: ViewError) => e);
-    expect(error).toMatchObject({ code: 'daily_generation' });
-    expect((error as ViewError).message).not.toContain('캡션');
-    const signedOut = setup(undefined, {
-      execution: async () => {
-        throw new ViewError('codex_login', '설정에서 ChatGPT에 로그인한 뒤 캡션을 생성하세요.');
-      },
-    });
-    const login = await signedOut.generator.generate(persona, [], today).catch((e: ViewError) => e);
-    expect(login).toMatchObject({ code: 'codex_login' });
-    expect((login as ViewError).message).not.toContain('캡션');
-    expect(signedOut.requests).toHaveLength(0);
-  });
-  it('runs one generation at a time and stops on shutdown', async () => {
-    let release!: () => void;
-    const { generator } = setup(
-      (process) =>
-        new Promise<void>((resolve) => {
-          release = () => {
-            process.emit('close', 0);
-            resolve();
-          };
-        }),
-    );
-    const first = generator.generate(persona, [], today).catch((e: ViewError) => e);
-    await expect(generator.generate(persona, [], today)).rejects.toMatchObject({
-      code: 'daily_busy',
-    });
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
-    await generator.shutdown();
-    expect(await first).toMatchObject({ code: 'daily_generation_cancelled' });
-    await expect(generator.generate(persona, [], today)).rejects.toMatchObject({
-      code: 'daily_busy',
-    });
   });
 });

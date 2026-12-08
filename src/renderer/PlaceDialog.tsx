@@ -8,8 +8,6 @@ import {
   CandidateDeleteDialog,
   ImageDetailDialog,
   ImageGrid,
-  ImageSkeleton,
-  MakeButtons,
 } from './persona-image-parts';
 import type { PersonaImagesState } from './use-persona-images';
 import './persona-images.css';
@@ -28,8 +26,7 @@ export function PlaceDialog({
   onClose(): void;
 }) {
   const personaId = persona.id;
-  const { open, run, edit } = images;
-  const [asked, setAsked] = useState(false);
+  const { open, run, make, making, edit } = images;
   const [saving, setSaving] = useState(false);
   /** The candidate [삭제] asks about; it keeps its name once it is gone from the list. */
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
@@ -45,13 +42,11 @@ export function PlaceDialog({
         items: { ...items, place: {} },
       }));
   }, [open, edit, personaId]);
-  const { places, jobs } = images.studio(personaId);
+  const { places } = images.studio(personaId);
   const { placeId, placeName, items } = images.draft(personaId);
-  const placeJobs = jobs.filter((job) => job.kind === 'place');
-  const making = asked || placeJobs.length > 0;
   // The first one until staff press another.
   const chosen = places.find((place) => place.id === placeId) ?? places[0];
-  const total = places.length + placeJobs.length;
+  const total = places.length;
   const name = !chosen
     ? ''
     : placeName?.id === chosen.id
@@ -79,7 +74,7 @@ export function PlaceDialog({
       <ManagedThreadsActionDialog
         title={`${persona.name} · 장소 추가`}
         className="image-studio"
-        busy={saving}
+        busy={saving || making}
         focusInput={false}
         onClose={onClose}
         onBack={onClose}
@@ -90,17 +85,18 @@ export function PlaceDialog({
               <ImageItemsForm kind="place" label="장소 설명" persona={persona} images={images} />
             </div>
             <div className="image-studio-bar">
-              <MakeButtons
-                images={images}
-                label={making ? '만드는 중…' : '이미지 생성'}
-                disabled={making || saving}
-                onMake={(via) => {
-                  setAsked(true);
-                  void run(
-                    window.threadsMedia.makePlaceCandidate({ personaId, via, items: items.place }),
-                  ).then(() => setAsked(false));
-                }}
-              />
+              <button
+                type="button"
+                className="image-studio-green"
+                disabled={saving || making}
+                onClick={() =>
+                  void make(() =>
+                    window.threadsMedia.makePlaceCandidate({ personaId, items: items.place }),
+                  )
+                }
+              >
+                이미지 생성
+              </button>
             </div>
           </div>
           <section className="image-studio-results">
@@ -115,36 +111,29 @@ export function PlaceDialog({
                 <ImageGrid
                   label="후보"
                   first={chosen?.id ?? null}
-                  slides={[
-                    ...places.map((place, index) => {
-                      const name = `후보 ${index + 1}`;
-                      const on = place === chosen;
-                      return {
-                        key: place.id,
-                        content: (
-                          <CandidateCard
-                            tall
-                            url={place.url}
-                            name={name}
-                            chosen={on}
-                            disabled={saving}
-                            fixed={saving}
-                            onChoose={() => {
-                              if (!on)
-                                edit(personaId, () => ({ placeId: place.id, placeName: null }));
-                            }}
-                            onInfo={() => setReading(place.description)}
-                            onDelete={() => setDeleting({ id: place.id, name })}
-                          />
-                        ),
-                      };
-                    }),
-                    ...placeJobs.map((job) => ({
-                      key: job.id,
-                      reveal: true,
-                      content: <ImageSkeleton tall />,
-                    })),
-                  ]}
+                  slides={places.map((place, index) => {
+                    const name = `후보 ${index + 1}`;
+                    const on = place === chosen;
+                    return {
+                      key: place.id,
+                      content: (
+                        <CandidateCard
+                          tall
+                          url={place.url}
+                          name={name}
+                          chosen={on}
+                          disabled={saving}
+                          fixed={saving || making}
+                          onChoose={() => {
+                            if (!on)
+                              edit(personaId, () => ({ placeId: place.id, placeName: null }));
+                          }}
+                          onInfo={() => setReading(place.description)}
+                          onDelete={() => setDeleting({ id: place.id, name })}
+                        />
+                      ),
+                    };
+                  })}
                 />
               )}
             </div>
@@ -166,13 +155,13 @@ export function PlaceDialog({
                   />
                 </label>
               )}
-              <button type="button" disabled={saving} onClick={onClose}>
+              <button type="button" disabled={saving || making} onClick={onClose}>
                 취소
               </button>
               <button
                 type="button"
                 className="primary"
-                disabled={saving || !chosen || !name.trim()}
+                disabled={saving || making || !chosen || !name.trim()}
                 onClick={() => void save()}
               >
                 {saving ? '저장 중…' : '저장'}

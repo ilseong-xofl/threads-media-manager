@@ -11,7 +11,10 @@ import {
   session,
   shell,
 } from 'electron';
+import { AI_CANCELLED, AI_WORK_CHANGED } from '../shared/ai-work';
 import { AUTH_STATE_CHANGED, type AppAuthState } from '../shared/service-auth';
+import { AiTexts } from './ai-text';
+import { AiWork } from './ai-work';
 import { EncryptedAuthTokenStore } from './auth-token-store';
 import { ServiceApiClient, ServiceApiError, serviceBaseUrl } from './service-api';
 import { MobilePublicationsController } from './mobile-publications';
@@ -91,6 +94,7 @@ import {
 } from './local-post';
 import { CaptionGenerator } from './caption-generator';
 import { CodexConnection } from './codex-connection';
+import { readCodexLimits } from './codex-limits';
 import { ContentGenerator, parseContentInput } from './content-generator';
 import {
   PostDraftDeleteController,
@@ -314,14 +318,26 @@ const draftDeletions: PostDraftDeleteController = new PostDraftDeleteController(
 const chatGpt: CodexConnection = new CodexConnection(
   join(app.getPath('userData'), 'codex'),
   undefined,
-  () => captions.active || content.active || dailyGenerator.active || imageStudio.subscribing,
+  () => content.active || aiWork.subscribing,
 );
-const dailyGenerator = new DailyGenerator(chatGpt);
+/** Everything AI makes for the daily board and the collection, one at a time (2026-12-08). */
+const aiWork: AiWork = new AiWork({
+  connection: chatGpt,
+  limits: (execution, signal) => readCodexLimits(execution, app.getVersion(), signal),
+  onChange: (event) => {
+    if (window && !window.webContents.isDestroyed())
+      window.webContents.send(AI_WORK_CHANGED, event);
+  },
+});
+const aiTexts = new AiTexts(aiWork, async (body, signal) =>
+  serviceClient.writeText(await serviceClient.getBusinessContext(), body, signal),
+);
+const dailyGenerator = new DailyGenerator(aiTexts);
 const captions = new CaptionGenerator(
   runtimeRoot,
   (root) => controller.refresh(root),
   aiContentEnabled,
-  chatGpt,
+  aiTexts,
   (accountId) => daily.persona(accountId),
 );
 /** An image ChatGPT made opens and has a usual size. */
@@ -651,7 +667,8 @@ const dailyStore = new DailyStore(app.getPath('userData'));
 /** The people, places and images of personas (2026-12-07). */
 const imageStudio: ImageStudio = new ImageStudio({
   client: serviceClient,
-  subscription: new SubscriptionImages(chatGpt, validGeneratedImage, app.getVersion()),
+  work: aiWork,
+  subscription: new SubscriptionImages(validGeneratedImage),
   userData: app.getPath('userData'),
   service: serviceOrigin ?? 'unconfigured',
   toJpeg: photoToJpeg,
@@ -774,6 +791,7 @@ function updateBusy(): boolean {
     threads.active ||
     daily.active ||
     imageStudio.active ||
+    aiWork.active ||
     mobilePublications?.active
   );
 }
@@ -814,11 +832,13 @@ function createWindow(): void {
     void localPosts.shutdown();
     // A reloaded page lost its open post dialog; its unsaved files are cleaned later.
     dailyMedia.reset();
+    aiWork.cancel();
   });
   window.webContents.on('render-process-gone', () => {
     rendererUpdateBlocked = true;
     void localPosts.shutdown();
     dailyMedia.reset();
+    aiWork.cancel();
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -855,7 +875,7 @@ function createWindow(): void {
           draftDeletions.active ||
           captions.active ||
           content.active ||
-          dailyGenerator.active ||
+          aiWork.active ||
           imageStudio.active ||
           chatGpt.active
         )) ||
@@ -874,7 +894,7 @@ function createWindow(): void {
       draftDeletions.shutdown(),
       captions.cancelAndWait(),
       content.cancelAndWait(),
-      dailyGenerator.cancelAndWait(),
+      aiWork.cancelAndWait(),
       imageStudio.cancelAndWait(),
       chatGpt.cancelAndWait(),
     ]).finally(() => {
@@ -1001,17 +1021,24 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
             if (args.length) throw new Error('Unexpected arguments');
             return serviceAccess.check();
           }
+          if (channel === IPC.answerAiWork) {
+            if (args.length !== 1) throw new Error('Invalid AI work answer');
+            aiWork.answer(args[0]);
+            return;
+          }
           if (
             mobilePublications.active &&
             [IPC.signIn, IPC.signOut, IPC.changePassword].some((c) => c === channel)
           )
             throw new Error('게시 대기 전송이 끝난 뒤 계정 작업을 진행하세요.');
+          // What AI makes ends with the login it was started in (2026-12-08).
+          if ([IPC.signIn, IPC.signOut, IPC.changePassword].some((c) => c === channel))
+            await aiWork.cancelAll(() => daily.generating);
           if (
             daily.active &&
             [IPC.signIn, IPC.signOut, IPC.changePassword].some((c) => c === channel)
           )
             throw new Error('일상 글 작업이 끝난 뒤 계정 작업을 진행하세요.');
-          // Images being made do not hold back a sign-in: they go to the employee who started them.
           if (channel === IPC.signIn || channel === IPC.changePassword) {
             if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'string')
               throw new Error('Invalid auth input');
@@ -1029,7 +1056,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
             if (managedAccountMutations > 0)
               throw new Error('계정 관리 작업이 끝난 뒤 로그아웃할 수 있습니다.');
             return mutateAuth(async () => {
-              // An image can take minutes; signing out stops it, as closing the app does.
+              // A photo can take long to save; signing out stops it, as closing the app does.
               await imageStudio.cancelAndWait();
               return serviceClient.signOut();
             });
@@ -1095,6 +1122,8 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
             const result = channel.startsWith('tmm:ments:')
               ? await handleMentRequest(channel, args, ments)
               : await handleImageRequest(channel, args, imageStudio);
+            // Signing in or out cancels too, and a cancelled work has nothing to tell.
+            if (result.problem?.code === AI_CANCELLED) return result;
             if (authMutation || requestAuthGeneration !== authGeneration)
               throw new Error('로그인이 변경되었습니다. 다시 시도해 주세요.');
             if (
@@ -1140,11 +1169,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
           if (channel.startsWith('tmm:chatgpt:')) {
             if (args.length) throw new Error('Unexpected arguments');
             if (channel === IPC.chatGptState) return chatGpt.state();
-            if (channel === IPC.loginChatGpt) {
-              const result = await chatGpt.login();
-              if (result.status === 'ok') imageStudio.resetWays();
-              return result;
-            }
+            if (channel === IPC.loginChatGpt) return chatGpt.login();
             if (channel === IPC.cancelChatGptLogin) return chatGpt.cancelLogin();
             if (channel === IPC.logoutChatGpt) return chatGpt.logout();
           }
@@ -1395,10 +1420,6 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
             }
             return result;
           }
-          if (channel === IPC.cancelCaption) {
-            captions.cancel();
-            return;
-          }
           if (channel === IPC.deleteMedia || channel === IPC.recoverDeletions) {
             if (!controller.root)
               return {
@@ -1485,9 +1506,19 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
                     message: '진행 중인 작업이 끝난 뒤 캡션을 생성하세요.',
                   },
                 };
-              return channel === IPC.generateCaption
-                ? captions.generate(controller.root, args[0])
-                : captions.generateComment(controller.root, args[0]);
+              const result =
+                channel === IPC.generateCaption
+                  ? await captions.generate(controller.root, args[0])
+                  : await captions.generateComment(controller.root, args[0]);
+              if (
+                !authMutation &&
+                result.status === 'error' &&
+                ['AUTH_REQUIRED', 'AUTH_CHANGED', 'SERVICE_UNAVAILABLE'].includes(
+                  result.problem.code,
+                )
+              )
+                await serviceAccess.check();
+              return result;
             }
             const result = await drafts.save(controller.root, args[0]);
             if (result.status === 'saved') controller.view = result.view;
@@ -1642,7 +1673,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
           draftDeletions.active ||
           captions.active ||
           content.active ||
-          dailyGenerator.active ||
+          aiWork.active ||
           imageStudio.active ||
           chatGpt.active
         )) ||
@@ -1661,7 +1692,7 @@ if (squirrelStartup || !app.requestSingleInstanceLock()) {
       draftDeletions.shutdown(),
       captions.shutdown(),
       content.shutdown(),
-      dailyGenerator.shutdown(),
+      aiWork.shutdown(),
       imageStudio.cancelAndWait(),
       chatGpt.shutdown(),
     ]).finally(() => {

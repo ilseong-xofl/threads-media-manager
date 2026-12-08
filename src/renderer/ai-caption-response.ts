@@ -38,7 +38,7 @@ function problem(value: Record<string, unknown>): Problem | null {
   const problem = value.problem;
   return Object.keys(problem).every((key) => ['code', 'message', 'source'].includes(key)) &&
     typeof problem.code === 'string' &&
-    /^[a-z][a-z0-9_]{0,63}$/.test(problem.code) &&
+    /^[a-z][a-z0-9_]{0,63}$/i.test(problem.code) &&
     typeof problem.message === 'string' &&
     problem.message.trim().length > 0 &&
     problem.message.length <= 2000 &&

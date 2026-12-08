@@ -4,32 +4,29 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DAILY_MEDIA_SCHEME } from '../shared/contracts';
 import {
-  currentWays,
   DESCRIBED_FIELDS,
   describedItems,
   FACE_HIDES,
   IMAGE_FIELDS,
-  IMAGE_JOB_LIMIT,
   IMAGE_SHOTS,
   IMAGE_TEXT_LIMIT,
   PERSON_GENDER,
   PERSON_ROLES,
   PLACE_NAME_LIMIT,
-  START_WAYS,
   type FaceHide,
   type ImageField,
   type ImageFormKind,
   type ImageItems,
-  type ImageJob,
   type ImageResult,
   type ImageStudioResult,
   type ImageStudioView,
-  type ImageVia,
-  type ImageWays,
   type PersonaImages,
   type PersonaImagesResult,
   type PersonView,
 } from '../shared/persona-images';
+import type { AiWorkName } from '../shared/ai-work';
+import type { AiJob, AiWork } from './ai-work';
+import type { CodexExecution } from './codex-connection';
 import { ViewError } from './collection';
 import { DailyMediaLibrary } from './daily-media';
 import type { DailyScope } from './daily-store';
@@ -47,12 +44,7 @@ import {
   type ServiceApiClient,
   type ServiceBusinessContext,
 } from './service-api';
-import {
-  SubscriptionLimitError,
-  type MadeImage,
-  type SubscriptionImages,
-  type SubscriptionPlan,
-} from './subscription-image';
+import type { MadeImage, SubscriptionImages, SubscriptionPlan } from './subscription-image';
 
 type Client = Pick<
   ServiceApiClient,
@@ -66,6 +58,8 @@ export interface ImageStudioOptions {
   client: Client;
   userData: string;
   service: string;
+  /** Makes the images, one work at a time. */
+  work: Pick<AiWork, 'start' | 'cancel'>;
   /** The employee's own ChatGPT. */
   subscription: Pick<SubscriptionImages, 'make'>;
   /** Writes a photo as the JPEG the server takes (`launchPhotoToJpeg`). */
@@ -134,11 +128,6 @@ interface Space {
   personaId: string;
   directory: string;
 }
-interface Job extends ImageJob {
-  space: Space;
-  via: ImageVia;
-  abort: AbortController;
-}
 /** The ids of this PC's photos that go with a request, by the name of their field. */
 type JobPhotos = Partial<Record<'front' | 'photo', string>>;
 interface SavedPhoto {
@@ -189,13 +178,6 @@ function input(value: unknown, keys: string[]): Record<string, unknown> & { pers
     return invalid();
   return value as Record<string, unknown> & { personaId: string };
 }
-/** Like `input`, for an image to be made, which also says what makes it. */
-function makeInput(value: unknown, keys: string[]): ReturnType<typeof input> & { via: ImageVia } {
-  const fields = input(value, ['via', ...keys]);
-  if (fields.via !== 'subscription' && fields.via !== 'api') return invalid();
-  return fields as ReturnType<typeof input> & { via: ImageVia };
-}
-
 interface FullScene {
   place: { id: string } | { text: string };
   hide: FaceHide;
@@ -274,11 +256,11 @@ const safeProblem = (error: unknown) =>
  * The people, places and images of personas (2026-12-07). What is being chosen stays on this PC,
  * under `image-studio/<employee>/<persona>/`, and the people and places every persona chooses from
  * under `people/` and `places/` beside it; what was saved is the server's, and its photos are held
- * in memory only. The employee's ChatGPT makes an image, or the server when staff ask it to;
- * nothing goes from one to the other by itself.
+ * in memory only. `AiWork` decides whether the employee's ChatGPT or the server makes an image.
  */
 export class ImageStudio {
-  private jobs: Job[] = [];
+  /** The persona an image is being made for. */
+  private making: string | null = null;
   /** Jobs and saves under way. */
   private readonly pending = new Set<Promise<unknown>>();
   /** The people and places being saved for a persona. */
@@ -297,8 +279,6 @@ export class ImageStudio {
   /** The people and places the server last listed. */
   private saved: PersonaImages[] = [];
   private listing: Promise<PersonaImages[]> | null = null;
-  /** What the last tries showed about the two ways to make an image. */
-  private lastWays: ImageWays = START_WAYS;
 
   constructor(private readonly options: ImageStudioOptions) {}
 
@@ -307,18 +287,7 @@ export class ImageStudio {
     return this.pending.size > 0;
   }
   busy(personaId: string): boolean {
-    return this.jobs.some((job) => job.space.personaId === personaId);
-  }
-  /** ChatGPT is making an image, so its login must not change. */
-  get subscribing(): boolean {
-    return this.jobs.some((job) => job.via === 'subscription');
-  }
-  /** Starts over as someone signs in to ChatGPT, whose limits are their own. */
-  resetWays(): void {
-    this.lastWays = START_WAYS;
-  }
-  private get ways(): ImageWays {
-    return currentWays(this.lastWays, this.now().getTime());
+    return this.making === personaId;
   }
   private now(): Date {
     return (this.options.now ?? (() => new Date()))();
@@ -367,12 +336,11 @@ export class ImageStudio {
     this.photos.clear();
     this.saved = [];
     this.listing = null;
-    this.resetWays();
   }
   /** Stops the images being made; what is already on this PC stays. */
   async cancelAndWait(): Promise<void> {
     this.closing.abort();
-    for (const job of this.jobs) job.abort.abort();
+    if (this.making) this.options.work.cancel();
     await Promise.allSettled([...this.pending]);
     this.closing = new AbortController();
   }
@@ -421,14 +389,14 @@ export class ImageStudio {
 
   makePersonCandidate(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, via, items: typed } = makeInput(value, ['items']);
+      const { personaId, items: typed } = input(value, ['items']);
       const items: ImageItems = {
         ...imageItems(IMAGE_FIELDS.person, typed),
         gender: PERSON_GENDER,
       };
       const space = this.space(context.ownerId, personaId, PEOPLE);
-      await this.personJob(space, via, { kind: 'person', target: null }, async (job) => {
-        const { id } = await this.make(context, job, 'person-candidates', { items });
+      await this.job(space, '이미지 생성', async (job) => {
+        const { id } = await this.make(context, space, job, 'person-candidates', { items });
         await this.update(space, (studio) => {
           studio.people.push({ id, description: describe('person', items) });
         });
@@ -437,23 +405,26 @@ export class ImageStudio {
   }
   makePersonViews(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, via, candidateId } = makeInput(value, ['candidateId']);
+      const { personaId, candidateId } = input(value, ['candidateId']);
       const space = this.space(context.ownerId, personaId, PEOPLE);
-      const kind = { kind: 'view', target: candidateId as string } as const;
-      await this.personJob(space, via, kind, async (job) => {
-        for (const view of ['side', 'face'] as const)
-          if (!(await this.person(space, candidateId))[view])
-            await this.makeView(await this.renewed(context), job, view);
+      await this.job(space, '이미지 생성', async (job) => {
+        const person = await this.person(space, candidateId);
+        const missing = (['side', 'face'] as const).filter((view) => !person[view]);
+        for (const [index, view] of missing.entries()) {
+          const part = missing.length > 1 ? `${index + 1}/${missing.length}` : undefined;
+          await this.makeView(context, space, job, candidateId, view, part);
+        }
       });
     });
   }
   remakePersonView(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, via, candidateId, view } = makeInput(value, ['candidateId', 'view']);
+      const { personaId, candidateId, view } = input(value, ['candidateId', 'view']);
       if (view !== 'side' && view !== 'face') return invalid();
       const space = this.space(context.ownerId, personaId, PEOPLE);
-      const kind = { kind: 'view', target: candidateId as string, view } as const;
-      await this.personJob(space, via, kind, (job) => this.makeView(context, job, view));
+      await this.job(space, '이미지 생성', (job) =>
+        this.makeView(context, space, job, candidateId, view),
+      );
     });
   }
   /** Takes a candidate off the list as the persona's person, and puts the one before it back. */
@@ -464,20 +435,20 @@ export class ImageStudio {
         else if (person.usedBy === space.personaId) delete person.usedBy;
     });
   }
-  /** The people are one list, so one of them or of their angles is made at a time. */
-  private personJob(...[space, via, kind, work]: Parameters<ImageStudio['job']>): Promise<void> {
-    if (this.making(space, 'person', 'view'))
-      return fail('image_busy', '만드는 중인 인물 사진이 끝난 뒤 시도해 주세요.');
-    return this.job(space, via, kind, work);
-  }
-  private async makeView(context: ServiceBusinessContext, job: Job, view: PersonView) {
-    const { space, target } = job;
-    const person = await this.person(space, target);
-    const { id } = await this.make(context, job, 'person-views', { view }, { front: person.id });
+  private async makeView(
+    context: ServiceBusinessContext,
+    space: Space,
+    job: AiJob,
+    candidateId: unknown,
+    view: PersonView,
+    part?: string,
+  ) {
+    const { id: front } = await this.person(space, candidateId);
+    const { id } = await this.make(context, space, job, 'person-views', { view }, { front }, part);
     await this.update(
       space,
       (studio) => {
-        const kept = studio.people.find((item) => item.id === target);
+        const kept = studio.people.find((item) => item.id === candidateId);
         if (kept) kept[view] = id;
       },
       id,
@@ -490,15 +461,6 @@ export class ImageStudio {
       const space = this.space(context.ownerId, personaId, PEOPLE);
       await this.update(space, (studio) => {
         this.assertNotSaving(candidateId);
-        if (
-          this.jobs.some(
-            (job) =>
-              job.space.directory === space.directory &&
-              job.kind === 'view' &&
-              job.target === candidateId,
-          )
-        )
-          fail('image_busy', '이 후보의 다른 각도를 다 만든 뒤 삭제해 주세요.');
         studio.people = studio.people.filter((person) => person.id !== candidateId);
       });
       this.announce(space);
@@ -523,9 +485,6 @@ export class ImageStudio {
       this.track(async () => {
         const { personaId, candidateId } = input(value, ['candidateId']);
         const space = this.space(context.ownerId, personaId, PEOPLE);
-        // A new angle replaces a photo that would be on its way to the server.
-        if (this.making(space, 'person', 'view'))
-          fail('image_busy', '만드는 중인 사진이 끝난 뒤 저장해 주세요.');
         await this.saving(candidateId, async () => {
           const { id, description, side, face } = await this.person(space, candidateId);
           if (!side || !face) return fail('image_views', '다른 각도를 먼저 만들어 주세요.');
@@ -544,13 +503,11 @@ export class ImageStudio {
 
   makePlaceCandidate(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, via, items: typed } = makeInput(value, ['items']);
+      const { personaId, items: typed } = input(value, ['items']);
       const items = imageItems(IMAGE_FIELDS.place, typed);
       const space = this.space(context.ownerId, personaId, PLACES);
-      if (this.making(space, 'place'))
-        fail('image_busy', '만드는 중인 장소 사진이 끝난 뒤 시도해 주세요.');
-      await this.job(space, via, { kind: 'place', target: null }, async (job) => {
-        const { id } = await this.make(context, job, 'place-candidates', { items });
+      await this.job(space, '이미지 생성', async (job) => {
+        const { id } = await this.make(context, space, job, 'place-candidates', { items });
         await this.update(space, (studio) => {
           studio.places.push({ id, description: describe('place', items) });
         });
@@ -619,7 +576,7 @@ export class ImageStudio {
   makeImage(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const air = isObject(value) && value.shot === 'air';
-      const fields = makeInput(value, [
+      const fields = input(value, [
         'shot',
         ...(air ? ['ground'] : ['place', 'hide', 'hideText']),
         'items',
@@ -632,9 +589,8 @@ export class ImageStudio {
       const taken = this.sceneItems(fields.personaId, scene);
       const description = describe('image', { ...taken, ...items });
       const space = this.space(context.ownerId, fields.personaId);
-      const kind = { kind: 'image', target: null } as const;
-      await this.job(space, fields.via, kind, async (job) => {
-        const made = await this.make(context, job, 'images', { ...scene, items });
+      await this.job(space, '이미지 생성', async (job) => {
+        const made = await this.make(context, space, job, 'images', { ...scene, items });
         await this.update(space, (studio) => {
           studio.images.push({ ...made, description });
         });
@@ -655,10 +611,10 @@ export class ImageStudio {
   }
   changePose(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
-      const { personaId, via, imageId } = makeInput(value, ['imageId']);
+      const { personaId, imageId } = input(value, ['imageId']);
       if (typeof imageId !== 'string') return invalid();
       const space = this.space(context.ownerId, personaId);
-      await this.job(space, via, { kind: 'image', target: imageId }, async (job) => {
+      await this.job(space, '포즈 변경', async (job) => {
         // A copy, so that the image can go to the trash meanwhile. Its readers go by the content,
         // not by the name.
         const photo = newId();
@@ -669,7 +625,7 @@ export class ImageStudio {
             await copyFile(this.file(space, image.id, image.ext), this.file(space, photo));
             return image;
           });
-          const made = await this.make(context, job, 'images', {}, { photo });
+          const made = await this.make(context, space, job, 'images', {}, { photo });
           const items = { ...describedItems('image', description), pose: '' };
           await this.update(space, (studio) => {
             studio.images.push({ ...made, description: describe('image', items) });
@@ -768,47 +724,28 @@ export class ImageStudio {
     const now = await this.options.client.getBusinessContext();
     return now.ownerId === context.ownerId
       ? now
-      : fail('AUTH_CHANGED', '로그인이 변경되었습니다. 다시 확인해 주세요.');
+      : Promise.reject(
+          new ServiceApiError('로그인이 변경되었습니다. 다시 확인해 주세요.', 'AUTH_CHANGED', 401),
+        );
   }
   private track<T>(work: () => Promise<T>): Promise<T> {
     const running = work().finally(() => this.pending.delete(running));
     this.pending.add(running);
     return running;
   }
-  /** Runs `work` as one of the employee's images being made, within the limit. */
-  private job(
-    space: Space,
-    via: ImageVia,
-    kind: Omit<ImageJob, 'id'>,
-    work: (job: Job) => Promise<void>,
-  ): Promise<void> {
-    const { api, until } = this.ways;
-    if (via === 'api' && !api) return fail('image_api_off', '지금은 내 구독으로 만들 수 있습니다.');
-    if (via === 'subscription' && until !== null) throw new SubscriptionLimitError(until);
-    if (this.running(space) >= IMAGE_JOB_LIMIT)
-      return fail(
-        'image_busy',
-        `이미지는 한 번에 ${IMAGE_JOB_LIMIT}장까지 만듭니다. 만드는 중인 이미지가 끝난 뒤 시도해 주세요.`,
-      );
-    const job: Job = { id: newId(), ...kind, space, via, abort: new AbortController() };
-    this.jobs.push(job);
-    this.announce(space);
-    return this.track(async () => {
-      try {
-        await work(job);
-      } finally {
-        this.jobs = this.jobs.filter((item) => item !== job);
-        this.announce(space);
-      }
-    });
-  }
-  private making(space: Space, ...kinds: ImageJob['kind'][]): boolean {
-    return this.jobs.some(
-      (job) => job.space.directory === space.directory && kinds.includes(job.kind),
+  /** Runs `work` as the one AI work. */
+  private job(space: Space, name: AiWorkName, work: (job: AiJob) => Promise<void>): Promise<void> {
+    return this.track(() =>
+      this.options.work.start('image', name, async (job) => {
+        this.making = space.personaId;
+        try {
+          await work(job);
+        } finally {
+          this.making = null;
+          this.announce(space);
+        }
+      }),
     );
-  }
-  private running(space: Space): number {
-    return this.jobs.filter((job) => job.space.partition === space.partition).length;
   }
   /**
    * Makes one image and writes it into the folder of the employee who asked for it, also when the
@@ -817,27 +754,42 @@ export class ImageStudio {
    */
   private async make(
     context: ServiceBusinessContext,
-    job: Job,
+    space: Space,
+    job: AiJob,
     operation: ImageOperation,
     body: Record<string, unknown>,
     photos: JobPhotos = {},
+    part?: string,
   ): Promise<{ id: string; ext: string }> {
-    const { space, abort } = job;
-    let image: MadeImage;
-    if (job.via === 'subscription')
-      image = await this.subscribed(context, job, operation, body, photos);
-    else {
-      const sent = { ...body };
-      for (const [field, id] of Object.entries(photos)) sent[field] = await this.encoded(space, id);
-      const bytes = await this.options.client.makeImage(
-        context,
-        operation,
-        space.personaId,
-        sent,
-        abort.signal,
-      );
-      image = { bytes, ext: 'jpg' };
-    }
+    const image = await job.make<MadeImage>(
+      {
+        // A try may come long after the last one, so each asks for the login again.
+        subscription: async (execution) =>
+          this.subscribed(
+            await this.renewed(context),
+            space,
+            execution,
+            job.signal,
+            operation,
+            body,
+            photos,
+          ),
+        api: async () => {
+          const sent = { ...body };
+          for (const [field, id] of Object.entries(photos))
+            sent[field] = await this.encoded(space, id);
+          const bytes = await this.options.client.makeImage(
+            await this.renewed(context),
+            operation,
+            space.personaId,
+            sent,
+            job.signal,
+          );
+          return { bytes, ext: 'jpg' };
+        },
+      },
+      part,
+    );
     const made = { id: newId(), ext: image.ext };
     const path = this.file(space, made.id, made.ext);
     await mkdir(space.directory, { recursive: true, mode: 0o700 });
@@ -852,57 +804,36 @@ export class ImageStudio {
     }
     return kept;
   }
-  /** Has the employee's ChatGPT make one image as the server words it, and notes how that went. */
+  /** Has the employee's ChatGPT make one image as the server words it. */
   private async subscribed(
     context: ServiceBusinessContext,
-    { space, abort: { signal } }: Job,
+    space: Space,
+    execution: CodexExecution,
+    signal: AbortSignal,
     operation: ImageOperation,
     body: Record<string, unknown>,
     photos: JobPhotos,
   ): Promise<MadeImage> {
-    const note = (change: (ways: ImageWays) => ImageWays) => {
-      if (space.partition === this.current) this.lastWays = change(this.ways);
-    };
     const planned = Object.fromEntries(Object.keys(photos).map((field) => [field, true]));
-    let raw: unknown;
-    try {
-      raw = await this.options.client.personaImageRequest(
+    const plan = imagePlan(
+      await this.options.client.personaImageRequest(
         context,
         'plan',
         space.personaId,
         { operation, input: { ...body, ...planned } },
         undefined,
         signal,
-      );
-    } catch (error) {
-      return signal.aborted
-        ? fail('IMAGE_CANCELLED', '이미지 만들기를 멈췄습니다.')
-        : Promise.reject(error);
-    }
-    const plan = imagePlan(raw);
+      ),
+    );
     const sources = plan.images.map((source) => {
       if ('url' in source) return () => this.download(source.url, signal);
       const id = photos[source.field] ?? unreadable();
       return () => readFile(this.file(space, id));
     });
-    try {
-      const image = await this.options.subscription.make(
-        plan,
-        () => Promise.all(sources.map((read) => read())),
-        signal,
-      );
-      // One that was begun before the limit was met says nothing about it.
-      note((ways) => (ways.until === null ? START_WAYS : ways));
-      return image;
-    } catch (error) {
-      if (error instanceof SubscriptionLimitError)
-        note(({ until }) => ({ until: error.until ?? until, api: true }));
-      else if (!(
-        error instanceof ViewError && ['IMAGE_REFUSED', 'IMAGE_CANCELLED'].includes(error.code)
-      ))
-        note((ways) => ({ ...ways, api: true }));
-      throw error;
-    }
+    const files = await Promise.all(sources.map((read) => read())).catch(() =>
+      fail('image_photos', '보낼 사진을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.'),
+    );
+    return this.options.subscription.make(execution, plan, files, signal);
   }
   private async person(space: Space, id: unknown) {
     return (await this.read(space)).people.find((item) => item.id === id) ?? gone();
@@ -1050,7 +981,9 @@ export class ImageStudio {
       await this.options.toJpeg(this.file(space, id), this.file(space, small));
       return (await readFile(this.file(space, small))).toString('base64');
     } finally {
-      await rm(this.file(space, small), { force: true });
+      // A virus scanner may hold the file for a moment; the photo is sent all the same.
+      const options = { recursive: true, force: true, maxRetries: 5 };
+      await rm(this.file(space, small), options).catch(() => {});
     }
   }
   private serial<T>(work: () => Promise<T>): Promise<T> {
@@ -1151,13 +1084,6 @@ export class ImageStudio {
         description,
         ...(mediaId ? { mediaId } : {}),
       })),
-      jobs: this.jobs
-        .filter(({ space }) =>
-          [own, shared, spots].some(({ directory }) => directory === space.directory),
-        )
-        .map(({ id, kind, target, view }) => ({ id, kind, target, ...(view ? { view } : {}) })),
-      running: this.running(own),
-      ways: this.ways,
     };
   }
 }

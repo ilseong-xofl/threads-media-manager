@@ -143,6 +143,12 @@ describe('Korean renderings and AI comment responses', () => {
     });
   });
 
+  it('passes on why the API did not write, whose codes are in capitals', () => {
+    const response = { status: 'error', problem: { code: 'AI_LIMIT', message: '한도 초과' } };
+    expect(parseAICaptionResponse(response)).toEqual(response);
+    expect(parseAICommentResponse(response)).toEqual(response);
+  });
+
   it.each([
     undefined,
     { status: 'generated', captions: ['a', 'b', 'c'] },
@@ -151,7 +157,7 @@ describe('Korean renderings and AI comment responses', () => {
     { status: 'generated', comments: ['a', 'b', ' '] },
     { status: 'generated', comments: ['a', 'b', 'c'], extra: true },
     { status: 'generated', comments: ['a', 'b', 'c'], translations: ['가'] },
-    { status: 'error', problem: { code: 'BAD', message: '대문자 코드' } },
+    { status: 'error', problem: { code: 'bad code', message: '빈칸이 있는 코드' } },
   ])('rejects malformed comment responses (%o)', (response) => {
     expect(() => parseAICommentResponse(response)).toThrow(
       'AI 댓글 응답 형식을 확인하지 못했습니다',

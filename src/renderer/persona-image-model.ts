@@ -1,13 +1,11 @@
 import type { DailyPersona } from '../shared/daily';
-import {
-  START_WAYS,
-  type FaceHide,
-  type ImageFormKind,
-  type ImageItems,
-  type ImageJob,
-  type ImageShot,
-  type ImageStudioView,
-  type PersonaImages,
+import type {
+  FaceHide,
+  ImageFormKind,
+  ImageItems,
+  ImageShot,
+  ImageStudioView,
+  PersonaImages,
 } from '../shared/persona-images';
 import asphalt from './assets/floor-asphalt.jpg';
 import crosswalk from './assets/floor-crosswalk.jpg';
@@ -152,19 +150,6 @@ export const FLOORS = [
   { name: '횡단보도', url: crosswalk },
 ];
 
-/** When the subscription works again: the time alone for today. */
-export function limitTime(until: number, now: number): string {
-  const date = new Date(until);
-  const time = date.toLocaleTimeString('ko-KR', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-  return date.toDateString() === new Date(now).toDateString()
-    ? time
-    : `${date.getMonth() + 1}월 ${date.getDate()}일 ${time}`;
-}
-
 /** What staff typed and chose for a persona's images, kept while the board is open. */
 export interface ImageDraft {
   items: Record<ImageFormKind, ImageItems>;
@@ -205,20 +190,11 @@ export const emptyImageStudio = (personaId: string): ImageStudioView => ({
   people: [],
   places: [],
   images: [],
-  jobs: [],
-  running: 0,
-  ways: START_WAYS,
 });
 
 /** A studio with the people and places of the one that arrived last: every persona shares them. */
 export function withShared(studio: ImageStudioView, last: ImageStudioView): ImageStudioView {
-  const shared = ({ kind }: ImageJob) => ['person', 'view', 'place'].includes(kind);
-  return {
-    ...studio,
-    people: last.people,
-    places: last.places,
-    jobs: [...studio.jobs.filter((job) => !shared(job)), ...last.jobs.filter(shared)],
-  };
+  return { ...studio, people: last.people, places: last.places };
 }
 
 export type PersonaImageState =

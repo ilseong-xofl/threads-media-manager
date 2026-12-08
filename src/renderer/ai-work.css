@@ -1,0 +1,124 @@
+/* What AI does now, over every other window (2026-12-08). */
+.ai-work {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  padding: 20px;
+  border: 0;
+  background: transparent;
+}
+.ai-work[open] {
+  display: grid;
+  place-items: center;
+}
+.ai-work:focus-visible {
+  outline: 0;
+}
+.ai-work::backdrop {
+  background: rgba(25, 32, 47, 0.62);
+  backdrop-filter: blur(3px);
+}
+.ai-work-card {
+  display: grid;
+  width: 420px;
+  justify-items: center;
+  gap: 14px;
+  padding: 34px 34px 26px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(18, 28, 48, 0.28);
+  text-align: center;
+  word-break: keep-all;
+}
+.ai-work-card h3 {
+  font-size: 19px;
+  letter-spacing: -0.4px;
+}
+.ai-work-card p {
+  color: #586476;
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+.ai-work-spinner {
+  width: 42px;
+  height: 42px;
+  border: 4px solid #e4e6f3;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: ai-work-spin 1s linear infinite;
+}
+.ai-work-spinner.is-api {
+  border-top-color: #d9772b;
+}
+@keyframes ai-work-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-work-spinner {
+    animation: none;
+  }
+}
+.ai-work-way {
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: #e3f1eb;
+  color: #2f6f5b;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.ai-work-way.is-api {
+  background: #fdeedd;
+  color: #9a4f12;
+}
+.ai-work-use {
+  width: 100%;
+  padding: 13px 15px 12px;
+  border-radius: 12px;
+  background: #f5f6fa;
+  color: #4b5667;
+  font-size: 12.5px;
+}
+.ai-work-use > div:first-child {
+  display: flex;
+  justify-content: space-between;
+}
+.ai-work-use b {
+  color: #17202e;
+}
+.ai-work-bar {
+  position: relative;
+  height: 7px;
+  margin-top: 9px;
+  border-radius: 9px;
+  background: #dfe3eb;
+}
+.ai-work-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 9px;
+  background: #2f6f5b;
+}
+.ai-work-bar.is-api i {
+  background: #d9772b;
+}
+/* Where the API takes over. */
+.ai-work-bar u {
+  position: absolute;
+  top: -4px;
+  width: 2px;
+  height: 15px;
+  background: #17202e;
+}
+.ai-work-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ai-work-actions button {
+  min-width: 110px;
+  min-height: 38px;
+}

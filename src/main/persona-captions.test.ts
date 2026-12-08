@@ -5,6 +5,8 @@ import { PassThrough } from 'node:stream';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CaptionLanguage, CollectionView, Post, PostDraft } from '../shared/contracts';
+import { AiTexts } from './ai-text';
+import { directWork } from './ai-work.fixture';
 import { ViewError } from './collection';
 import {
   CaptionGenerator,
@@ -114,7 +116,7 @@ function setup(
     '/synthetic-project',
     vi.fn().mockResolvedValue(initial),
     false,
-    undefined,
+    new AiTexts(directWork(), vi.fn()),
     lookup,
   );
   const cli = () => requests.find((request) => request.command !== 'synthetic-python')!;

@@ -25,7 +25,7 @@ vi.mock('./python', () => ({
 }));
 vi.mock('electron', () => ({
   contextBridge: { exposeInMainWorld: vi.fn() },
-  ipcRenderer: { invoke: vi.fn() },
+  ipcRenderer: { invoke: vi.fn(), on: vi.fn() },
 }));
 
 const root = '/synthetic-collection';

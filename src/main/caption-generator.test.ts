@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Attachment, CollectionView, Post } from '../shared/contracts';
-import type { CodexExecution } from './codex-connection';
+import { AiTexts } from './ai-text';
+import { directWork } from './ai-work.fixture';
 import {
   CaptionGenerator,
   captionArguments,
@@ -100,7 +101,7 @@ function setup(
     process.emit('close', 0);
   },
   initial: CollectionView = view(),
-  connection?: { execution(): Promise<CodexExecution> },
+  execution?: Parameters<typeof directWork>[0],
 ) {
   const requests: { args: string[]; stdin: string; cwd: string }[] = [];
   vi.mocked(spawn).mockImplementation(((
@@ -133,7 +134,12 @@ function setup(
   }) as unknown as typeof spawn);
   const refresh = vi.fn().mockResolvedValue(initial);
   return {
-    generator: new CaptionGenerator('/synthetic-project', refresh, false, connection),
+    generator: new CaptionGenerator(
+      '/synthetic-project',
+      refresh,
+      false,
+      new AiTexts(directWork(execution), vi.fn()),
+    ),
     requests,
     refresh,
   };
@@ -254,10 +260,10 @@ describe('caption generation boundaries', () => {
       args: ['-c', 'cli_auth_credentials_store="keyring"'],
       env: { CODEX_HOME: '/app/user-data/codex' },
     };
-    const managed = { execution: vi.fn().mockResolvedValue(execution) };
+    const managed = vi.fn().mockResolvedValue(execution);
     const { generator } = setup(undefined, undefined, managed);
     expect(await generator.generate(root, input)).toMatchObject({ status: 'generated' });
-    expect(managed.execution).toHaveBeenCalledOnce();
+    expect(managed).toHaveBeenCalledOnce();
     const [command, args, options] = vi.mocked(spawn).mock.calls[1];
     expect(command).toBe(execution.command);
     // Regression: placing these before exec returned 401 despite login status succeeding.
@@ -439,7 +445,7 @@ describe('caption generation boundaries', () => {
       status: 'error',
       problem: { code: 'caption_busy' },
     });
-    generator.cancel();
+    await generator.cancelAndWait();
     expect(await pending).toEqual({ status: 'cancelled' });
     expect(children[1].kill).toHaveBeenCalledWith('SIGTERM');
     expect(directories.every((directory) => !existsSync(directory))).toBe(true);
@@ -452,9 +458,11 @@ describe('caption generation boundaries', () => {
         new Promise((yes) => {
           resolve = yes;
         }),
+      false,
+      new AiTexts(directWork(), vi.fn()),
     );
     const pending = generator.generate(root, input);
-    generator.cancel();
+    void generator.cancelAndWait();
     resolve(view());
     expect(await pending).toEqual({ status: 'cancelled' });
     expect(spawn).not.toHaveBeenCalled();

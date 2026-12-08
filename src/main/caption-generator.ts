@@ -1,8 +1,7 @@
-import type { CodexConnection } from './codex-connection';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -14,13 +13,18 @@ import type {
   GeneratePostCommentInput,
   GeneratePostCommentResult,
   Post,
+  Problem,
 } from '../shared/contracts';
+import { AI_CANCELLED, type AiWorkName } from '../shared/ai-work';
 import { DAILY_TRANSLATION_LIMIT, dailyTextLength } from '../shared/daily';
 import { validPostDraft } from '../shared/post-draft';
+import type { AiTexts } from './ai-text';
+import type { AiJob } from './ai-work';
 import { ViewError } from './collection';
 import { validId } from './managed-threads-store';
 import { plainWording, wording } from './persona-voice';
 import { pythonCommand } from './python';
+import { ServiceApiError } from './service-api';
 
 export type CaptionGenerationInput = GenerateCaptionInput;
 const FRAMES_NOTE = "The attached image is a still taken from the post's video, not a photo.";
@@ -28,6 +32,7 @@ const MAX_SELECTED_MEDIA = 100;
 const OUTPUT_LIMIT = 512 * 1024;
 // Three 10,000-code-unit captions also fit when JSON escapes every character.
 const RESULT_LIMIT = 192 * 1024;
+const TIMEOUT = 180_000;
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -537,14 +542,13 @@ function suggestions(
 
 export class CaptionGenerator {
   private pending: Promise<GenerateCaptionResult | GeneratePostCommentResult> | null = null;
-  private job: ProcessJob | null = null;
-  private cancelled = false;
+  private job: AiJob | null = null;
   private closing = false;
   constructor(
     private projectRoot: string,
     private refresh: (root: string) => Promise<CollectionView>,
-    private includeAI = false,
-    private connection?: Pick<CodexConnection, 'execution'>,
+    private includeAI: boolean,
+    private ai: Pick<AiTexts, 'start' | 'write' | 'cancel'>,
     /** The persona of a managed account, read by the main process; null when it has none. */
     private personas?: (accountId: string) => Promise<Persona | null>,
   ) {}
@@ -553,14 +557,23 @@ export class CaptionGenerator {
   }
 
   generate(root: string, input: unknown): Promise<GenerateCaptionResult> {
-    return this.start(() => this.run(root, input));
+    return this.start('캡션 생성', (directory) => this.run(root, input, directory), {
+      code: 'caption_response',
+      message: '캡션 생성 결과를 확인하지 못했습니다. 다시 시도하세요.',
+    });
   }
   /** Follow-up comments for a saved post. One generation runs at a time, whichever kind. */
   generateComment(root: string, input: unknown): Promise<GeneratePostCommentResult> {
-    return this.start(() => this.runComment(root, input));
+    return this.start('댓글 생성', (directory) => this.runComment(root, input, directory), {
+      code: 'comment_response',
+      message: '댓글 생성 결과를 확인하지 못했습니다. 다시 시도하세요.',
+    });
   }
+  /** `work` gets its temporary folder from the function it is given, once it needs one. */
   private start<T extends GenerateCaptionResult | GeneratePostCommentResult>(
-    work: () => Promise<T>,
+    name: AiWorkName,
+    work: (directory: () => Promise<string>) => Promise<T>,
+    unknown: Problem,
   ): Promise<T> {
     if (this.active || this.closing)
       return Promise.resolve({
@@ -570,17 +583,44 @@ export class CaptionGenerator {
           message: '진행 중인 캡션 생성이 끝난 뒤 다시 시도하세요.',
         },
       } as T);
-    this.cancelled = false;
-    const pending = work().finally(() => {
-      this.pending = null;
-      this.job = null;
-    });
+    const pending = this.ai
+      .start(name, async (job) => {
+        this.job = job;
+        let directory: string | undefined;
+        try {
+          return await work(async () => {
+            directory = await mkdtemp(join(await realpath(tmpdir()), 'tmm-caption-'));
+            return directory;
+          });
+        } finally {
+          this.job = null;
+          if (directory)
+            await rm(directory, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
+        }
+      })
+      .catch((error: unknown): T => {
+        if (error instanceof ViewError && error.code === AI_CANCELLED)
+          return { status: 'cancelled' } as T;
+        const known = error instanceof ViewError || error instanceof ServiceApiError;
+        const { code, message } = known ? error : unknown;
+        return {
+          status: 'error',
+          // Preparation failures are worded for captions.
+          problem: {
+            code,
+            message: name === '댓글 생성' ? message.replaceAll('캡션', '댓글') : message,
+          },
+        } as T;
+      })
+      .finally(() => {
+        this.pending = null;
+      });
     this.pending = pending;
     return pending;
   }
 
   private check(): void {
-    if (this.cancelled) throw new ViewError('caption_cancelled', '캡션 생성을 취소했습니다.');
+    if (this.job?.signal.aborted) throw new ViewError('caption_cancelled', '취소했습니다.');
   }
 
   private async source(root: string, postKey: string): Promise<Post | undefined> {
@@ -637,7 +677,7 @@ export class CaptionGenerator {
     await writeFile(join(directory, '.owner'), token, { flag: 'wx', mode: 0o600 });
     this.check();
     const python = pythonCommand(this.projectRoot);
-    this.job = runProcess(
+    const job = runProcess(
       python.command,
       [
         ...python.prefix,
@@ -658,8 +698,8 @@ export class CaptionGenerator {
       120_000,
       false,
     );
-    const prepared: unknown = JSON.parse(await this.job.result);
-    this.job = null;
+    this.job?.signal.addEventListener('abort', job.cancel);
+    const prepared: unknown = JSON.parse(await job.result);
     this.check();
     if (
       object(prepared) &&
@@ -728,190 +768,112 @@ export class CaptionGenerator {
       return { images: [], frames: false };
     }
   }
-  /** Runs the CLI with the schema and stdin and returns what it wrote. */
-  private async ask(
-    directory: string,
-    schema: object,
-    args: (authArguments: readonly string[] | undefined) => string[],
-    stdin: object,
-  ): Promise<unknown> {
-    await writeFile(join(directory, 'schema.json'), JSON.stringify(schema), {
-      flag: 'wx',
-      mode: 0o600,
-    });
+  private async run(
+    root: string,
+    raw: unknown,
+    folder: () => Promise<string>,
+  ): Promise<GenerateCaptionResult> {
+    const input = parseCaptionInput(raw);
+    const post = await this.source(root, input.postKey);
+    const selected = this.selected(post, input.mediaIds);
+    if (!post || selected.some((item) => !item))
+      throw new ViewError(
+        'caption_source',
+        '선택한 미디어를 찾을 수 없습니다. 목록을 새로고침하세요.',
+      );
+    const imageIds = input.mediaIds.filter((_, index) => selected[index]?.kind === 'image');
+    const videoIds = input.mediaIds.filter((_, index) => selected[index]?.kind === 'video');
+    const persona = await this.persona(input.accountId);
     this.check();
-    const execution = await this.connection?.execution();
-    this.check();
-    this.job = runProcess(
-      execution?.command ?? codexCommand(),
-      args(execution?.args),
+    const directory = await folder();
+    const { images, frames } = await this.visuals(root, post, imageIds, videoIds, directory);
+    if (!images.length && !post.caption.trim())
+      throw new ViewError(
+        'caption_source_empty',
+        '원본 캡션이 없고 영상 화면도 준비하지 못해 AI 캡션을 만들 수 없습니다. 이미지를 함께 선택하세요.',
+      );
+    // A persona writes in its own language; without one the language chosen on screen is used.
+    // Whatever is not written in Korean comes with what it says in Korean.
+    const language = persona?.language ?? input.language;
+    const translated = language !== 'ko';
+    const { texts, translations } = await this.ai.write(this.job!, {
       directory,
-      JSON.stringify(stdin),
-      180_000,
-      true,
-      execution?.env,
-    );
-    await this.job.result;
-    this.job = null;
-    this.check();
-    const resultPath = join(directory, 'result.json');
-    const info = await lstat(resultPath);
-    if (!info.isFile() || info.nlink !== 1 || info.size > RESULT_LIMIT)
-      throw new Error('result limit');
-    return JSON.parse(await readFile(resultPath, 'utf8'));
-  }
-
-  private async run(root: string, raw: unknown): Promise<GenerateCaptionResult> {
-    let directory: string | undefined;
-    try {
-      const input = parseCaptionInput(raw);
-      const post = await this.source(root, input.postKey);
-      const selected = this.selected(post, input.mediaIds);
-      if (!post || selected.some((item) => !item))
-        throw new ViewError(
-          'caption_source',
-          '선택한 미디어를 찾을 수 없습니다. 목록을 새로고침하세요.',
-        );
-      const imageIds = input.mediaIds.filter((_, index) => selected[index]?.kind === 'image');
-      const videoIds = input.mediaIds.filter((_, index) => selected[index]?.kind === 'video');
-      const persona = await this.persona(input.accountId);
-      this.check();
-      directory = await mkdtemp(join(await realpath(tmpdir()), 'tmm-caption-'));
-      const { images, frames } = await this.visuals(root, post, imageIds, videoIds, directory);
-      if (!images.length && !post.caption.trim())
-        throw new ViewError(
-          'caption_source_empty',
-          '원본 캡션이 없고 영상 화면도 준비하지 못해 AI 캡션을 만들 수 없습니다. 이미지를 함께 선택하세요.',
-        );
-      // A persona writes in its own language; without one the language chosen on screen is used.
-      // Whatever is not written in Korean comes with what it says in Korean.
-      const language = persona?.language ?? input.language;
-      const translated = language !== 'ko';
-      const result = await this.ask(
-        directory,
-        suggestionSchema('captions', translated, 10_000),
-        (authArguments) =>
-          captionArguments(
-            directory!,
-            images,
-            language,
-            authArguments,
-            persona ? personaCaptionPrompt(language) : plainCaptionPrompt(language),
-          ),
-        {
-          sourceCaption: post.caption,
-          ...(persona ? { persona: { name: persona.name, description: persona.description } } : {}),
-          ...(frames ? { mediaNote: FRAMES_NOTE } : {}),
-        },
-      );
+      images,
+      instructions: persona ? personaCaptionPrompt(language) : plainCaptionPrompt(language),
+      stdin: {
+        sourceCaption: post.caption,
+        ...(persona ? { persona: { name: persona.name, description: persona.description } } : {}),
+        ...(frames ? { mediaNote: FRAMES_NOTE } : {}),
+      },
+      schema: suggestionSchema('captions', translated, 10_000),
+      timeout: TIMEOUT,
+      limit: RESULT_LIMIT,
       // A caption goes to a phone as it is, so it must fit one post.
-      const { texts, translations } = suggestions(result, 'captions', translated, 500);
-      return { status: 'generated', captions: texts, ...(translations ? { translations } : {}) };
-    } catch (error) {
-      if (this.cancelled || (error instanceof ViewError && error.code === 'caption_cancelled'))
-        return { status: 'cancelled' };
-      return {
-        status: 'error',
-        problem:
-          error instanceof ViewError
-            ? { code: error.code, message: error.message }
-            : {
-                code: 'caption_response',
-                message: '캡션 생성 결과를 확인하지 못했습니다. 다시 시도하세요.',
-              },
-      };
-    } finally {
-      this.job = null;
-      if (directory)
-        await rm(directory, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
-    }
+      parse: (result) => suggestions(result, 'captions', translated, 500),
+    });
+    return { status: 'generated', captions: texts, ...(translations ? { translations } : {}) };
   }
 
-  private async runComment(root: string, raw: unknown): Promise<GeneratePostCommentResult> {
-    let directory: string | undefined;
-    try {
-      const input = parseCommentInput(raw);
-      const post = await this.source(root, input.postKey);
-      if (!post || !validPostDraft(post.draft))
-        throw new ViewError('comment_draft_missing', '게시글을 등록한 뒤 댓글을 생성하세요.');
-      const draft = post.draft;
-      // Everything is read here, from the saved post, not taken from the screen.
-      const chosen = this.selected(post, draft.mediaIds);
-      const imageIds = draft.mediaIds.filter((_, index) => chosen[index]?.kind === 'image');
-      const videoIds = draft.mediaIds.filter((_, index) => chosen[index]?.kind === 'video');
-      if (!draft.caption.trim() && !post.caption.trim() && !imageIds.length && !videoIds.length)
-        throw new ViewError(
-          'comment_source',
-          '댓글을 만들 내용이 없습니다. 캡션을 먼저 저장하세요.',
-        );
-      const persona = await this.persona(input.accountId);
-      this.check();
-      directory = await mkdtemp(join(await realpath(tmpdir()), 'tmm-caption-'));
-      const { images, frames } = await this.visuals(root, post, imageIds, videoIds, directory);
-      if (!draft.caption.trim() && !post.caption.trim() && !images.length)
-        throw new ViewError(
-          'comment_source',
-          '댓글을 만들 내용이 없습니다. 캡션을 먼저 저장하세요.',
-        );
-      const language = persona?.language ?? commentLanguage(draft.caption, post.caption);
-      const translated = !!language && language !== 'ko';
-      const result = await this.ask(
-        directory,
-        suggestionSchema('comments', translated, 2000),
-        (authArguments) =>
-          captionArguments(
-            directory!,
-            images,
-            language ?? undefined,
-            authArguments,
-            commentPrompt(language, !!persona),
-          ),
-        {
-          savedCaption: draft.caption,
-          sourceCaption: post.caption,
-          ...(persona ? { persona: { name: persona.name, description: persona.description } } : {}),
-          ...(frames ? { mediaNote: FRAMES_NOTE } : {}),
-        },
-      );
-      const { texts, translations } = suggestions(result, 'comments', translated, 500);
-      // The link is pasted by the user; a comment and its link share one 500-character post.
-      const link = post.comment?.link ?? '';
-      if (
-        texts.some(
-          (text) =>
-            /https?:\/\/|www\./i.test(text) ||
-            (link && dailyTextLength(text) + 1 + dailyTextLength(link) > 500),
+  private async runComment(
+    root: string,
+    raw: unknown,
+    folder: () => Promise<string>,
+  ): Promise<GeneratePostCommentResult> {
+    const input = parseCommentInput(raw);
+    const post = await this.source(root, input.postKey);
+    if (!post || !validPostDraft(post.draft))
+      throw new ViewError('comment_draft_missing', '게시글을 등록한 뒤 댓글을 생성하세요.');
+    const draft = post.draft;
+    // Everything is read here, from the saved post, not taken from the screen.
+    const chosen = this.selected(post, draft.mediaIds);
+    const imageIds = draft.mediaIds.filter((_, index) => chosen[index]?.kind === 'image');
+    const videoIds = draft.mediaIds.filter((_, index) => chosen[index]?.kind === 'video');
+    if (!draft.caption.trim() && !post.caption.trim() && !imageIds.length && !videoIds.length)
+      throw new ViewError('comment_source', '댓글을 만들 내용이 없습니다. 캡션을 먼저 저장하세요.');
+    const persona = await this.persona(input.accountId);
+    this.check();
+    const directory = await folder();
+    const { images, frames } = await this.visuals(root, post, imageIds, videoIds, directory);
+    if (!draft.caption.trim() && !post.caption.trim() && !images.length)
+      throw new ViewError('comment_source', '댓글을 만들 내용이 없습니다. 캡션을 먼저 저장하세요.');
+    const language = persona?.language ?? commentLanguage(draft.caption, post.caption);
+    const translated = !!language && language !== 'ko';
+    const { texts, translations } = await this.ai.write(this.job!, {
+      directory,
+      images,
+      instructions: commentPrompt(language, !!persona),
+      stdin: {
+        savedCaption: draft.caption,
+        sourceCaption: post.caption,
+        ...(persona ? { persona: { name: persona.name, description: persona.description } } : {}),
+        ...(frames ? { mediaNote: FRAMES_NOTE } : {}),
+      },
+      schema: suggestionSchema('comments', translated, 2000),
+      timeout: TIMEOUT,
+      limit: RESULT_LIMIT,
+      parse: (result) => {
+        const written = suggestions(result, 'comments', translated, 500);
+        // The link is pasted by the user; a comment and its link share one 500-character post.
+        const link = post.comment?.link ?? '';
+        if (
+          written.texts.some(
+            (text) =>
+              /https?:\/\/|www\./i.test(text) ||
+              (link && dailyTextLength(text) + 1 + dailyTextLength(link) > 500),
+          )
         )
-      )
-        throw new ViewError(
-          'comment_response',
-          '댓글 제안에 링크가 들어 있거나 저장한 링크와 합쳐 너무 깁니다. 다시 생성해 주세요.',
-        );
-      return { status: 'generated', comments: texts, ...(translations ? { translations } : {}) };
-    } catch (error) {
-      if (this.cancelled || (error instanceof ViewError && error.code === 'caption_cancelled'))
-        return { status: 'cancelled' };
-      return {
-        status: 'error',
-        problem:
-          error instanceof ViewError
-            ? // Process failures are worded for captions; this one is about a comment.
-              { code: error.code, message: error.message.replaceAll('캡션', '댓글') }
-            : {
-                code: 'comment_response',
-                message: '댓글 생성 결과를 확인하지 못했습니다. 다시 시도하세요.',
-              },
-      };
-    } finally {
-      this.job = null;
-      if (directory)
-        await rm(directory, { recursive: true, force: true, maxRetries: 2 }).catch(() => {});
-    }
+          throw new ViewError(
+            'comment_response',
+            '댓글 제안에 링크가 들어 있거나 저장한 링크와 합쳐 너무 깁니다. 다시 생성해 주세요.',
+          );
+        return written;
+      },
+    });
+    return { status: 'generated', comments: texts, ...(translations ? { translations } : {}) };
   }
 
-  cancel(): void {
-    this.cancelled = true;
-    this.job?.cancel();
+  private cancel(): void {
+    if (this.active) this.ai.cancel();
   }
   async cancelAndWait(): Promise<void> {
     this.cancel();

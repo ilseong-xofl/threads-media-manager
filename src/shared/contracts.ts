@@ -1,6 +1,7 @@
 import type { AppAuthState } from './service-auth';
 import type { ThreadsApiMethods } from './threads-api';
 import type { ManagedThreadsMethods } from './managed-threads';
+import type { AiWorkMethods } from './ai-work';
 import type { DailyMethods } from './daily';
 import type { MentMethods } from './ments';
 import type { PersonaImageMethods } from './persona-images';
@@ -111,7 +112,7 @@ export const IPC = {
   deletePostDraft: 'tmm:post:draft-delete',
   exportPostDraft: 'tmm:post:draft-export',
   generateCaption: 'tmm:caption:generate',
-  cancelCaption: 'tmm:caption:cancel',
+  answerAiWork: 'tmm:ai-work:answer',
   generateContent: 'tmm:content:generate',
   loadContent: 'tmm:content:load',
   revealContent: 'tmm:content:reveal',
@@ -349,7 +350,8 @@ export interface ThreadsMediaApi
     MobilePublicationMethods,
     DailyMethods,
     MentMethods,
-    PersonaImageMethods {
+    PersonaImageMethods,
+    AiWorkMethods {
   getMobilePublicationStatuses(): Promise<MobilePublicationStatusesResult>;
   getAuthState(): Promise<AppAuthState>;
   signIn(accountId: string, password: string): Promise<AppAuthState>;
@@ -398,7 +400,6 @@ export interface ThreadsMediaApi
   deletePostDraft(input: PostDraftActionInput): Promise<DeletePostDraftResult>;
   exportPostDraft(input: PostDraftActionInput): Promise<PostExportResult>;
   generateCaption(input: GenerateCaptionInput): Promise<GenerateCaptionResult>;
-  cancelCaption(): Promise<void>;
   generateContent(input: GenerateContentInput): Promise<GenerateContentResult>;
   loadContent(input: { postKey: string }): Promise<GenerateContentResult>;
   revealContent(input: { postKey: string }): Promise<PostLinkResult>;

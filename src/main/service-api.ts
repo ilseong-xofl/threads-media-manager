@@ -5,6 +5,7 @@ import {
   serviceEmailFromId,
   type AppAuthState,
 } from '../shared/service-auth';
+import type { AiTextBody } from './ai-text';
 import type { AuthTokenStore } from './auth-token-store';
 
 export class ServiceApiError extends Error {
@@ -65,8 +66,8 @@ function accessState(value: unknown): AppAuthState {
 }
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-/** OpenAI 150s < proxy 180s < this, which also covers the image's bytes. */
-const IMAGE_TIMEOUT = 190_000;
+/** OpenAI 150s < proxy 180s < this, which also covers the bytes of the answer. */
+const AI_TIMEOUT = 190_000;
 /** Why a persona's image, person or place could not be made or saved (2026-12-07). */
 const imageMessages: Record<string, string> = {
   IMAGE_NOT_CONFIGURED: '서버에 이미지 생성 설정이 없습니다. 관리자에게 확인해 주세요.',
@@ -80,6 +81,15 @@ const imageMessages: Record<string, string> = {
   STORAGE_NOT_CONFIGURED: '서버의 파일 업로드 설정이 꺼져 있습니다. 관리자에게 확인해 주세요.',
   S3_NOT_CONFIGURED: '서버의 파일 업로드 설정이 꺼져 있습니다. 관리자에게 확인해 주세요.',
   PERSONA_NOT_FOUND: '서버에서 페르소나를 찾지 못했습니다. 일상 화면을 확인해 주세요.',
+};
+/** Why the server could not write a text (2026-12-08). */
+const textMessages: Record<string, string> = {
+  AI_NOT_CONFIGURED: '서버에 AI 설정이 없습니다. 관리자에게 확인해 주세요.',
+  AI_REFUSED: 'AI의 안전 기준 때문에 글을 쓰지 못했습니다. 내용을 바꿔 주세요.',
+  AI_LIMIT: 'API 사용 한도에 걸렸습니다. 잠시 후 시도하고, 계속되면 관리자에게 확인해 주세요.',
+  AI_TIMEOUT: '글을 쓰는 시간이 너무 길어 멈췄습니다. 잠시 후 시도해 주세요.',
+  AI_FAILED: 'API로 글을 쓰지 못했습니다. 잠시 후 시도해 주세요.',
+  AI_UNAVAILABLE: 'API로 글을 쓰려면 서버 업데이트가 필요합니다. 관리자에게 확인해 주세요.',
 };
 export type PersonaImageOperation =
   'list' | 'plan' | 'uploads' | 'person' | 'place' | 'delete-place';
@@ -766,8 +776,16 @@ export class ServiceApiClient {
     this.assertBusinessContext(context);
     return result;
   }
-  /** What a failed persona image call means; `fallback` words one without a reason of its own. */
-  private async imageFailure(response: Response, fallback: string): Promise<ServiceApiError> {
+  /**
+   * What a failed persona image or AI text call means; `fallback` words one without a reason of
+   * its own.
+   */
+  private async aiFailure(
+    response: Response,
+    fallback: string,
+    kind: 'IMAGE' | 'AI' = 'IMAGE',
+  ): Promise<ServiceApiError> {
+    const messages = kind === 'IMAGE' ? imageMessages : textMessages;
     const failure: unknown = await response.json().catch(() => null);
     const given =
       object(failure) &&
@@ -783,13 +801,13 @@ export class ServiceApiClient {
     // its own 504 page; neither carries a code of ours.
     const code =
       given === 'MIGRATION_REQUIRED' || (status === 404 && !given)
-        ? 'IMAGE_UNAVAILABLE'
+        ? `${kind}_UNAVAILABLE`
         : status === 504 && !given
-          ? 'IMAGE_TIMEOUT'
-          : (given ?? 'IMAGE_REQUEST_FAILED');
-    if (status >= 500 && !Object.hasOwn(imageMessages, code))
+          ? `${kind}_TIMEOUT`
+          : (given ?? `${kind}_REQUEST_FAILED`);
+    if (status >= 500 && !Object.hasOwn(messages, code))
       return new ServiceApiError('서비스에 연결할 수 없습니다.', 'SERVICE_UNAVAILABLE', status);
-    return new ServiceApiError(imageMessages[code] ?? fallback, code, status);
+    return new ServiceApiError(messages[code] ?? fallback, code, status);
   }
   /**
    * The people and places the server keeps for the signed-in user's personas, on fixed paths
@@ -842,7 +860,7 @@ export class ServiceApiClient {
         this.pending = undefined;
         await this.tokenStore.clear();
       }
-      throw await this.imageFailure(
+      throw await this.aiFailure(
         response,
         operation === 'list'
           ? '인물·장소를 불러오지 못했습니다.'
@@ -860,7 +878,6 @@ export class ServiceApiClient {
   /**
    * Makes one image on the server and returns its JPEG bytes (2026-12-07). A login that only has to
    * be checked again meanwhile does not drop the image: the caller keeps it for `context.ownerId`.
-   * The time limit covers the bytes too, unlike `request`.
    */
   async makeImage(
     context: ServiceBusinessContext,
@@ -870,21 +887,59 @@ export class ServiceApiClient {
     signal: AbortSignal,
   ): Promise<Buffer> {
     this.assertBusinessContext(context);
+    if (!IMAGE_OPERATIONS.includes(operation) || !UUID.test(personaId))
+      throw new ServiceApiError('이미지 정보를 확인하세요.', 'VALIDATION_FAILED', 400);
+    const path = `/api/v1/personas/${personaId}/${operation}`;
+    return this.askAi(context, 'IMAGE', path, body, signal, async (response) => {
+      const image = Buffer.from(await response.arrayBuffer());
+      if (
+        !response.headers.get('content-type')?.startsWith('image/jpeg') ||
+        image.subarray(0, 3).toString('hex') !== 'ffd8ff'
+      )
+        throw new ServiceApiError('서버가 보낸 이미지를 열 수 없습니다.', 'INVALID_RESPONSE', 502);
+      return image;
+    });
+  }
+  /** Has the server write one text and returns its `result`, which the caller checks (2026-12-08). */
+  async writeText(
+    context: ServiceBusinessContext,
+    body: AiTextBody,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    this.assertBusinessContext(context);
+    return this.askAi(context, 'AI', '/api/v1/ai-texts', body, signal, async (response) => {
+      const answer = await response.json().catch((error: unknown) => {
+        if (error instanceof SyntaxError) return null;
+        throw error;
+      });
+      if (!object(answer) || !object(answer.result))
+        throw new ServiceApiError('서비스 응답을 확인하지 못했습니다.', 'INVALID_RESPONSE', 502);
+      return answer.result;
+    });
+  }
+  /** One slow request to the server's AI. The time limit covers the answer too, unlike `request`. */
+  private async askAi<T>(
+    context: ServiceBusinessContext,
+    kind: 'IMAGE' | 'AI',
+    path: string,
+    body: object,
+    signal: AbortSignal,
+    read: (response: Response) => Promise<T>,
+  ): Promise<T> {
     const saved = this.businessContexts.get(context)!;
     if ((await this.tokenStore.read()) !== saved.token)
       throw new ServiceApiError('로그인이 변경되었습니다.', 'AUTH_CHANGED', 401);
     this.assertBusinessContext(context);
-    if (!IMAGE_OPERATIONS.includes(operation) || !UUID.test(personaId))
-      throw new ServiceApiError('이미지 정보를 확인하세요.', 'VALIDATION_FAILED', 400);
+    const messages = kind === 'IMAGE' ? imageMessages : textMessages;
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), IMAGE_TIMEOUT);
+    const timer = setTimeout(() => timeout.abort(), AI_TIMEOUT);
     try {
       const response = await this.request(
-        `/api/v1/personas/${personaId}/${operation}`,
+        path,
         'POST',
         saved.token,
         body,
-        IMAGE_TIMEOUT,
+        AI_TIMEOUT,
         AbortSignal.any([timeout.signal, signal]),
       );
       if (!response.ok) {
@@ -894,23 +949,17 @@ export class ServiceApiClient {
           this.pending = undefined;
           await this.tokenStore.clear();
         }
-        throw await this.imageFailure(response, imageMessages.IMAGE_FAILED);
+        throw await this.aiFailure(response, messages[`${kind}_FAILED`], kind);
       }
-      const image = Buffer.from(await response.arrayBuffer());
-      if (
-        !response.headers.get('content-type')?.startsWith('image/jpeg') ||
-        image.subarray(0, 3).toString('hex') !== 'ffd8ff'
-      )
-        throw new ServiceApiError('서버가 보낸 이미지를 열 수 없습니다.', 'INVALID_RESPONSE', 502);
-      return image;
+      return await read(response);
     } catch (error) {
       if (signal.aborted)
-        throw new ServiceApiError('이미지 만들기를 멈췄습니다.', 'IMAGE_CANCELLED', 499);
+        throw new ServiceApiError('AI 작업을 멈췄습니다.', `${kind}_CANCELLED`, 499);
       if (timeout.signal.aborted)
-        throw new ServiceApiError(imageMessages.IMAGE_TIMEOUT, 'IMAGE_TIMEOUT', 504);
+        throw new ServiceApiError(messages[`${kind}_TIMEOUT`], `${kind}_TIMEOUT`, 504);
       if (error instanceof ServiceApiError) throw error;
       throw new ServiceApiError(
-        '연결이 끊겨 이미지를 받지 못했습니다. 인터넷 연결을 확인하고 시도해 주세요.',
+        `연결이 끊겨 ${kind === 'IMAGE' ? '이미지를' : '글을'} 받지 못했습니다. 인터넷 연결을 확인하고 시도해 주세요.`,
         'SERVICE_UNAVAILABLE',
         503,
       );

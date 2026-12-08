@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DailyPersona } from '../shared/daily';
-import { PERSON_ROLE_LABELS, type ImageVia, type PersonView } from '../shared/persona-images';
+import { PERSON_ROLE_LABELS, type PersonView } from '../shared/persona-images';
 import { ImageItemsForm } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
 import {
@@ -8,9 +8,7 @@ import {
   CandidateDeleteDialog,
   ImageDetailDialog,
   ImageGrid,
-  ImageSkeleton,
-  MakeButtons,
-  RemakeButtons,
+  RemakeButton,
   StudioPhoto,
 } from './persona-image-parts';
 import type { PersonaImagesState } from './use-persona-images';
@@ -34,8 +32,7 @@ export function PersonDialog({
   onClose(): void;
 }) {
   const personaId = persona.id;
-  const { open, run, edit } = images;
-  const [asked, setAsked] = useState(false);
+  const { open, run, make, making, edit } = images;
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   /** The candidate [삭제] asks about; it keeps its name once it is gone from the list. */
@@ -49,32 +46,12 @@ export function PersonDialog({
       edit(personaId, ({ items }) => ({ personId: null, items: { ...items, person: {} } }));
   }, [open, edit, personaId]);
   const draft = images.draft(personaId);
-  const { people, jobs } = images.studio(personaId);
-  const personJobs = jobs.filter((job) => job.kind === 'person');
-  const viewJob = jobs.find((job) => job.kind === 'view');
-  const making = asked || personJobs.length > 0 || !!viewJob;
-  // While angles are made the person they belong to is chosen, and stays so after.
-  const viewed = viewJob?.target;
-  useEffect(() => {
-    if (viewed) edit(personaId, () => ({ personId: viewed }));
-  }, [edit, personaId, viewed]);
-  const chosenId = viewed ?? draft.personId;
+  const { people } = images.studio(personaId);
   // The first one until staff press another.
-  const chosen = people.find((person) => person.id === chosenId) ?? people[0];
+  const chosen = people.find((person) => person.id === draft.personId) ?? people[0];
   const number = (id: string) => people.findIndex((person) => person.id === id) + 1;
-  const total = people.length + personJobs.length;
+  const total = people.length;
   const complete = !!chosen && VIEWS.every((view) => chosen.views[view]);
-  async function make(action: Parameters<typeof run>[0]) {
-    setAsked(true);
-    await run(action);
-    setAsked(false);
-  }
-  /** Draws an angle that came out wrong once more. */
-  function remake(view: PersonView, via: ImageVia) {
-    if (!chosen) return;
-    const candidateId = chosen.id;
-    void make(window.threadsMedia.remakePersonView({ personaId, via, candidateId, view }));
-  }
   async function save() {
     if (!chosen) return;
     setSaving(true);
@@ -95,7 +72,7 @@ export function PersonDialog({
       <ManagedThreadsActionDialog
         title={`${persona.name} · 인물 정하기`}
         className="image-studio"
-        busy={saving}
+        busy={saving || making}
         focusInput={false}
         onClose={onClose}
         onBack={again ? onClose : undefined}
@@ -106,15 +83,21 @@ export function PersonDialog({
               <ImageItemsForm kind="person" label="인물 설명" persona={persona} images={images} />
             </div>
             <div className="image-studio-bar">
-              <MakeButtons
-                images={images}
-                label={personJobs.length > 0 ? '만드는 중…' : '이미지 생성'}
-                disabled={making || saving}
-                onMake={(via) => {
-                  const items = draft.items.person;
-                  void make(window.threadsMedia.makePersonCandidate({ personaId, via, items }));
-                }}
-              />
+              <button
+                type="button"
+                className="image-studio-green"
+                disabled={saving || making}
+                onClick={() =>
+                  void make(() =>
+                    window.threadsMedia.makePersonCandidate({
+                      personaId,
+                      items: draft.items.person,
+                    }),
+                  )
+                }
+              >
+                이미지 생성
+              </button>
             </div>
           </div>
           <section className="image-studio-results">
@@ -131,31 +114,24 @@ export function PersonDialog({
                     label="후보"
                     columns={2}
                     first={chosen?.id ?? null}
-                    slides={[
-                      ...people.map((person) => {
-                        const name = `후보 ${number(person.id)}`;
-                        return {
-                          key: person.id,
-                          content: (
-                            <CandidateCard
-                              url={person.url}
-                              name={name}
-                              chosen={person === chosen}
-                              disabled={saving || (!!viewJob && person !== chosen)}
-                              fixed={saving || viewJob?.target === person.id}
-                              onChoose={() => edit(personaId, () => ({ personId: person.id }))}
-                              onInfo={() => setReading(person.description)}
-                              onDelete={() => setDeleting({ id: person.id, name })}
-                            />
-                          ),
-                        };
-                      }),
-                      ...personJobs.map((job) => ({
-                        key: job.id,
-                        reveal: true,
-                        content: <ImageSkeleton />,
-                      })),
-                    ]}
+                    slides={people.map((person) => {
+                      const name = `후보 ${number(person.id)}`;
+                      return {
+                        key: person.id,
+                        content: (
+                          <CandidateCard
+                            url={person.url}
+                            name={name}
+                            chosen={person === chosen}
+                            disabled={saving}
+                            fixed={saving || making}
+                            onChoose={() => edit(personaId, () => ({ personId: person.id }))}
+                            onInfo={() => setReading(person.description)}
+                            onDelete={() => setDeleting({ id: person.id, name })}
+                          />
+                        ),
+                      };
+                    })}
                   />
                 )}
               </div>
@@ -169,22 +145,25 @@ export function PersonDialog({
                     {VIEWS.map((view) => {
                       const url = chosen?.views[view];
                       const label = PERSON_ROLE_LABELS[view];
-                      // A job without an angle makes the ones still missing.
-                      const pending = viewJob && (viewJob.view ? viewJob.view === view : !url);
                       return (
                         <div key={view}>
-                          {pending ? (
-                            <ImageSkeleton />
-                          ) : url ? (
+                          {url ? (
                             <div className="persona-image-shot">
                               <StudioPhoto url={url} alt={label} />
-                              <RemakeButtons
+                              <RemakeButton
                                 icon
-                                images={images}
                                 name={label}
                                 action="재생성"
-                                disabled={making || saving}
-                                onMake={(via) => remake(view, via)}
+                                disabled={saving || making}
+                                onMake={() =>
+                                  void make(() =>
+                                    window.threadsMedia.remakePersonView({
+                                      personaId,
+                                      candidateId: chosen.id,
+                                      view,
+                                    }),
+                                  )
+                                }
                               />
                             </div>
                           ) : (
@@ -196,27 +175,29 @@ export function PersonDialog({
                     })}
                   </div>
                   {chosen && !complete && (
-                    <MakeButtons
-                      narrow
-                      images={images}
-                      label={viewJob ? '만드는 중…' : '다른 각도 만들기'}
-                      disabled={making || saving}
-                      onMake={(via) =>
-                        void make(
-                          window.threadsMedia.makePersonViews({
-                            personaId,
-                            via,
-                            candidateId: chosen.id,
-                          }),
-                        )
-                      }
-                    />
+                    <div className="image-studio-more">
+                      <button
+                        type="button"
+                        className="image-studio-green"
+                        disabled={saving || making}
+                        onClick={() =>
+                          void make(() =>
+                            window.threadsMedia.makePersonViews({
+                              personaId,
+                              candidateId: chosen.id,
+                            }),
+                          )
+                        }
+                      >
+                        다른 각도 만들기
+                      </button>
+                    </div>
                   )}
                 </div>
               )}
             </div>
             <div className="image-studio-bar persona-image-footer">
-              <button type="button" disabled={saving} onClick={onClose}>
+              <button type="button" disabled={saving || making} onClick={onClose}>
                 취소
               </button>
               <button

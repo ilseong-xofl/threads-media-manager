@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AI_CANCELLED } from '../shared/ai-work';
 import type {
   CancelDailySendInput,
   DailyDraft,
@@ -150,7 +151,8 @@ export function createDailyController(
       if (!reads || finishedChanges === changesBefore) update({ view: result.view, loaded: true });
       else if (kind === 'read') return false;
       if (result.status !== 'ok') {
-        effects.notify(result.problem?.message ?? '일상 작업을 마치지 못했습니다.', true);
+        if (result.problem?.code !== AI_CANCELLED)
+          effects.notify(result.problem?.message ?? '일상 작업을 마치지 못했습니다.', true);
         return false;
       }
       return true;

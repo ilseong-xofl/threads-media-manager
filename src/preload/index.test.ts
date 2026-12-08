@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IPC, type ThreadsMediaApi } from '../shared/contracts';
+import { AI_WORK_CHANGED } from '../shared/ai-work';
 import { AUTH_STATE_CHANGED } from '../shared/service-auth';
 
 const electron = vi.hoisted(() => ({
@@ -180,6 +181,22 @@ describe('dropped File preload boundary', () => {
     ).toBe('error');
     expect(electron.invoke).not.toHaveBeenCalled();
   });
+});
+
+it('tells a new screen about the AI work under way, but not again that one is done', async () => {
+  const [, keep] = electron.on.mock.calls.find(([channel]) => channel === AI_WORK_CHANGED)!;
+  const work = { kind: 'image', name: '이미지 생성', step: { name: 'login' } };
+  const heard = () => {
+    const listener = vi.fn();
+    api.onAiWork(listener)();
+    return listener.mock.calls;
+  };
+  keep({}, { work });
+  expect(heard()).toEqual([[{ work }]]);
+  keep({}, { work: null, notice: '이미지를 만들었습니다.' });
+  expect(heard()).toEqual([]);
+  await api.answerAiWork('cancel');
+  expect(electron.invoke).toHaveBeenLastCalledWith(IPC.answerAiWork, 'cancel');
 });
 
 it('exposes only named auth calls and strips Electron event objects from notifications', async () => {
