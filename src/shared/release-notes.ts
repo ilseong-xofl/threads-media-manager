@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.1.23',
+    fixed: [
+      '[이미지 생성] 창에서 "사용 중"인 이미지에는 삭제 버튼이 보이지 않습니다. 초안을 지우거나 초안에서 그 사진을 빼고 저장하면 다시 보입니다.',
+    ],
+  },
+  {
     version: '0.1.22',
     added: [
       '[이미지 생성] 창의 이미지 설명에 [이미지 첨부]가 생겼습니다. 옷을 입은 사진을 첨부하면 페르소나의 인물이 그 옷과 신발, 액세서리를 하고 나옵니다.',
