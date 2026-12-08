@@ -362,6 +362,34 @@ it('takes a chosen outfit, keeps it when none is chosen, and resets the photo wi
   expect(draft.items.image).toEqual({});
 });
 
+it('forgets what was typed and chosen as the window of the images closes', () => {
+  let draft: ImageDraft = {
+    ...emptyImageDraft,
+    items: { ...emptyImageDraft.items, image: { outfit: '베이지 니트' } },
+    outfit: { id: 'outfit', url: 'outfit' },
+    outfitText: '미니스커트',
+    shot: 'air',
+    picks: ['a'],
+  };
+  const edit = (_id: string, change: (now: ImageDraft) => Partial<ImageDraft>) => {
+    draft = { ...draft, ...change(draft) };
+  };
+  const onClose = vi.fn();
+  let dialog!: ReactElement<{ children: ReactElement<{ onClose(): void }>[] }>;
+  const Dialog = () =>
+    (dialog = PostImagesDialog({
+      persona,
+      daily,
+      images: { ...images(), draft: () => draft, edit } as PersonaImagesState,
+      onAddPlace: vi.fn(),
+      onClose,
+    }));
+  renderToStaticMarkup(createElement(Dialog));
+  dialog.props.children[0]!.props.onClose();
+  expect(draft).toEqual(emptyImageDraft);
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
 it('holds the window from the press that makes an image until it is done', () => {
   const making = (studio: Partial<ImageStudioView>, draft?: Partial<ImageDraft>) => ({
     ...actions,

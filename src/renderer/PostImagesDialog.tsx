@@ -11,7 +11,7 @@ import {
 import { Icon } from './Icon';
 import { ImageItemsForm } from './ImageItemsForm';
 import { ManagedThreadsActionDialog } from './ManagedThreadsActionDialog';
-import { FLOORS } from './persona-image-model';
+import { emptyImageDraft, FLOORS } from './persona-image-model';
 import {
   CandidateCard,
   CandidateDeleteDialog,
@@ -60,6 +60,11 @@ export function PostImagesDialog({
   useEffect(() => {
     void open(personaId, outfitId ?? null);
   }, [open, personaId, outfitId]);
+  // It always opens as new (2026-12-08). Only 장소 추가 comes back to what was typed and chosen.
+  const close = () => {
+    images.edit(personaId, () => emptyImageDraft);
+    onClose();
+  };
   const { images: made } = images.studio(personaId);
   const total = made.length;
   const { shot, hide, hideText, spotText, floor, floorText } = draft;
@@ -127,7 +132,7 @@ export function PostImagesDialog({
         className="image-studio"
         busy={drafting || making}
         focusInput={false}
-        onClose={onClose}
+        onClose={close}
       >
         <div className="image-studio-panes">
           <div className="image-studio-side">
@@ -350,7 +355,7 @@ export function PostImagesDialog({
             </div>
             <div className="image-studio-bar persona-image-footer">
               <span>{picks.length > 0 && `고른 사진 ${picks.length}장`}</span>
-              <button type="button" disabled={drafting || making} onClick={onClose}>
+              <button type="button" disabled={drafting || making} onClick={close}>
                 닫기
               </button>
               <button

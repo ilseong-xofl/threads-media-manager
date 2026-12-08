@@ -151,7 +151,7 @@ export const FLOORS = [
   { name: '횡단보도', url: crosswalk },
 ];
 
-/** What staff typed and chose for a persona's images, kept while the board is open. */
+/** What staff typed and chose for a persona's images, kept until the window is closed. */
 export interface ImageDraft {
   items: Record<ImageFormKind, ImageItems>;
   /** The photo attached for the outfit, used instead of `items.image`, which stays (2026-12-08). */
