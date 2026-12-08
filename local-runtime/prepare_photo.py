@@ -18,7 +18,7 @@ MAX_PIXELS = 120_000_000
 MAX_SIDE = 2048
 QUALITIES = (92, 85, 75, 60)
 # A phone's JPEG with a second picture inside (depth, motion) opens as MPO.
-FORMATS = {"JPEG", "MPO", "PNG", "WEBP"}
+FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "AVIF"}
 HEIC_BRANDS = {b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"}
 
 # Pillow's own warning starts below the photos current phones take.

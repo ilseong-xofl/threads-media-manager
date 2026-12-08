@@ -112,6 +112,20 @@
   color: #303b4b;
   font-size: 13px;
 }
+/* As tall as the six items it takes the place of; the whole photo shows. */
+.persona-image-outfit {
+  height: 194px;
+  overflow: hidden;
+  border: 1px solid #dce1e8;
+  border-radius: 8px;
+  background: #f4f6f9;
+}
+.persona-image-outfit img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 
 /* Photos fill their frame, whatever their own shape. */
 .persona-image-shot,
@@ -427,6 +441,9 @@ button.persona-image-remake:hover:not(:disabled) {
   width: 32px;
   min-width: 0;
   padding: 0;
+}
+.image-studio .persona-image-heading button + .persona-image-reset {
+  margin-left: -4px;
 }
 .image-studio .persona-image-heading .persona-image-reset .icon {
   width: 16px;

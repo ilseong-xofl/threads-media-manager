@@ -71,6 +71,14 @@ class PreparePhotoTests(unittest.TestCase):
         self.prepare()
         self.assertEqual(self.prepared().getpixel((20, 20)), (255, 255, 255))
 
+    def test_photos_of_online_shops_are_read(self):
+        for kind in ("WEBP", "AVIF"):
+            with self.subTest(kind):
+                self.destination.unlink(missing_ok=True)
+                Image.new("RGB", (40, 60), "red").save(self.source, format=kind)
+                self.prepare()
+                self.assertEqual(self.prepared().size, (40, 60))
+
     def test_heic_is_refused_whatever_its_name(self):
         self.source.write_bytes(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 64)
         self.assertIn("JPG나 PNG로 올려 주세요.", self.refused("photo_heic"))

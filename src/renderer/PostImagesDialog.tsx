@@ -54,12 +54,14 @@ export function PostImagesDialog({
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   /** The description [정보] shows. */
   const [reading, setReading] = useState<string | null>(null);
+  const draft = images.draft(personaId);
+  const outfitId = draft.outfit?.id;
+  // Also as the attached photo changes: its copy is deleted once the window no longer has it.
   useEffect(() => {
-    void open(personaId);
-  }, [open, personaId]);
+    void open(personaId, outfitId ?? null);
+  }, [open, personaId, outfitId]);
   const { images: made } = images.studio(personaId);
   const total = made.length;
-  const draft = images.draft(personaId);
   const { shot, hide, hideText, spotText, floor, floorText } = draft;
   const places = images.of(personaId)?.places ?? [];
   const spot = places.find((place) => place.id === draft.spotId);
@@ -303,6 +305,7 @@ export function PostImagesDialog({
                     window.threadsMedia.makeImage({
                       personaId,
                       items: draft.items.image,
+                      ...(outfitId ? { outfitId } : {}),
                       ...(shot === 'air'
                         ? { shot, ground: floor ?? floorText }
                         : {

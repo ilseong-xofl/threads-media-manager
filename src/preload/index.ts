@@ -90,6 +90,7 @@ const api: ThreadsMediaApi = {
   savePlace: (input) => ipcRenderer.invoke(IPC.savePlace, input),
   renamePlace: (input) => ipcRenderer.invoke(IPC.renamePlace, input),
   deletePlace: (input) => ipcRenderer.invoke(IPC.deletePlace, input),
+  pickOutfit: (input) => ipcRenderer.invoke(IPC.pickOutfit, input),
   makeImage: (input) => ipcRenderer.invoke(IPC.makeImage, input),
   changeImagePose: (input) => ipcRenderer.invoke(IPC.changeImagePose, input),
   deleteImage: (input) => ipcRenderer.invoke(IPC.deleteImage, input),

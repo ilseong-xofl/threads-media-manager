@@ -5,6 +5,7 @@ import type {
   ImageItems,
   ImageShot,
   ImageStudioView,
+  OutfitPhoto,
   PersonaImages,
 } from '../shared/persona-images';
 import asphalt from './assets/floor-asphalt.jpg';
@@ -153,6 +154,8 @@ export const FLOORS = [
 /** What staff typed and chose for a persona's images, kept while the board is open. */
 export interface ImageDraft {
   items: Record<ImageFormKind, ImageItems>;
+  /** The photo attached for the outfit, used instead of `items.image`, which stays (2026-12-08). */
+  outfit: OutfitPhoto | null;
   /** The candidates pressed last. */
   personId: string | null;
   placeId: string | null;
@@ -173,6 +176,7 @@ export interface ImageDraft {
 }
 export const emptyImageDraft: ImageDraft = {
   items: { person: {}, place: {}, image: {} },
+  outfit: null,
   personId: null,
   placeId: null,
   placeName: null,

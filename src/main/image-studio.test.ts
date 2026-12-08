@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -95,6 +104,7 @@ async function setup() {
     });
   };
   const toJpeg = vi.fn((source: string, destination: string) => copyFile(source, destination));
+  const pickPhoto = vi.fn<() => Promise<string | null>>(async () => null);
   const upload = vi.fn<typeof uploadPublicationFile>(async () => {});
   const views: ImageStudioView[] = [];
   const download = vi.fn<typeof fetch>(async () => new Response('saved photo'));
@@ -110,6 +120,7 @@ async function setup() {
     work: { start, cancel: () => work.abort.abort() },
     subscription: { make: subscribe },
     toJpeg,
+    pickPhoto,
     trash,
     personaName: async () => '워킹맘 지은',
     now: () => clock.now,
@@ -143,6 +154,7 @@ async function setup() {
     personaImageRequest,
     saved,
     toJpeg,
+    pickPhoto,
     trash,
     bin,
     upload,
@@ -612,6 +624,7 @@ it('refuses malformed input before anything is sent', async () => {
     t.studio.makePersonCandidate({ personaId, photo: true }),
     t.studio.deleteImage({ personaId, imageId: 'x', path: '/etc/passwd' }),
     t.studio.changePose({ personaId, imageId: 'x', pose: '' }),
+    t.studio.pickOutfit({ personaId, path: '/etc/passwd' }),
   ])
     expect(await call).toMatchObject({ status: 'error', problem: { code: 'image_input' } });
   expect(t.makeImage).not.toHaveBeenCalled();
@@ -728,6 +741,74 @@ describe('images for posts', () => {
     );
     expect(await t.files()).toHaveLength(3);
     expect((await pose()).problem?.code).toBe('image_gone');
+    expect(t.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('copies an attached outfit, and deletes the copy once another or none is attached', async () => {
+    const t = await setup();
+    const source = join(t.userData, '쇼핑몰.webp');
+    const attach = async (content: string) => {
+      await writeFile(source, content);
+      t.pickPhoto.mockResolvedValueOnce(source);
+      return (await t.studio.pickOutfit({ personaId })).outfit!;
+    };
+    const first = await attach('coat');
+    expect(first).toEqual({ id: expect.any(String), url: `threads-daily://file/${first.id}` });
+    expect(await (await t.studio.respond(new Request(first.url)))!.text()).toBe('coat');
+    // No file chosen, or one that cannot be read: what was attached stays.
+    expect(await t.studio.pickOutfit({ personaId })).toMatchObject({ status: 'ok', outfit: null });
+    t.toJpeg.mockRejectedValueOnce(new ViewError('photo_invalid', '열 수 없는 사진입니다.'));
+    t.pickPhoto.mockResolvedValueOnce(source);
+    expect(await t.studio.pickOutfit({ personaId })).toMatchObject({
+      outfit: null,
+      problem: { code: 'photo_invalid' },
+    });
+    // Neither the other windows nor this one with the photo still attached delete it.
+    await t.view();
+    await t.studio.studio({ personaId, outfitId: first.id });
+    expect(await t.files()).toEqual([`${first.id}.jpg`]);
+    const second = await attach('dress');
+    expect(await t.files()).toEqual([`${second.id}.jpg`]);
+    expect(await t.studio.respond(new Request(first.url))).toBeNull();
+    // Reset, or left over from a board that was closed.
+    expect(await t.studio.studio({ personaId, outfitId: null })).toMatchObject({ status: 'ok' });
+    expect(await t.files()).toEqual([]);
+    expect(await readFile(source, 'utf8')).toBe('dress');
+    await attach('coat');
+    await t.studio.remove(scope, personaId);
+    expect(await t.files()).toEqual([]);
+  });
+
+  it('makes images with the attached outfit either way and leaves out what was typed', async () => {
+    const t = await setup();
+    const source = join(t.userData, 'coat.png');
+    await writeFile(source, 'coat');
+    t.pickPhoto.mockResolvedValueOnce(source);
+    const { id: outfitId } = (await t.studio.pickOutfit({ personaId })).outfit!;
+    const items = { outfit: '니트', pose: '손을 흔듦' };
+    expect((await t.studio.makeImage({ ...ask, items, outfitId })).problem).toBeNull();
+    const full = { shot: 'full', place: { text: '커피숍 밖 테라스' }, hide: 'none' };
+    expect(t.makeImage.mock.calls.map(sent)).toEqual([
+      ['images', { ...full, items: {}, outfit: base64('coat') }],
+    ]);
+    t.work.via = 'subscription';
+    t.plan.images = [{ url: s3('front.jpg') }, { field: 'outfit' }];
+    expect((await t.studio.makeImage({ ...above, items, outfitId })).problem).toBeNull();
+    expect(t.personaImageRequest.mock.lastCall![3]).toEqual({
+      operation: 'images',
+      input: { shot: 'air', ground: '보도블록', items: {}, outfit: true },
+    });
+    expect(t.photos).toEqual([['saved photo', 'coat']]);
+    expect((await t.view()).images.map((image) => image.description)).toEqual([
+      '찍는 방식: 전신샷\n장소: 커피숍 밖 테라스\n얼굴 가리기: 가리지 않기\n의상: 첨부한 이미지',
+      '찍는 방식: 항공샷\n바닥: 보도블록\n의상: 첨부한 이미지',
+    ]);
+    // The copy stays for the next image.
+    expect(await t.files()).toContain(`${outfitId}.jpg`);
+    await t.studio.studio({ personaId, outfitId: null });
+    expect((await t.studio.makeImage({ ...above, items, outfitId })).problem?.code).toBe(
+      'image_gone',
+    );
     expect(t.subscribe).toHaveBeenCalledTimes(1);
   });
 

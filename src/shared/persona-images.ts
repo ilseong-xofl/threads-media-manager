@@ -140,6 +140,13 @@ export const FACE_HIDES: Record<FaceHide, string> = {
   none: '가리지 않기',
   own: '직접 입력',
 };
+/** What the description of an image says of its outfit when it came from an attached photo. */
+export const OUTFIT_ATTACHED = '첨부한 이미지';
+/** This PC's copy of the photo staff attached for the outfit (2026-12-08). */
+export interface OutfitPhoto {
+  id: string;
+  url: string;
+}
 /** What one persona has on this PC that is not saved or used yet, and what all choose from. */
 export interface ImageStudioView {
   personaId: string;
@@ -165,11 +172,16 @@ export interface PersonaImagesResult extends ImageResult {
 export interface ImageStudioResult extends ImageResult {
   studio: ImageStudioView | null;
 }
+export interface OutfitResult extends ImageResult {
+  /** Null when no file was chosen: what was attached stays. */
+  outfit: OutfitPhoto | null;
+}
 
 export interface PersonaImageMethods {
   /** The saved people and places of every persona of the employee, from the server. */
   getPersonaImages(): Promise<PersonaImagesResult>;
-  getImageStudio(input: PersonaInput): Promise<ImageStudioResult>;
+  /** `outfitId` is the attached photo the window has now; a copy it no longer has is deleted. */
+  getImageStudio(input: PersonaInput & { outfitId?: string | null }): Promise<ImageStudioResult>;
   /** The first photo of a new person, from the described items. */
   makePersonCandidate(input: PersonaInput & { items: ImageItems }): Promise<ImageResult>;
   /** The angles a candidate does not have yet. */
@@ -189,9 +201,11 @@ export interface PersonaImageMethods {
   savePlace(input: PersonaInput & { name: string; candidateId: string }): Promise<ImageResult>;
   renamePlace(input: PersonaInput & { placeId: string; name: string }): Promise<ImageResult>;
   deletePlace(input: PersonaInput & { placeId: string }): Promise<ImageResult>;
-  /** One image of the saved person for a post. */
+  /** Asks for a photo of an outfit and copies it, in place of the one before. */
+  pickOutfit(input: PersonaInput): Promise<OutfitResult>;
+  /** One image of the saved person for a post. With an attached photo the items do not count. */
   makeImage(
-    input: PersonaInput & { items: ImageItems } & (
+    input: PersonaInput & { items: ImageItems; outfitId?: string } & (
         | {
             shot: 'full';
             /** A saved place or a typed one. */

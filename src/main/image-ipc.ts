@@ -15,6 +15,7 @@ export interface ImageActions {
   savePlace: Action;
   renamePlace: Action;
   deletePlace: Action;
+  pickOutfit: Action;
   makeImage: Action;
   changePose: Action;
   deleteImage: Action;
@@ -54,6 +55,8 @@ export function handleImageRequest(
       return images.renamePlace(args[0]);
     case IPC.deletePlace:
       return images.deletePlace(args[0]);
+    case IPC.pickOutfit:
+      return images.pickOutfit(args[0]);
     case IPC.makeImage:
       return images.makeImage(args[0]);
     case IPC.changeImagePose:

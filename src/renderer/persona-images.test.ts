@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { Children, createElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import type { DailyPersona } from '../shared/daily';
@@ -8,6 +8,7 @@ import {
   type ImageStudioView,
   type PersonaImages,
 } from '../shared/persona-images';
+import { ImageItemsForm } from './ImageItemsForm';
 import { PersonDialog } from './PersonDialog';
 import { PersonaPlacesDialog } from './PersonaPlacesDialog';
 import { PlaceDialog } from './PlaceDialog';
@@ -290,6 +291,76 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(['persona-image-tick">1']);
 });
 
+it('shows an attached outfit in place of the items, which stay as typed', () => {
+  const render = (draft: Partial<ImageDraft>) =>
+    renderToStaticMarkup(
+      createElement(PostImagesDialog, {
+        ...actions,
+        daily,
+        images: images({}, draft),
+        onAddPlace: vi.fn(),
+      }),
+    );
+  const items = { ...emptyImageDraft.items, image: { outfit: '베이지 니트' } };
+  const outfit = { id: 'outfit', url: 'threads-daily://file/outfit' };
+  expect(render({ items })).toContain('value="베이지 니트"');
+  for (const shot of ['full', 'air'] as const) {
+    const attached = render({ items, outfit, shot });
+    expect(attached).toMatch(/이미지 첨부<\/button><button[^>]*aria-label="초기화"/);
+    expect(attached).toContain('src="threads-daily://file/outfit"');
+    expect(attached).toContain(
+      '첨부한 이미지의 옷과 신발, 액세서리로 만듭니다. 이미지에 없는 것은 AI가 알아서 정합니다.',
+    );
+    for (const text of ['베이지 니트', '매니큐어:', '비워 둔 항목은'])
+      expect(attached).not.toContain(text);
+  }
+  for (const dialog of [PersonDialog, PlaceDialog])
+    expect(
+      renderToStaticMarkup(createElement(dialog, { ...actions, images: images({}, { outfit }) })),
+    ).not.toMatch(/이미지 첨부|file\/outfit/);
+});
+
+it('takes a chosen outfit, keeps it when none is chosen, and resets only the photo', async () => {
+  const typed = { ...emptyImageDraft.items, image: { outfit: '베이지 니트' } };
+  let draft: ImageDraft = { ...emptyImageDraft, items: typed };
+  const state = {
+    ...images(),
+    draft: () => draft,
+    edit: (_id: string, change: (now: ImageDraft) => Partial<ImageDraft>) => {
+      draft = { ...draft, ...change(draft) };
+    },
+    make: (action: () => Promise<unknown>) => action(),
+  } as unknown as PersonaImagesState;
+  const pickOutfit = vi.fn();
+  vi.stubGlobal('window', { threadsMedia: { pickOutfit } });
+  /** Presses a button in the heading of the form. */
+  const press = async (name: '이미지 첨부' | '초기화') => {
+    let form!: ReactElement<{ children: ReactElement<{ children: ReactNode }>[] }>;
+    const Form = () =>
+      (form = ImageItemsForm({ kind: 'image', label: '', persona, images: state }));
+    renderToStaticMarkup(createElement(Form));
+    const [, attach, reset] = Children.toArray(form.props.children[0]!.props.children);
+    const pressed = name === '초기화' ? reset : attach;
+    (pressed as ReactElement<{ onClick(): void }>).props.onClick();
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const [coat, dress] = ['coat', 'dress'].map((id) => ({ id, url: id }));
+  for (const [picked, shown] of [
+    [coat, coat],
+    [null, coat],
+    [dress, dress],
+  ]) {
+    pickOutfit.mockResolvedValueOnce({ status: 'ok', problem: null, outfit: picked });
+    await press('이미지 첨부');
+    expect(draft.outfit).toEqual(shown);
+  }
+  vi.unstubAllGlobals();
+  await press('초기화');
+  expect([draft.outfit, draft.items]).toEqual([null, typed]);
+  await press('초기화');
+  expect(draft.items.image).toEqual({});
+});
+
 it('holds the window from the press that makes an image until it is done', () => {
   const making = (studio: Partial<ImageStudioView>, draft?: Partial<ImageDraft>) => ({
     ...actions,
@@ -316,7 +387,7 @@ it('holds the window from the press that makes an image until it is done', () =>
     [spot, ['이미지 생성', '취소', '저장'], ['뒤로 가기', '후보 1 삭제']],
     [
       post,
-      ['이미지 생성', '장소 추가', '닫기', '초안 만들기'],
+      ['이미지 생성', '장소 추가', '이미지 첨부', '닫기', '초안 만들기'],
       ['이미지 1 포즈 변경', '이미지 1 삭제'],
     ],
   ] as const) {

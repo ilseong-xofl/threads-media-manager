@@ -72,6 +72,7 @@ export const IPC = {
   savePlace: 'tmm:image:place-save',
   renamePlace: 'tmm:image:place-rename',
   deletePlace: 'tmm:image:place-delete',
+  pickOutfit: 'tmm:image:outfit-pick',
   makeImage: 'tmm:image:make',
   changeImagePose: 'tmm:image:pose',
   deleteImage: 'tmm:image:delete',

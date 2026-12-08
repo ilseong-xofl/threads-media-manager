@@ -672,6 +672,18 @@ const imageStudio: ImageStudio = new ImageStudio({
   userData: app.getPath('userData'),
   service: serviceOrigin ?? 'unconfigured',
   toJpeg: photoToJpeg,
+  pickPhoto: async () => {
+    if (!window || !(await serviceAccess.allowed())) return null;
+    const choice = await dialog.showOpenDialog(window, {
+      title: '의상 이미지 선택',
+      buttonLabel: '파일 선택',
+      filters: [{ name: '이미지', extensions: ['jpg', 'jpeg', 'png', 'webp', 'avif'] }],
+      properties: ['openFile', 'dontAddToRecent'],
+    });
+    return choice.canceled || !(await serviceAccess.allowed())
+      ? null
+      : (choice.filePaths[0] ?? null);
+  },
   trash: (path) => shell.trashItem(path),
   personaName: async (scope, personaId) =>
     (await dailyStore.read(scope)).personas.find((persona) => persona.id === personaId)?.name,

@@ -10,6 +10,7 @@ import {
   IMAGE_FIELDS,
   IMAGE_SHOTS,
   IMAGE_TEXT_LIMIT,
+  OUTFIT_ATTACHED,
   PERSON_GENDER,
   PERSON_ROLES,
   PLACE_NAME_LIMIT,
@@ -20,6 +21,8 @@ import {
   type ImageResult,
   type ImageStudioResult,
   type ImageStudioView,
+  type OutfitPhoto,
+  type OutfitResult,
   type PersonaImages,
   type PersonaImagesResult,
   type PersonView,
@@ -64,6 +67,8 @@ export interface ImageStudioOptions {
   subscription: Pick<SubscriptionImages, 'make'>;
   /** Writes a photo as the JPEG the server takes (`launchPhotoToJpeg`). */
   toJpeg(source: string, destination: string): Promise<void>;
+  /** Asks staff for one photo; null when none was chosen. */
+  pickPhoto(): Promise<string | null>;
   /** Moves a file to the computer's trash (`shell.trashItem`). */
   trash(path: string): Promise<void>;
   /** The name a post's image gets in the trash. */
@@ -110,6 +115,8 @@ interface StoredStudio {
   }[];
   /** The images for posts, kept until a post with them is sent or staff delete them (2026-12-08). */
   images: StoredImage[];
+  /** The copy of the photo attached for the outfit, until the window no longer has it (2026-12-08). */
+  outfit?: string;
 }
 const emptyStudio = (): StoredStudio => ({
   people: [],
@@ -129,7 +136,7 @@ interface Space {
   directory: string;
 }
 /** The ids of this PC's photos that go with a request, by the name of their field. */
-type JobPhotos = Partial<Record<'front' | 'photo', string>>;
+type JobPhotos = Partial<Record<'front' | 'photo' | 'outfit', string>>;
 interface SavedPhoto {
   url: string;
   data?: Promise<Buffer>;
@@ -223,7 +230,7 @@ function imagePlan(
     images: raw.images.map((image: unknown) => {
       if (!isObject(image)) return unreadable();
       const { field, url } = image;
-      if (field === 'front' || field === 'photo') return { field };
+      if (field === 'front' || field === 'photo' || field === 'outfit') return { field };
       return typeof url === 'string' && signedS3Url(url) ? { url } : unreadable();
     }),
   };
@@ -381,7 +388,14 @@ export class ImageStudio {
   async studio(value: unknown): Promise<ImageStudioResult> {
     let studio: ImageStudioView | null = null;
     const result = await this.run(async (context) => {
-      const space = this.space(context.ownerId, input(value, []).personaId);
+      const holds = isObject(value) && value.outfitId !== undefined;
+      const { personaId, outfitId } = input(value, holds ? ['outfitId'] : []);
+      const space = this.space(context.ownerId, personaId);
+      const { outfit } = await this.read(space);
+      if (holds && outfit && outfit !== outfitId)
+        await this.update(space, (stored) => {
+          delete stored.outfit;
+        });
       studio = this.view(space, await this.shown(space));
     });
     return { ...result, studio };
@@ -573,24 +587,52 @@ export class ImageStudio {
     });
   }
 
+  async pickOutfit(value: unknown): Promise<OutfitResult> {
+    let outfit: OutfitPhoto | null = null;
+    const result = await this.run(async (context) => {
+      const space = this.space(context.ownerId, input(value, []).personaId);
+      const source = await this.options.pickPhoto();
+      if (!source) return;
+      await this.track(async () => {
+        const id = newId();
+        await mkdir(space.directory, { recursive: true, mode: 0o700 });
+        await this.options.toJpeg(source, this.file(space, id));
+        await this.update(space, (studio) => {
+          studio.outfit = id;
+        });
+        this.files.set(id, this.file(space, id));
+        outfit = { id, url: photoUrl(id) };
+      });
+    });
+    return { ...result, outfit };
+  }
   makeImage(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const air = isObject(value) && value.shot === 'air';
+      const worn = isObject(value) && value.outfitId !== undefined;
       const fields = input(value, [
         'shot',
         ...(air ? ['ground'] : ['place', 'hide', 'hideText']),
         'items',
+        ...(worn ? ['outfitId'] : []),
       ]);
       if (!air && fields.shot !== 'full') return invalid();
       const scene: Scene = air
         ? { shot: 'air', ground: line(fields.ground) }
         : { shot: 'full', ...fullScene(fields) };
-      const items = imageItems(IMAGE_FIELDS.image, fields.items);
+      // An attached photo stands for everything typed, which stays in the window (2026-12-08).
+      const items = worn ? {} : imageItems(IMAGE_FIELDS.image, fields.items);
       const taken = this.sceneItems(fields.personaId, scene);
-      const description = describe('image', { ...taken, ...items });
+      const description = describe('image', {
+        ...taken,
+        ...(worn ? { outfit: OUTFIT_ATTACHED } : items),
+      });
       const space = this.space(context.ownerId, fields.personaId);
       await this.job(space, '이미지 생성', async (job) => {
-        const made = await this.make(context, space, job, 'images', { ...scene, items });
+        const { outfit } = await this.read(space);
+        if (worn && (!outfit || outfit !== fields.outfitId)) return gone();
+        const photos = worn ? { outfit } : {};
+        const made = await this.make(context, space, job, 'images', { ...scene, items }, photos);
         await this.update(space, (studio) => {
           studio.images.push({ ...made, description });
         });
@@ -1089,11 +1131,12 @@ export class ImageStudio {
 }
 
 /** The file names of every image a studio names. */
-function imagesOf({ people, places, images }: StoredStudio): string[] {
+function imagesOf({ people, places, images, outfit }: StoredStudio): string[] {
   return [
     ...[
       ...people.flatMap((person) => [person.id, person.side, person.face]),
       ...places.map((place) => place.id),
+      outfit,
     ].flatMap((id) => (id ? [`${id}.jpg`] : [])),
     ...images.map(({ id, ext }) => `${id}.${ext}`),
   ];

@@ -69,14 +69,16 @@ export function usePersonaImages(needed: boolean) {
     },
     [run],
   );
-  /** Reads a persona's studio as a window of it opens. */
+  /** Reads a persona's studio as a window of it opens; `outfitId` as `getImageStudio` takes it. */
   const open = useCallback(
-    (personaId: string) =>
+    (personaId: string, outfitId?: string | null) =>
       run(
-        window.threadsMedia.getImageStudio({ personaId }).then((result) => {
-          if (result.studio) show(result.studio);
-          return result;
-        }),
+        window.threadsMedia
+          .getImageStudio({ personaId, ...(outfitId === undefined ? {} : { outfitId }) })
+          .then((result) => {
+            if (result.studio) show(result.studio);
+            return result;
+          }),
       ),
     [run, show],
   );
