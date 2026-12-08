@@ -203,7 +203,7 @@ export interface PersonaImageMethods {
   deletePlace(input: PersonaInput & { placeId: string }): Promise<ImageResult>;
   /** Asks for a photo of an outfit and copies it, in place of the one before. */
   pickOutfit(input: PersonaInput): Promise<OutfitResult>;
-  /** One image of the saved person for a post. With an attached photo the items do not count. */
+  /** One image of the saved person for a post. With an attached photo, `extra` is what staff typed below it. */
   makeImage(
     input: PersonaInput & { items: ImageItems; outfitId?: string } & (
         | {

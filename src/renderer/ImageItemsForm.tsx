@@ -18,8 +18,8 @@ import type { PersonaImagesState } from './use-persona-images';
 /**
  * The described items of a person, a place or an image (2026-12-07), filled in like a new
  * persona's description. Staff fill them in, and [초기화] empties them all without asking. For an
- * image a photo of the outfit can take their place (2026-12-08): [초기화] then removes only the
- * photo, and what was typed is back.
+ * image a photo of the outfit can take their place (2026-12-08): [초기화] then removes the
+ * photo with the text below it, and what was typed in the items is back.
  */
 export function ImageItemsForm({
   kind,
@@ -75,15 +75,31 @@ export function ImageItemsForm({
           aria-label="초기화"
           title="초기화"
           disabled={!!outfit && images.making}
-          onClick={() => (outfit ? images.edit(persona.id, () => ({ outfit: null })) : change({}))}
+          onClick={() =>
+            outfit ? images.edit(persona.id, () => ({ outfit: null, outfitText: '' })) : change({})
+          }
         >
           <Icon name="reset" />
         </button>
       </div>
       {outfit ? (
-        <div className="persona-image-outfit">
-          <StudioPhoto url={outfit.url} alt={OUTFIT_ATTACHED} />
-        </div>
+        <>
+          <div className="persona-image-outfit">
+            <StudioPhoto url={outfit.url} alt={OUTFIT_ATTACHED} />
+          </div>
+          <input
+            className="persona-image-text"
+            aria-label="추가 설명"
+            value={draft.outfitText}
+            maxLength={IMAGE_TEXT_LIMIT}
+            autoComplete="off"
+            placeholder="예: 검은색 미니스커트, 검은 롱부츠"
+            onChange={(event) => {
+              const outfitText = event.target.value;
+              images.edit(persona.id, () => ({ outfitText }));
+            }}
+          />
+        </>
       ) : (
         <div
           className="daily-fields persona-image-fields"
@@ -129,7 +145,7 @@ export function ImageItemsForm({
       )}
       <p className="persona-image-note">
         {outfit
-          ? '첨부한 이미지의 옷과 신발, 액세서리로 만듭니다. 이미지에 없는 것은 AI가 알아서 정합니다.'
+          ? '적은 내용을 먼저 따르고 나머지는 첨부한 이미지대로 만듭니다. 둘 다 없는 것은 AI가 알아서 정합니다.'
           : '비워 둔 항목은 AI가 알아서 정합니다. 회색 글씨는 예시이고 Tab을 누르면 그대로 들어갑니다.'}
       </p>
     </section>

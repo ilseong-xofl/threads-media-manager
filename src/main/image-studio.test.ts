@@ -779,28 +779,29 @@ describe('images for posts', () => {
     expect(await t.files()).toEqual([]);
   });
 
-  it('makes images with the attached outfit either way and leaves out what was typed', async () => {
+  it('makes images with the attached outfit and the text below it either way', async () => {
     const t = await setup();
     const source = join(t.userData, 'coat.png');
     await writeFile(source, 'coat');
     t.pickPhoto.mockResolvedValueOnce(source);
     const { id: outfitId } = (await t.studio.pickOutfit({ personaId })).outfit!;
-    const items = { outfit: '니트', pose: '손을 흔듦' };
+    const items = { extra: '검은색 미니스커트' };
     expect((await t.studio.makeImage({ ...ask, items, outfitId })).problem).toBeNull();
     const full = { shot: 'full', place: { text: '커피숍 밖 테라스' }, hide: 'none' };
     expect(t.makeImage.mock.calls.map(sent)).toEqual([
-      ['images', { ...full, items: {}, outfit: base64('coat') }],
+      ['images', { ...full, items, outfit: base64('coat') }],
     ]);
     t.work.via = 'subscription';
     t.plan.images = [{ url: s3('front.jpg') }, { field: 'outfit' }];
-    expect((await t.studio.makeImage({ ...above, items, outfitId })).problem).toBeNull();
+    const empty = { items: { extra: '' }, outfitId };
+    expect((await t.studio.makeImage({ ...above, ...empty })).problem).toBeNull();
     expect(t.personaImageRequest.mock.lastCall![3]).toEqual({
       operation: 'images',
       input: { shot: 'air', ground: '보도블록', items: {}, outfit: true },
     });
     expect(t.photos).toEqual([['saved photo', 'coat']]);
     expect((await t.view()).images.map((image) => image.description)).toEqual([
-      '찍는 방식: 전신샷\n장소: 커피숍 밖 테라스\n얼굴 가리기: 가리지 않기\n의상: 첨부한 이미지',
+      '찍는 방식: 전신샷\n장소: 커피숍 밖 테라스\n얼굴 가리기: 가리지 않기\n의상: 첨부한 이미지\n그 밖에: 검은색 미니스커트',
       '찍는 방식: 항공샷\n바닥: 보도블록\n의상: 첨부한 이미지',
     ]);
     // The copy stays for the next image.

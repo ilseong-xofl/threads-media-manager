@@ -620,12 +620,12 @@ export class ImageStudio {
       const scene: Scene = air
         ? { shot: 'air', ground: line(fields.ground) }
         : { shot: 'full', ...fullScene(fields) };
-      // An attached photo stands for everything typed, which stays in the window (2026-12-08).
-      const items = worn ? {} : imageItems(IMAGE_FIELDS.image, fields.items);
+      const items = imageItems(IMAGE_FIELDS.image, fields.items);
       const taken = this.sceneItems(fields.personaId, scene);
       const description = describe('image', {
         ...taken,
-        ...(worn ? { outfit: OUTFIT_ATTACHED } : items),
+        ...items,
+        ...(worn ? { outfit: OUTFIT_ATTACHED } : {}),
       });
       const space = this.space(context.ownerId, fields.personaId);
       await this.job(space, '이미지 생성', async (job) => {

@@ -156,6 +156,8 @@ export interface ImageDraft {
   items: Record<ImageFormKind, ImageItems>;
   /** The photo attached for the outfit, used instead of `items.image`, which stays (2026-12-08). */
   outfit: OutfitPhoto | null;
+  /** What staff typed below that photo. It wins over the photo. */
+  outfitText: string;
   /** The candidates pressed last. */
   personId: string | null;
   placeId: string | null;
@@ -177,6 +179,7 @@ export interface ImageDraft {
 export const emptyImageDraft: ImageDraft = {
   items: { person: {}, place: {}, image: {} },
   outfit: null,
+  outfitText: '',
   personId: null,
   placeId: null,
   placeName: null,

@@ -304,8 +304,9 @@ export function PostImagesDialog({
                   void make(() =>
                     window.threadsMedia.makeImage({
                       personaId,
-                      items: draft.items.image,
-                      ...(outfitId ? { outfitId } : {}),
+                      ...(outfitId
+                        ? { outfitId, items: { extra: draft.outfitText } }
+                        : { items: draft.items.image }),
                       ...(shot === 'air'
                         ? { shot, ground: floor ?? floorText }
                         : {

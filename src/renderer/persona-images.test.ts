@@ -305,11 +305,12 @@ it('shows an attached outfit in place of the items, which stay as typed', () => 
   const outfit = { id: 'outfit', url: 'threads-daily://file/outfit' };
   expect(render({ items })).toContain('value="베이지 니트"');
   for (const shot of ['full', 'air'] as const) {
-    const attached = render({ items, outfit, shot });
+    const attached = render({ items, outfit, outfitText: '검은색 미니스커트', shot });
     expect(attached).toMatch(/이미지 첨부<\/button><button[^>]*aria-label="초기화"/);
     expect(attached).toContain('src="threads-daily://file/outfit"');
+    expect(attached).toMatch(/aria-label="추가 설명"[^>]*value="검은색 미니스커트"/);
     expect(attached).toContain(
-      '첨부한 이미지의 옷과 신발, 액세서리로 만듭니다. 이미지에 없는 것은 AI가 알아서 정합니다.',
+      '적은 내용을 먼저 따르고 나머지는 첨부한 이미지대로 만듭니다. 둘 다 없는 것은 AI가 알아서 정합니다.',
     );
     for (const text of ['베이지 니트', '매니큐어:', '비워 둔 항목은'])
       expect(attached).not.toContain(text);
@@ -320,9 +321,9 @@ it('shows an attached outfit in place of the items, which stay as typed', () => 
     ).not.toMatch(/이미지 첨부|file\/outfit/);
 });
 
-it('takes a chosen outfit, keeps it when none is chosen, and resets only the photo', async () => {
+it('takes a chosen outfit, keeps it when none is chosen, and resets the photo with its text', async () => {
   const typed = { ...emptyImageDraft.items, image: { outfit: '베이지 니트' } };
-  let draft: ImageDraft = { ...emptyImageDraft, items: typed };
+  let draft: ImageDraft = { ...emptyImageDraft, items: typed, outfitText: '미니스커트' };
   const state = {
     ...images(),
     draft: () => draft,
@@ -352,11 +353,11 @@ it('takes a chosen outfit, keeps it when none is chosen, and resets only the pho
   ]) {
     pickOutfit.mockResolvedValueOnce({ status: 'ok', problem: null, outfit: picked });
     await press('이미지 첨부');
-    expect(draft.outfit).toEqual(shown);
+    expect([draft.outfit, draft.outfitText]).toEqual([shown, '미니스커트']);
   }
   vi.unstubAllGlobals();
   await press('초기화');
-  expect([draft.outfit, draft.items]).toEqual([null, typed]);
+  expect([draft.outfit, draft.outfitText, draft.items]).toEqual([null, '', typed]);
   await press('초기화');
   expect(draft.items.image).toEqual({});
 });
