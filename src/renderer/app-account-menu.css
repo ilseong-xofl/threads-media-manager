@@ -11,6 +11,10 @@
   margin: 0 4px;
   background: #e0e4ed;
 }
+/* The line parts the menu from the buttons on its left; without any there is nothing to part. */
+.app-account-menu:first-child .app-account-divider {
+  display: none;
+}
 .app-account-nickname {
   max-width: 140px;
   overflow: hidden;
