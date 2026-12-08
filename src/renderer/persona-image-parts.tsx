@@ -154,13 +154,16 @@ export function ImageChoice({
 export function CandidateCard({
   fixed,
   onInfo,
+  onDownload,
   onDelete,
   children,
   ...choice
 }: Parameters<typeof ImageChoice>[0] & {
-  /** It cannot be deleted now. */
+  /** It cannot be downloaded or deleted now. */
   fixed: boolean;
   onInfo(): void;
+  /** Saves a copy; only the images for posts have it. */
+  onDownload?(): void;
   onDelete(): void;
   /** More to press on the photo. */
   children?: ReactNode;
@@ -188,6 +191,18 @@ export function CandidateCard({
         <Icon name="zoom" />
       </button>
       {children}
+      {onDownload && (
+        <button
+          type="button"
+          className="daily-icon-button is-download"
+          aria-label={`${choice.name} 다운로드`}
+          title="다운로드"
+          disabled={fixed}
+          onClick={onDownload}
+        >
+          <Icon name="download" />
+        </button>
+      )}
       {!choice.used && (
         <button
           type="button"

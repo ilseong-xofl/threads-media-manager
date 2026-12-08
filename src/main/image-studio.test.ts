@@ -17,7 +17,7 @@ import type { AiJob } from './ai-work';
 import type { CodexExecution } from './codex-connection';
 import { ViewError } from './collection';
 import { DailyMediaLibrary, stageDailyFile } from './daily-media';
-import { ImageStudio, trashName } from './image-studio';
+import { ImageStudio, imageFileName } from './image-studio';
 import type { uploadPublicationFile } from './publication-s3-upload';
 import { ServiceApiError, type ServiceApiClient } from './service-api';
 import type { SubscriptionImages } from './subscription-image';
@@ -105,6 +105,7 @@ async function setup() {
   };
   const toJpeg = vi.fn((source: string, destination: string) => copyFile(source, destination));
   const pickPhoto = vi.fn<() => Promise<string | null>>(async () => null);
+  const saveAs = vi.fn<(fileName: string) => Promise<string | null>>(async () => null);
   const upload = vi.fn<typeof uploadPublicationFile>(async () => {});
   const views: ImageStudioView[] = [];
   const download = vi.fn<typeof fetch>(async () => new Response('saved photo'));
@@ -121,6 +122,7 @@ async function setup() {
     subscription: { make: subscribe },
     toJpeg,
     pickPhoto,
+    saveAs,
     trash,
     personaName: async () => '워킹맘 지은',
     now: () => clock.now,
@@ -155,6 +157,7 @@ async function setup() {
     saved,
     toJpeg,
     pickPhoto,
+    saveAs,
     trash,
     bin,
     upload,
@@ -623,6 +626,7 @@ it('refuses malformed input before anything is sent', async () => {
     t.studio.deletePlace({ personaId, placeId: '../person' }),
     t.studio.makePersonCandidate({ personaId, photo: true }),
     t.studio.deleteImage({ personaId, imageId: 'x', path: '/etc/passwd' }),
+    t.studio.downloadImage({ personaId, imageId: 'x', path: '/etc/passwd' }),
     t.studio.changePose({ personaId, imageId: 'x', pose: '' }),
     t.studio.pickOutfit({ personaId, path: '/etc/passwd' }),
   ])
@@ -889,8 +893,25 @@ describe('images for posts', () => {
     expect((await t.view()).images).toEqual([]);
   });
 
-  it('names a file in the trash as Windows takes it', () => {
-    const name = (persona: string) => trashName(persona, new Date(2026, 11, 8, 14, 23, 1));
+  it('saves a copy of an image where staff choose, and the image stays', async () => {
+    const t = await setup();
+    await t.studio.makeImage({ ...ask, items: {} });
+    const before = (await t.view()).images;
+    const download = (imageId = before[0]!.id) => t.studio.downloadImage({ personaId, imageId });
+    expect(await download()).toEqual({ status: 'ok', problem: null, fileName: null });
+    expect(t.saveAs).toHaveBeenCalledWith('워킹맘 지은_20261207_090503.jpg');
+    const target = join(t.userData, '내 사진.jpg');
+    t.saveAs.mockResolvedValueOnce(target);
+    expect(await download()).toEqual({ status: 'ok', problem: null, fileName: '내 사진.jpg' });
+    expect(await readFile(target, 'utf8')).toBe('image 1');
+    t.saveAs.mockResolvedValueOnce(join(t.userData, 'no folder', 'a.jpg'));
+    expect(await download()).toMatchObject({ problem: { code: 'image_download' }, fileName: null });
+    expect((await download(randomUUID())).problem?.code).toBe('image_gone');
+    expect((await t.view()).images).toEqual(before);
+  });
+
+  it('names a file as Windows takes it', () => {
+    const name = (persona: string) => imageFileName(persona, new Date(2026, 11, 8, 14, 23, 1));
     for (const [persona, kept] of [
       ['워킹맘 지은', '워킹맘 지은'],
       ['a/b\\c:d*e?f"g<h>i|j\n', 'a_b_c_d_e_f_g_h_i_j'],

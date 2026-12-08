@@ -75,6 +75,7 @@ export const IPC = {
   pickOutfit: 'tmm:image:outfit-pick',
   makeImage: 'tmm:image:make',
   changeImagePose: 'tmm:image:pose',
+  downloadImage: 'tmm:image:download',
   deleteImage: 'tmm:image:delete',
   // Their drafts go the daily way.
   createImageDraft: 'tmm:daily:image-draft',

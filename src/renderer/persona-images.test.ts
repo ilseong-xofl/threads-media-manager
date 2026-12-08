@@ -265,7 +265,7 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   for (const text of ['장소', '안방 문 앞', '얼굴 가리기']) expect(floor).not.toContain(text);
   const all = render(shown);
   expect(all).toContain('3장 · 게시글에 올릴 사진을 누르세요');
-  for (const name of ['정보', '확대', '포즈 변경', '삭제'])
+  for (const name of ['정보', '확대', '포즈 변경', '다운로드', '삭제'])
     expect(all).toMatch(new RegExp(`aria-label="이미지 3 ${name}"`));
   for (const text of ['API', '저장', '불러오기', 'role="tab"']) expect(all).not.toContain(text);
   // One that was deleted no longer counts, and the others are numbered again.
@@ -285,8 +285,9 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(used).toContain('고른 사진 1장');
   expect(used).toMatch(/aria-checked="false" aria-label="이미지 3 사용 중"[^>]*disabled/);
   expect(used).toContain('persona-image-tag">사용 중</span>');
-  expect(used).not.toMatch(/aria-label="이미지 3 (정보|확대|포즈 변경)"[^>]*disabled/);
+  expect(used).not.toMatch(/aria-label="이미지 3 (정보|확대|포즈 변경|다운로드)"[^>]*disabled/);
   expect(used).toContain('aria-label="이미지 2 삭제"');
+  expect(used).toContain('aria-label="이미지 3 다운로드"');
   expect(used).not.toContain('aria-label="이미지 3 삭제"');
   expect(used).toMatch(/aria-checked="true" aria-label="이미지 1"[^>]*><img[^>]*src="b"/);
   expect(used).toMatch(/src="b".*src="c".*src="a"/);

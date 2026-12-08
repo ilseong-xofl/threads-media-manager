@@ -18,6 +18,7 @@ export interface ImageActions {
   pickOutfit: Action;
   makeImage: Action;
   changePose: Action;
+  downloadImage: Action;
   deleteImage: Action;
 }
 
@@ -61,6 +62,8 @@ export function handleImageRequest(
       return images.makeImage(args[0]);
     case IPC.changeImagePose:
       return images.changePose(args[0]);
+    case IPC.downloadImage:
+      return images.downloadImage(args[0]);
     case IPC.deleteImage:
       return images.deleteImage(args[0]);
     default:

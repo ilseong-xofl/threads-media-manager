@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { access, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DAILY_MEDIA_SCHEME } from '../shared/contracts';
 import {
@@ -18,6 +18,7 @@ import {
   type ImageField,
   type ImageFormKind,
   type ImageItems,
+  type ImageDownloadResult,
   type ImageResult,
   type ImageStudioResult,
   type ImageStudioView,
@@ -69,9 +70,11 @@ export interface ImageStudioOptions {
   toJpeg(source: string, destination: string): Promise<void>;
   /** Asks staff for one photo; null when none was chosen. */
   pickPhoto(): Promise<string | null>;
+  /** Asks staff where to save a file of this name; null when no place was chosen. */
+  saveAs(fileName: string): Promise<string | null>;
   /** Moves a file to the computer's trash (`shell.trashItem`). */
   trash(path: string): Promise<void>;
-  /** The name a post's image gets in the trash. */
+  /** The name a post's image gets in the trash or as a download. */
   personaName(scope: DailyScope, personaId: string): Promise<string | undefined>;
   now?: () => Date;
   /** A persona's studio changed; only called for the employee who is signed in. */
@@ -236,8 +239,8 @@ function imagePlan(
   };
 }
 
-/** A file name without its type that Windows and macOS take, for staff to find in the trash. */
-export function trashName(persona: string, at: Date): string {
+/** A file name without its type that Windows and macOS take, for staff to find it by. */
+export function imageFileName(persona: string, at: Date): string {
   let name = '';
   for (const char of persona.trim().replace(/[\\/:*?"<>|\p{Cc}\p{Cs}]/gu, '_')) {
     if (name.length + char.length > 40) break;
@@ -679,6 +682,28 @@ export class ImageStudio {
       });
     });
   }
+  async downloadImage(value: unknown): Promise<ImageDownloadResult> {
+    let fileName: string | null = null;
+    const result = await this.run(async (context) => {
+      const { personaId, imageId } = input(value, ['imageId']);
+      const { personaName, saveAs, service } = this.options;
+      const { ownerId } = context;
+      const space = this.space(ownerId, personaId);
+      const { id, ext } =
+        (await this.read(space)).images.find((image) => image.id === imageId) ?? gone();
+      const persona = await personaName({ service, ownerId }, personaId).catch(() => undefined);
+      const target = await saveAs(`${imageFileName(persona ?? '', this.now())}.${ext}`);
+      if (!target) return;
+      await this.track(() => copyFile(this.file(space, id, ext), target)).catch(() =>
+        fail(
+          'image_download',
+          '이미지를 저장하지 못했습니다. 저장 위치와 여유 공간을 확인해 주세요.',
+        ),
+      );
+      fileName = basename(target);
+    });
+    return { ...result, fileName };
+  }
   deleteImage(value: unknown): Promise<ImageResult> {
     return this.run(async (context) => {
       const { personaId, imageId } = input(value, ['imageId']);
@@ -715,7 +740,7 @@ export class ImageStudio {
   /** Whether the file is gone from the folder; one that could not go has its own name again. */
   private async toTrash(space: Space, { id, ext }: StoredImage, persona: string) {
     const path = this.file(space, id, ext);
-    const base = trashName(persona, this.now());
+    const base = imageFileName(persona, this.now());
     let name = base;
     for (let count = 2; this.trashNames.has(name); count += 1) name = `${base}_${count}`;
     this.trashNames.add(name);

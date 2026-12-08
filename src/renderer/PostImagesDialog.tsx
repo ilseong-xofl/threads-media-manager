@@ -94,6 +94,12 @@ export function PostImagesDialog({
     }
     setDrafting(false);
   }
+  const download = (imageId: string) =>
+    make(async () => {
+      const result = await window.threadsMedia.downloadImage({ personaId, imageId });
+      if (result.fileName) notify({ message: `${result.fileName} 저장 완료` });
+      return result;
+    });
   /** One made image; the ones in use are numbered on, behind the others (2026-12-08). */
   const slide = ({ id, url, description }: PostImage, index: number, isUsed: boolean) => {
     const name = `이미지 ${index + 1}`;
@@ -111,6 +117,7 @@ export function PostImagesDialog({
           fixed={drafting || making}
           onChoose={() => choose(id)}
           onInfo={() => setReading(description)}
+          onDownload={() => void download(id)}
           onDelete={() => setDeleting({ id, name })}
         >
           <RemakeButton

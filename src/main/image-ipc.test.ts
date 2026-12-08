@@ -18,6 +18,7 @@ const actions = () => ({
   pickOutfit: vi.fn(),
   makeImage: vi.fn(),
   changePose: vi.fn(),
+  downloadImage: vi.fn(),
   deleteImage: vi.fn(),
 });
 const routes = [
@@ -35,6 +36,7 @@ const routes = [
   [IPC.pickOutfit, 'pickOutfit'],
   [IPC.makeImage, 'makeImage'],
   [IPC.changeImagePose, 'changePose'],
+  [IPC.downloadImage, 'downloadImage'],
   [IPC.deleteImage, 'deleteImage'],
 ] as const;
 

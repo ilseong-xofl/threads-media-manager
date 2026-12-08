@@ -49,7 +49,7 @@ import { SubscriptionImages } from './subscription-image';
 import { configureAutoUpdates } from './updates';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, isAbsolute } from 'node:path';
+import { extname, join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   DAILY_MEDIA_SCHEME,
@@ -683,6 +683,18 @@ const imageStudio: ImageStudio = new ImageStudio({
     return choice.canceled || !(await serviceAccess.allowed())
       ? null
       : (choice.filePaths[0] ?? null);
+  },
+  saveAs: async (fileName) => {
+    if (!window || !(await serviceAccess.allowed())) return null;
+    const choice = await dialog.showSaveDialog(window, {
+      title: '이미지 다운로드',
+      defaultPath: join(app.getPath('downloads'), fileName),
+      buttonLabel: '저장',
+      filters: [{ name: '이미지', extensions: [extname(fileName).slice(1)] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation', 'dontAddToRecent'],
+      showsTagField: false,
+    });
+    return choice.canceled || !(await serviceAccess.allowed()) ? null : choice.filePath;
   },
   trash: (path) => shell.trashItem(path),
   personaName: async (scope, personaId) =>

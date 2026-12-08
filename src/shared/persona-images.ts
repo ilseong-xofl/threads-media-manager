@@ -176,6 +176,10 @@ export interface OutfitResult extends ImageResult {
   /** Null when no file was chosen: what was attached stays. */
   outfit: OutfitPhoto | null;
 }
+export interface ImageDownloadResult extends ImageResult {
+  /** The name it was saved under; null when no place was chosen. */
+  fileName: string | null;
+}
 
 export interface PersonaImageMethods {
   /** The saved people and places of every persona of the employee, from the server. */
@@ -220,6 +224,8 @@ export interface PersonaImageMethods {
   ): Promise<ImageResult>;
   /** The same image in another pose, as a new one (2026-12-08). */
   changeImagePose(input: PersonaInput & { imageId: string }): Promise<ImageResult>;
+  /** Asks where to and saves a copy of an image there; the image stays (2026-12-08). */
+  downloadImage(input: PersonaInput & { imageId: string }): Promise<ImageDownloadResult>;
   /** Deletes an image from this PC. */
   deleteImage(input: PersonaInput & { imageId: string }): Promise<ImageResult>;
   /** Makes a draft without text from the chosen images, in their order; the others stay. */

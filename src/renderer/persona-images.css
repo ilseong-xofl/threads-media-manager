@@ -262,6 +262,14 @@ button.persona-image-remake {
 .persona-image-candidate button.daily-icon-button:not(.is-info) {
   color: #dc2626;
 }
+/* Left of the trash, or in its place on an image in use. */
+.persona-image-candidate button.daily-icon-button.is-download {
+  right: 48px;
+  color: #303b4b;
+}
+.persona-image-candidate .is-used ~ button.daily-icon-button.is-download {
+  right: 12px;
+}
 .persona-image-candidate button.daily-icon-button:hover:not(:disabled),
 button.persona-image-remake:hover:not(:disabled) {
   background: #fff;
