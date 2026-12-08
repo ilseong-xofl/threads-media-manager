@@ -68,6 +68,8 @@ export interface ImageStudioOptions {
   subscription: Pick<SubscriptionImages, 'make'>;
   /** Writes a photo as the JPEG the server takes (`launchPhotoToJpeg`). */
   toJpeg(source: string, destination: string): Promise<void>;
+  /** Crops 1px from each edge of a generated post image into a clean JPEG (`launchCropGeneratedImage`). */
+  cropImage(source: string, destination: string): Promise<void>;
   /** Asks staff for one photo; null when none was chosen. */
   pickPhoto(): Promise<string | null>;
   /** Asks staff where to save a file of this name; null when no place was chosen. */
@@ -157,6 +159,7 @@ const invalid = (): never => fail('image_input', '입력한 내용을 확인해 
 const gone = (): never => fail('image_gone', '사진을 찾을 수 없습니다. 창을 닫고 열어 주세요.');
 const unreadable = (): never =>
   fail('INVALID_RESPONSE', '인물·장소 정보를 확인하지 못했습니다. 잠시 후 시도해 주세요.');
+const POST_PROCESS_WARNING = '이미지 후처리에 실패했습니다. 개발팀에 문의해 주세요.';
 
 /** One typed line as it is sent; empty when nothing was typed. */
 function line(value: unknown, limit = IMAGE_TEXT_LIMIT): string {
@@ -631,14 +634,22 @@ export class ImageStudio {
         ...(worn ? { outfit: OUTFIT_ATTACHED } : {}),
       });
       const space = this.space(context.ownerId, fields.personaId);
-      await this.job(space, '이미지 생성', async (job) => {
+      return this.job(space, '이미지 생성', async (job) => {
         const { outfit } = await this.read(space);
         if (worn && (!outfit || outfit !== fields.outfitId)) return gone();
         const photos = worn ? { outfit } : {};
-        const made = await this.make(context, space, job, 'images', { ...scene, items }, photos);
+        const { id, ext, warning } = await this.make(
+          context,
+          space,
+          job,
+          'images',
+          { ...scene, items },
+          photos,
+        );
         await this.update(space, (studio) => {
-          studio.images.push({ ...made, description });
+          studio.images.push({ id, ext, description });
         });
+        return warning;
       });
     });
   }
@@ -659,7 +670,7 @@ export class ImageStudio {
       const { personaId, imageId } = input(value, ['imageId']);
       if (typeof imageId !== 'string') return invalid();
       const space = this.space(context.ownerId, personaId);
-      await this.job(space, '포즈 변경', async (job) => {
+      return this.job(space, '포즈 변경', async (job) => {
         // A copy, so that the image can go to the trash meanwhile. Its readers go by the content,
         // not by the name.
         const photo = newId();
@@ -670,11 +681,19 @@ export class ImageStudio {
             await copyFile(this.file(space, image.id, image.ext), this.file(space, photo));
             return image;
           });
-          const made = await this.make(context, space, job, 'images', {}, { photo });
+          const { id, ext, warning } = await this.make(
+            context,
+            space,
+            job,
+            'images',
+            {},
+            { photo },
+          );
           const items = { ...describedItems('image', description), pose: '' };
           await this.update(space, (studio) => {
-            studio.images.push({ ...made, description: describe('image', items) });
+            studio.images.push({ id, ext, description: describe('image', items) });
           });
+          return warning;
         } finally {
           const options = { recursive: true, force: true, maxRetries: 5 };
           await rm(this.file(space, photo), options).catch(() => {});
@@ -775,13 +794,13 @@ export class ImageStudio {
   // The work shared by the actions above.
 
   private async run(
-    action: (context: ServiceBusinessContext) => Promise<void>,
+    action: (context: ServiceBusinessContext) => Promise<string | void>,
   ): Promise<ImageResult> {
     try {
       const context = await this.options.client.getBusinessContext();
       this.owner(context.ownerId);
-      await action(context);
-      return { status: 'ok', problem: null };
+      const warning = await action(context);
+      return { status: 'ok', problem: null, ...(warning ? { warning } : {}) };
     } catch (error) {
       return { status: 'error', problem: safeProblem(error) };
     }
@@ -801,12 +820,16 @@ export class ImageStudio {
     return running;
   }
   /** Runs `work` as the one AI work. */
-  private job(space: Space, name: AiWorkName, work: (job: AiJob) => Promise<void>): Promise<void> {
+  private job<T = void>(
+    space: Space,
+    name: AiWorkName,
+    work: (job: AiJob) => Promise<T>,
+  ): Promise<T> {
     return this.track(() =>
       this.options.work.start('image', name, async (job) => {
         this.making = space.personaId;
         try {
-          await work(job);
+          return await work(job);
         } finally {
           this.making = null;
           this.announce(space);
@@ -816,8 +839,10 @@ export class ImageStudio {
   }
   /**
    * Makes one image and writes it into the folder of the employee who asked for it, also when the
-   * connection check failed or someone else signed in meanwhile. An image for a post stays exactly
-   * as it was made; a photo to be saved on the server is kept as JPEG.
+   * connection check failed or someone else signed in meanwhile. An image for a post is cropped by
+   * 1px on each edge and kept as a clean high-quality JPEG without the uncropped original; if the
+   * crop fails, the original is kept and shown with a warning. A photo to be saved on the server is
+   * kept as JPEG.
    */
   private async make(
     context: ServiceBusinessContext,
@@ -827,7 +852,7 @@ export class ImageStudio {
     body: Record<string, unknown>,
     photos: JobPhotos = {},
     part?: string,
-  ): Promise<{ id: string; ext: string }> {
+  ): Promise<{ id: string; ext: string; warning?: string }> {
     const image = await job.make<MadeImage>(
       {
         // A try may come long after the last one, so each asks for the login again.
@@ -861,7 +886,20 @@ export class ImageStudio {
     const path = this.file(space, made.id, made.ext);
     await mkdir(space.directory, { recursive: true, mode: 0o700 });
     await writeFile(path, image.bytes, { flag: 'wx', mode: 0o600 });
-    if (operation === 'images' || made.ext === 'jpg') return made;
+    if (operation === 'images') {
+      const kept = { id: newId(), ext: 'jpg' };
+      const cropped = this.file(space, kept.id, kept.ext);
+      try {
+        await this.options.cropImage(path, cropped);
+      } catch {
+        await rm(cropped, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+        return { ...made, warning: POST_PROCESS_WARNING };
+      }
+      // A virus scanner may hold the file for a moment; the cropped image is kept all the same.
+      await rm(path, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
+      return kept;
+    }
+    if (made.ext === 'jpg') return made;
     const kept = { id: newId(), ext: 'jpg' };
     try {
       await this.options.toJpeg(path, this.file(space, kept.id));

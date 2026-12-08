@@ -11,12 +11,14 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImageStudioView, PersonRole } from '../shared/persona-images';
 import type { AiJob } from './ai-work';
 import type { CodexExecution } from './codex-connection';
 import { ViewError } from './collection';
 import { DailyMediaLibrary, stageDailyFile } from './daily-media';
+import { launchCropGeneratedImage } from './generated-image-crop';
 import { ImageStudio, imageFileName } from './image-studio';
 import type { uploadPublicationFile } from './publication-s3-upload';
 import { ServiceApiError, type ServiceApiClient } from './service-api';
@@ -104,6 +106,7 @@ async function setup() {
     });
   };
   const toJpeg = vi.fn((source: string, destination: string) => copyFile(source, destination));
+  const cropImage = vi.fn((source: string, destination: string) => copyFile(source, destination));
   const pickPhoto = vi.fn<() => Promise<string | null>>(async () => null);
   const saveAs = vi.fn<(fileName: string) => Promise<string | null>>(async () => null);
   const upload = vi.fn<typeof uploadPublicationFile>(async () => {});
@@ -121,6 +124,7 @@ async function setup() {
     work: { start, cancel: () => work.abort.abort() },
     subscription: { make: subscribe },
     toJpeg,
+    cropImage,
     pickPhoto,
     saveAs,
     trash,
@@ -156,6 +160,7 @@ async function setup() {
     personaImageRequest,
     saved,
     toJpeg,
+    cropImage,
     pickPhoto,
     saveAs,
     trash,
@@ -372,15 +377,34 @@ describe('an image ChatGPT makes', () => {
     expect(t.subscribe).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the PNG of a post as it came, up to the draft', async () => {
+  it('crops generated post images into JPEGs, deletes the originals, and leaves candidates untouched', async () => {
     const t = await setup();
+    await t.studio.makePersonCandidate({ personaId, items: {} });
+    await t.studio.makePlaceCandidate({ personaId, items: {} });
+    expect(t.cropImage).not.toHaveBeenCalled();
+
+    t.cropImage.mockImplementation(async (source, destination) => {
+      const original = await readFile(source, 'utf8');
+      await writeFile(destination, `cropped:${original}`);
+    });
     t.work.via = 'subscription';
-    await t.studio.makeImage(ask);
-    const [{ id, url }] = (await t.view()).images;
-    const files = await t.studio.chosen(scope, personaId, [id], new Set());
-    expect(files).toEqual([{ path: join(t.folder(), `${id}.png`), name: '이미지 1.png' }]);
+    expect((await t.studio.makeImage(ask)).problem).toBeNull();
+    t.work.via = 'api';
+    expect((await t.studio.makeImage(ask)).problem).toBeNull();
+    const [fromCodex, fromApi] = (await t.view()).images;
+    expect((await t.files()).sort()).toEqual([`${fromCodex.id}.jpg`, `${fromApi.id}.jpg`].sort());
+    expect(t.cropImage).toHaveBeenCalledTimes(2);
+    expect(t.cropImage.mock.calls[0]![0]).toMatch(/\.png$/);
+    expect(t.cropImage.mock.calls[0]![1]).toBe(join(t.folder(), `${fromCodex.id}.jpg`));
+    expect(t.cropImage.mock.calls[1]![0]).toMatch(/\.jpg$/);
+    expect(t.cropImage.mock.calls[1]![1]).toBe(join(t.folder(), `${fromApi.id}.jpg`));
+
+    const files = await t.studio.chosen(scope, personaId, [fromCodex.id], new Set());
+    expect(files).toEqual([
+      { path: join(t.folder(), `${fromCodex.id}.jpg`), name: '이미지 1.jpg' },
+    ]);
     const created: string[] = [];
-    const tools = { imageSize: async () => ({ width: 941, height: 1672 }), webpToPng: vi.fn() };
+    const tools = { imageSize: async () => ({ width: 939, height: 1670 }), webpToPng: vi.fn() };
     const staged = await stageDailyFile(
       files[0].path,
       t.userData,
@@ -389,11 +413,103 @@ describe('an image ChatGPT makes', () => {
       created,
       files[0].name,
     );
-    expect([staged.ext, await readFile(created[0], 'utf8')]).toEqual(['png', 'made 1']);
-    expect((await t.studio.respond(new Request(url)))!.headers.get('content-type')).toBe(
-      'image/png',
+    expect([staged.ext, await readFile(created[0], 'utf8')]).toEqual(['jpg', 'cropped:made 1']);
+    expect((await t.studio.respond(new Request(fromCodex.url)))!.headers.get('content-type')).toBe(
+      'image/jpeg',
+    );
+    expect((await t.studio.respond(new Request(fromApi.url)))!.headers.get('content-type')).toBe(
+      'image/jpeg',
+    );
+    expect(await (await t.studio.respond(new Request(fromApi.url)))!.text()).toBe(
+      'cropped:image 3',
     );
     expect(t.toJpeg).not.toHaveBeenCalled();
+
+    // Pose changes also crop the generated image into JPEG and drop the uncropped original.
+    expect((await t.studio.changePose({ personaId, imageId: fromCodex.id })).problem).toBeNull();
+    const posed = (await t.view()).images[2]!;
+    expect((await t.files()).sort()).toEqual(
+      [`${fromCodex.id}.jpg`, `${fromApi.id}.jpg`, `${posed.id}.jpg`].sort(),
+    );
+    expect(await (await t.studio.respond(new Request(posed.url)))!.text()).toBe('cropped:image 4');
+
+    // A failed crop keeps and shows the original image, drops any partial output, and warns staff.
+    t.work.via = 'subscription';
+    t.cropImage.mockImplementationOnce(async (_source, destination) => {
+      await writeFile(destination, 'partial');
+      throw new ViewError('crop_failed', '크롭 실패');
+    });
+    expect(await t.studio.makeImage(ask)).toEqual({
+      status: 'ok',
+      problem: null,
+      warning: '이미지 후처리에 실패했습니다. 개발팀에 문의해 주세요.',
+    });
+    const fallbackCodex = (await t.view()).images[3]!;
+    expect(await t.files()).toHaveLength(4);
+    expect(await t.files()).toContain(`${fallbackCodex.id}.png`);
+    const codexResponse = (await t.studio.respond(new Request(fallbackCodex.url)))!;
+    expect(codexResponse.headers.get('content-type')).toBe('image/png');
+    expect(await codexResponse.text()).toBe('made 2');
+
+    // Pose change also keeps the original and warns when post-processing fails.
+    t.work.via = 'api';
+    t.cropImage.mockRejectedValueOnce(new ViewError('crop_failed', '크롭 실패'));
+    expect(await t.studio.changePose({ personaId, imageId: fromCodex.id })).toEqual({
+      status: 'ok',
+      problem: null,
+      warning: '이미지 후처리에 실패했습니다. 개발팀에 문의해 주세요.',
+    });
+    const fallbackPose = (await t.view()).images[4]!;
+    expect(await t.files()).toHaveLength(5);
+    expect(await (await t.studio.respond(new Request(fallbackPose.url)))!.text()).toBe('image 5');
+  });
+
+  it('crops a real PNG by 1px on each edge into a clean JPEG via the bundled Pillow worker and drops the original', async () => {
+    const t = await setup();
+    const chunk = (type: string, data: Buffer) => {
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(data.length, 0);
+      head.write(type, 4, 'ascii');
+      const tail = Buffer.alloc(4);
+      tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])) >>> 0, 0);
+      return Buffer.concat([head, data, tail]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(12, 0);
+    ihdr.writeUInt32BE(16, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 2;
+    const row = Buffer.alloc(1 + 12 * 3, 20);
+    row[0] = 0;
+    const png = Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk('IHDR', ihdr),
+      chunk('caBX', Buffer.from('c2pa-manifest')),
+      chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: 16 }, () => row)))),
+      chunk('IEND', Buffer.alloc(0)),
+    ]);
+    const jpegSize = (bytes: Buffer) => {
+      for (let i = 2; i < bytes.length - 8;) {
+        const marker = bytes[i + 1]!;
+        const length = bytes.readUInt16BE(i + 2);
+        if (marker === 0xc0 || marker === 0xc2)
+          return [bytes.readUInt16BE(i + 7), bytes.readUInt16BE(i + 5)];
+        i += 2 + length;
+      }
+      return null;
+    };
+    t.work.via = 'subscription';
+    t.subscribe.mockResolvedValueOnce({ bytes: png, ext: 'png' });
+    t.cropImage.mockImplementationOnce(launchCropGeneratedImage(process.cwd()));
+    expect((await t.studio.makeImage(ask)).problem).toBeNull();
+    const [{ id, url }] = (await t.view()).images;
+    expect(await t.files()).toEqual([`${id}.jpg`]);
+    const response = (await t.studio.respond(new Request(url)))!;
+    expect(response.headers.get('content-type')).toBe('image/jpeg');
+    const out = Buffer.from(await response.arrayBuffer());
+    expect(out.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    expect(jpegSize(out)).toEqual([10, 14]);
+    expect(out.includes(Buffer.from('caBX'))).toBe(false);
   });
 });
 

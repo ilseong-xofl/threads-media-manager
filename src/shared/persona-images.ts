@@ -164,6 +164,8 @@ export interface PersonaInput {
 export interface ImageResult {
   status: 'ok' | 'error';
   problem: Problem | null;
+  /** Shown as an error toast even though the action succeeded, e.g. post-processing failed. */
+  warning?: string;
 }
 export interface PersonaImagesResult extends ImageResult {
   /** Null when the server could not be read: not the same as having no person. */

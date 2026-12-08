@@ -8,6 +8,28 @@ import {
   type ImageDraft,
 } from './persona-image-model';
 import { useToast } from './toast';
+import type { ToastNotice } from './toast-store';
+
+/** Reports an image action result as a toast; returns whether the action succeeded. */
+export function reportImageResult(
+  result: ImageResult | null,
+  notify: (notice: ToastNotice) => void,
+  done?: string,
+): boolean {
+  if (result?.status !== 'ok') {
+    if (result?.problem?.code === AI_CANCELLED) return false;
+    notify({
+      error: true,
+      message:
+        result?.problem?.message ??
+        '이미지 작업 결과를 확인하지 못했습니다. 창을 닫고 열어 주세요.',
+    });
+    return false;
+  }
+  if (result.warning) notify({ error: true, message: result.warning });
+  if (done) notify({ message: done });
+  return true;
+}
 
 /**
  * The saved people and places (2026-12-07), read once `needed`, and the studios of the personas
@@ -39,22 +61,11 @@ export function usePersonaImages(needed: boolean) {
     setLast(studio);
   }, []);
   useEffect(() => window.threadsMedia.onImageStudio(show), [show]);
-  /** Runs one action; its failure shows as a toast, and so does `done` when it worked. */
+  /** Runs one action; its failure or warning shows as a toast, and so does `done` when it worked. */
   const run = useCallback(
     async (action: Promise<ImageResult>, done?: string) => {
       const result = await action.catch(() => null);
-      if (result?.status !== 'ok') {
-        if (result?.problem?.code === AI_CANCELLED) return false;
-        notify({
-          error: true,
-          message:
-            result?.problem?.message ??
-            '이미지 작업 결과를 확인하지 못했습니다. 창을 닫고 열어 주세요.',
-        });
-        return false;
-      }
-      if (done) notify({ message: done });
-      return true;
+      return reportImageResult(result, notify, done);
     },
     [notify],
   );

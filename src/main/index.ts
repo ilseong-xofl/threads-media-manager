@@ -33,6 +33,7 @@ import { MentController } from './ments';
 import { handleMentRequest } from './ments-ipc';
 import { DailyStore } from './daily-store';
 import { handleImageRequest } from './image-ipc';
+import { launchCropGeneratedImage } from './generated-image-crop';
 import { ImageStudio } from './image-studio';
 import { launchPhotoToJpeg } from './photo-jpeg';
 import { IMAGE_STUDIO_CHANGED } from '../shared/persona-images';
@@ -663,6 +664,7 @@ const mobilePublications: MobilePublicationsController = new MobilePublicationsC
     prepareThreadsMedia(registry, root, ids, directory, webpToPng),
 });
 const photoToJpeg = launchPhotoToJpeg(runtimeRoot);
+const cropGeneratedImage = launchCropGeneratedImage(runtimeRoot);
 const dailyStore = new DailyStore(app.getPath('userData'));
 /** The people, places and images of personas (2026-12-07). */
 const imageStudio: ImageStudio = new ImageStudio({
@@ -672,6 +674,7 @@ const imageStudio: ImageStudio = new ImageStudio({
   userData: app.getPath('userData'),
   service: serviceOrigin ?? 'unconfigured',
   toJpeg: photoToJpeg,
+  cropImage: cropGeneratedImage,
   pickPhoto: async () => {
     if (!window || !(await serviceAccess.allowed())) return null;
     const choice = await dialog.showOpenDialog(window, {

@@ -24,7 +24,7 @@ import {
   type ImageDraft,
 } from './persona-image-model';
 import type { DailyState } from './use-daily';
-import type { PersonaImagesState } from './use-persona-images';
+import { reportImageResult, type PersonaImagesState } from './use-persona-images';
 
 const persona: DailyPersona = {
   id: 'persona',
@@ -441,4 +441,32 @@ it('asks before an image is deleted, by its name', () => {
   );
   for (const text of ['이미지 삭제', '<strong>이미지 2</strong> 사진을 휴지통으로 옮깁니다.'])
     expect(html).toContain(text);
+});
+
+it('shows an error toast for a post-processing warning while treating the action as succeeded', () => {
+  const notify = vi.fn();
+  expect(
+    reportImageResult(
+      {
+        status: 'ok',
+        problem: null,
+        warning: '이미지 후처리에 실패했습니다. 개발팀에 문의해 주세요.',
+      },
+      notify,
+    ),
+  ).toBe(true);
+  expect(notify).toHaveBeenCalledWith({
+    error: true,
+    message: '이미지 후처리에 실패했습니다. 개발팀에 문의해 주세요.',
+  });
+  notify.mockClear();
+  expect(reportImageResult({ status: 'ok', problem: null }, notify)).toBe(true);
+  expect(notify).not.toHaveBeenCalled();
+  expect(
+    reportImageResult(
+      { status: 'error', problem: { code: 'ai_cancelled', message: '취소' } },
+      notify,
+    ),
+  ).toBe(false);
+  expect(notify).not.toHaveBeenCalled();
 });
