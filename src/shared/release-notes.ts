@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.1.24',
+    added: [
+      '[이미지 생성] 창에서 만든 이미지에 다운로드 버튼이 생겼습니다. 누르고 저장할 위치를 고르면 이미지가 파일로 저장됩니다.',
+    ],
+  },
+  {
     version: '0.1.23',
     fixed: [
       '[이미지 생성] 창에서 "사용 중"인 이미지에는 삭제 버튼이 보이지 않습니다. 초안을 지우거나 초안에서 그 사진을 빼고 저장하면 다시 보입니다.',
