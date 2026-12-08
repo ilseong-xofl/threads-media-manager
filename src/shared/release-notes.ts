@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.1.25',
+    changed: [
+      '[이미지 생성]과 [포즈 변경]으로 만든 이미지는 가장자리를 1px씩 잘라 JPEG 파일로 저장합니다. 다운로드한 파일도 같습니다.',
+    ],
+  },
+  {
     version: '0.1.24',
     added: [
       '[이미지 생성] 창에서 만든 이미지에 다운로드 버튼이 생겼습니다. 누르고 저장할 위치를 고르면 이미지가 파일로 저장됩니다.',
