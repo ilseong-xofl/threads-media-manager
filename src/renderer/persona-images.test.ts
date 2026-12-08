@@ -285,7 +285,9 @@ it('numbers the chosen images, and makes a draft only with one', () => {
   expect(used).toContain('고른 사진 1장');
   expect(used).toMatch(/aria-checked="false" aria-label="이미지 3 사용 중"[^>]*disabled/);
   expect(used).toContain('persona-image-tag">사용 중</span>');
-  expect(used).not.toMatch(/aria-label="이미지 3 (정보|확대|포즈 변경|삭제)"[^>]*disabled/);
+  expect(used).not.toMatch(/aria-label="이미지 3 (정보|확대|포즈 변경)"[^>]*disabled/);
+  expect(used).toContain('aria-label="이미지 2 삭제"');
+  expect(used).not.toContain('aria-label="이미지 3 삭제"');
   expect(used).toMatch(/aria-checked="true" aria-label="이미지 1"[^>]*><img[^>]*src="b"/);
   expect(used).toMatch(/src="b".*src="c".*src="a"/);
   expect(used.match(/persona-image-tick">[^<]*/g)).toEqual(['persona-image-tick">1']);

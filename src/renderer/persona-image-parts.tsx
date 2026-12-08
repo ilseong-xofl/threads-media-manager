@@ -147,7 +147,10 @@ export function ImageChoice({
     </button>
   );
 }
-/** A photo to choose, with what it was made with, a larger view and a way to delete it. */
+/**
+ * A photo to choose, with what it was made with, a larger view and a way to delete it unless it is
+ * in use (2026-12-08).
+ */
 export function CandidateCard({
   fixed,
   onInfo,
@@ -185,16 +188,18 @@ export function CandidateCard({
         <Icon name="zoom" />
       </button>
       {children}
-      <button
-        type="button"
-        className="daily-icon-button"
-        aria-label={`${choice.name} 삭제`}
-        title="삭제"
-        disabled={fixed}
-        onClick={onDelete}
-      >
-        <Icon name="trash" />
-      </button>
+      {!choice.used && (
+        <button
+          type="button"
+          className="daily-icon-button"
+          aria-label={`${choice.name} 삭제`}
+          title="삭제"
+          disabled={fixed}
+          onClick={onDelete}
+        >
+          <Icon name="trash" />
+        </button>
+      )}
       {zoomed && (
         <ImageZoomDialog url={choice.url} name={choice.name} onClose={() => setZoomed(false)} />
       )}
