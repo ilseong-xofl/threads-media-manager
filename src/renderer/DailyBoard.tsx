@@ -637,7 +637,8 @@ function DailyUploading({ upload }: { upload: DailyUpload }) {
   );
 }
 
-const postKindNames: Record<DailyPostKind, string> = { daily: '일상', ad: '광고', image: '이미지' };
+// 2026-12-09, the user's call: an image post is a daily post too, so it reads 일상 in its own color.
+const postKindNames: Record<DailyPostKind, string> = { daily: '일상', ad: '광고', image: '일상' };
 /** A post's kind as a mark on its card (2026-12-01), each in its own color. */
 function DailyKind({ post }: { post: DailyPost }) {
   if (post.postKind === null) return null;

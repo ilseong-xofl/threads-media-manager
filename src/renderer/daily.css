@@ -510,7 +510,8 @@ button.daily-card-translate:hover:not(:disabled) {
   color: #b45309;
   font-weight: 600;
 }
-/* A card's kind mark (2026-12-01): 광고 orange, 일상 teal, both outlined; 이미지 filled green. */
+/* A card's kind mark (2026-12-01): 광고 orange, 일상 teal, all outlined; an image post reads 일상
+   in pink (2026-12-09), a color no other mark uses. The phone shows the same marks. */
 .daily-card-kind {
   align-self: flex-start;
   padding: 1px 8px;
@@ -527,9 +528,7 @@ button.daily-card-translate:hover:not(:disabled) {
   color: #0f766e;
 }
 .daily-card-kind.is-image {
-  border-color: #bcd9ce;
-  background: #e6f3ed;
-  color: #2f6f5b;
+  color: #d4669a;
 }
 /* The kind on the left and the trash on the right of a card's top line (2026-12-01). The trash
    keeps its click area without making the line taller than the mark. */
