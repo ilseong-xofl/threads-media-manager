@@ -15,6 +15,12 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: '0.1.26',
+    changed: [
+      '일상 탭에서 이미지 모드로 만든 글의 표시가 "이미지"에서 분홍색 "일상"으로 바뀌었습니다. 휴대폰에서도 같은 표시가 보입니다.',
+    ],
+  },
+  {
     version: '0.1.25',
     changed: [
       '[이미지 생성]과 [포즈 변경]으로 만든 이미지는 가장자리를 1px씩 잘라 JPEG 파일로 저장합니다. 다운로드한 파일도 같습니다.',
