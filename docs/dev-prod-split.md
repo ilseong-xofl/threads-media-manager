@@ -111,7 +111,7 @@
 
 ## 7. 운영 개시 때 할 일 (이 구현 범위 밖)
 
-1. 운영 DB(`threads_admin_prod`) 만들기, migration 전부 적용, 관리자 계정 만들기. 개발에서 쓰던 직원의 로그인·Threads 계정·토큰은 `threads-admin-api`의 `pnpm accounts:copy`로 옮긴다(2026-11-23 사용자 결정 — 그 밖의 자료는 옮기지 않는다. 인수인계 문서의 "운영 준비"). 운영 서버가 정말 운영 DB에 붙어 있는지(개발 DB가 아닌지), 운영 S3 권한이 `threads/prod/`에만 닿는지 확인.
+1. 운영 DB(`threads_admin_prod`) 만들기, migration 전부 적용, 관리자 계정 만들기. 개발에서 쓰던 직원의 로그인·Threads 계정·토큰은 `threads-admin-api`의 `pnpm accounts:copy`로 옮긴다(2026-11-23 사용자 결정 — 그 밖의 자료는 옮기지 않는다. [보관한 인수인계](archive/claude-handoff-2026-12-22.md)의 "운영 준비"). 운영 서버가 정말 운영 DB에 붙어 있는지(개발 DB가 아닌지), 운영 S3 권한이 `threads/prod/`에만 닿는지 확인.
 2. 관리자/API와 모바일 웹의 운영 이미지 빌드·배포(운영 도메인, `MOBILE_ORIGINS`).
 3. 운영 저장소 만들기(공개), 릴리스 작업 파일 넣기, 5장의 예행.
 4. 휴대폰 앱 운영용을 Play에 등록.

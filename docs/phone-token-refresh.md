@@ -4,7 +4,7 @@
 
 ## 배경
 
-- 2026-10-28부터 토큰 확인(`debug_token`)과 갱신(`refresh_access_token`)은 PC 프로그램이 한다(`AGENTS.md`, 인수인계 10-28 항목).
+- 2026-10-28부터 토큰 확인(`debug_token`)과 갱신(`refresh_access_token`)은 PC 프로그램이 한다([계정 관리](account-management-lifecycle.md)의 「PC의 토큰 확인과 갱신」).
 - 그때 옮긴 까닭은 세 가지였다.
   - 휴대폰 브라우저가 Meta 오류 응답을 읽지 못해 실패 원인을 알 수 없었다.
   - 발급 24시간이 안 된 토큰의 갱신이 거절된 것으로 보였다.

@@ -2,7 +2,7 @@
 
 확정일: 2026-10-18. 인증 스택·오프라인 정책 변경 및 계정 중지·재개·이관 폐기: 2026-10-19. 이 문서는 사용자와 확정한 업무 규칙과 후속 구현 계약이다.
 
-**2026-10-28 변경(토큰 확인·갱신 PC 이전):** 토큰 확인(`debug_token`)과 갱신(`refresh_access_token`)은 휴대폰이 아니라 Electron main 프로세스가 직접 요청하고, 휴대폰은 게시만 한다. 등록·교체·다시 확인 때 PC가 유효 여부·만료일·Threads 사용자 ID를 확인해 서버에 보고하고, 갱신은 확인된 계정을 만료 14일 이내에 한 계정씩 수동으로만 한다. Meta 요청 간격은 서버가 직원별로 강제한다(10분, 토큰 무효면 5분). 서버의 Meta 대리 호출 금지와 데스크톱 게시·통계 중단은 그대로다. 아래에서 휴대폰이 계정 확인·토큰 갱신을 한다거나 Electron의 Meta 호출이 0이라는 문구는 이 변경으로 대체한다. 상세는 [통합 인수인계](claude-handoff-2026-10-19.md)의 2026-10-28 항목이다.
+**2026-10-28 변경(토큰 확인·갱신 PC 이전):** 토큰 확인(`debug_token`)과 갱신(`refresh_access_token`)은 휴대폰이 아니라 Electron main 프로세스가 직접 요청하고, 휴대폰은 게시만 한다. 등록·교체·다시 확인 때 PC가 유효 여부·만료일·Threads 사용자 ID를 확인해 서버에 보고하고, 갱신은 확인된 계정을 만료 14일 이내에 한 계정씩 수동으로만 한다. Meta 요청 간격은 서버가 직원별로 강제한다(10분, 토큰 무효면 5분). 서버의 Meta 대리 호출 금지와 데스크톱 게시·통계 중단은 그대로다. 아래에서 휴대폰이 계정 확인·토큰 갱신을 한다거나 Electron의 Meta 호출이 0이라는 문구는 이 변경으로 대체한다. 지금 규칙은 [계정 관리](account-management-lifecycle.md)의 「PC의 토큰 확인과 갱신」에 있다.
 
 **개발 순서는 관리자/API·DB → Electron·S3 → 최소 모바일 연결 → 모바일 완성·통합 검증이다.** 관리자/API·DB 기반과 실제 개발 DB를 사용하는 관리자·직원 로그인을 확인한 뒤, Electron 다중 계정 등록·암호화 토큰 동기화와 게시본 전송 UI·불변 스냅샷 API·PC→S3 전송 코드를 구현했다. 현재는 Electron·S3 연결 단계이며 실제 S3 환경설정·실전송, 모바일 서비스·실제 게시·AWS 배포는 후속 검증 대상이다. 최신 구현 범위는 [전송 계약](mobile-publication-delivery.md)을 따른다. 2026-10-19 신규 프로젝트 경로는 `/Users/xofl/IdeaProjects/threads-admin-api`로 확정했다. 개발·운영은 사용자 확인 기준 PostgreSQL 11.22-rds.20250508(1 GB RAM, 1 vCPU, 40 GB SSD)이고 전용 DB·사용자를 각각 분리한다. `local-video-manager-service`의 Next.js 16.3.0·Drizzle ORM 0.45.2/Kit 0.31.10·Better Auth 1.6.27과 `local-video-manager`의 Electron 인증 흐름을 참고한다. 두 프로젝트와 S3 참조용 `marketo-sync`는 절대 수정하지 않는다. 이전 Prisma/Fastify 이력은 보존하며 현재 실행에 사용하지 않는다. Lambda는 사용하지 않는다.
 
