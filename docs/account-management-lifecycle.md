@@ -61,7 +61,7 @@
 
 이미 적용한 `0002_account_deletion.sql`과 `0003_account_lifecycle.sql`의 SQL·Drizzle hash·snapshot은 수정하거나 되돌리지 않는다. `0003`의 중지·이관 관련 테이블·필드는 과거 schema 호환용으로만 보존하고 해당 기능을 실행하는 데 사용하지 않는다. 기존 계정·토큰·연결·감사 기록을 지우는 추가 migration은 수행하지 않는다.
 
-`publication_ledger`는 삭제 시 미시작 작업 취소와 진행 중·결과 불명 작업 보호를 위한 최소 영속 모델이다. 게시 스냅샷·S3 전송·모바일 실행기·완료 이력 화면은 후속 단계다. 현재 계정 기능 검증이 실제 Android 게시 검증을 대신하지 않는다.
+`publication_ledger`는 삭제 시 미시작 작업 취소와 진행 중·결과 불명 작업 보호를 위한 최소 영속 모델이다. 게시 스냅샷·S3 전송·휴대폰 등록은 [모바일 전송](mobile-publication-delivery.md)을 따른다.
 
 ## 적용·검증 기록
 

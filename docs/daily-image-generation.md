@@ -4,7 +4,7 @@
 
 2026-12-07에 화면 시안을 다시 검토해 [인물 정하기], [인물·장소], [장소 추가], [이미지 생성]을 모두 확정했다(아래 12-07 결정).
 
-**진행(2026-12-07):** 서버·모바일 웹·PC 구현과 로컬 화면 검토를 마쳤다. 세 저장소의 `feature/daily-image-mode`에 로컬 커밋으로 있다. 같은 날 저녁과 밤에 생성 방법, 기준 사진, 찍는 방식을 바꿔(바로 아래 절) 서버와 PC에 다시 구현했다. 테스트는 가짜 ChatGPT·가짜 OpenAI로 했다. 남은 것은 앱에서 하는 실제 생성 시험, 개발 서버 배포와 확인, 운영 배포다.
+**진행:** 1차를 2026-12-09에 운영까지 배포했고 사용자의 운영 시험도 통과했다. 아래의 "배포 전 확인"과 「배포 순서」는 그때의 기록이다. 남은 일은 [인수인계](claude-handoff-2026-10-19.md)에 있다.
 
 ## 컨셉과 ChatGPT 생성 (2026-12-07 저녁, 사용자 결정)
 
@@ -48,7 +48,7 @@
 - 크기: 3:4는 1152×1536, 9:16은 1008×1792.
 - 시간: 서버가 OpenAI를 기다리는 시간 150초 < 프록시 180초(배포 전 확인) < PC 190초. 구독은 PC가 5분까지 기다린다.
 - 서버의 OpenAI: 사진이 있으면 `POST /v1/images/edits`(multipart `image[]`), 없으면 `POST /v1/images/generations`. `gpt-image-2.6-sunburst`, `quality: high`, `output_format: jpeg`. 키는 자동 답글과 같은 `OPENAI_API_KEY`(와 시험용 `OPENAI_BASE_URL`)다. `moderation_blocked`는 `IMAGE_REFUSED`, 429와 잔액 부족은 `IMAGE_LIMIT`, 401·403은 `IMAGE_NOT_CONFIGURED`다.
-- 나노바나나 코드와 `GEMINI_*` 설정은 뺀다. 0017은 아직 어느 서버에도 적용하지 않았으므로 그 파일을 고친다.
+- 나노바나나 코드와 `GEMINI_*` 설정은 뺀다. 0017은 개발과 운영 DB에 모두 적용했다. 이제 그 파일은 고치지 않고, 바꿀 것이 있으면 새 migration을 더한다.
 - 출처(2026-12-07 확인): https://developers.openai.com/api/docs/guides/image-generation , https://developers.openai.com/api/docs/pricing , https://learn.chatgpt.com/docs/pricing
 - **배포 전 확인:** OpenAI 키의 Images 권한, 프로젝트 허용 모델에 `gpt-image-2.6-sunburst`, 조직 인증.
 

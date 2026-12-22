@@ -96,6 +96,7 @@
 | 멘트 관리 | [ment-management](docs/ment-management.md) |
 | 수집 글 등록, 직접 작성, 등록 글의 계정 | [phase-2-registration](docs/phase-2-registration.md), [post-account](docs/post-account.md) |
 | 휴대폰으로 보내기, S3 | [mobile-publication-delivery](docs/mobile-publication-delivery.md), [s3-publication-setup](docs/s3-publication-setup.md) |
+| 휴대폰 Meta 오류 기록 | [mobile-meta-errors](docs/mobile-meta-errors.md) |
 | 계정 관리, 토큰 확인과 갱신 | [account-management-lifecycle](docs/account-management-lifecycle.md), [phone-token-refresh](docs/phone-token-refresh.md) |
 | AI 사용, ChatGPT 연결, 제품 홍보 초안 | [ai-usage](docs/ai-usage.md), [chatgpt-connection](docs/chatgpt-connection.md), [ai-content-generation](docs/ai-content-generation.md) |
 | 다운로드와 복구, DB 백업과 컴퓨터 이전 | [phase-1e-download](docs/phase-1e-download.md), [database-maintenance](docs/database-maintenance.md) |
